@@ -1,0 +1,26 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "DDUITypes.generated.h"
+
+// 화면 레이어: 한 번에 하나만 열림
+UENUM(BlueprintType)
+enum class EDDScreen : uint8
+{
+    None        UMETA(DisplayName = "없음"),
+    Main        UMETA(DisplayName = "메인"),
+    Connecting  UMETA(DisplayName = "접속 대기"),
+    Lobby       UMETA(DisplayName = "로비"),
+    InGame      UMETA(DisplayName = "인게임 HUD"),
+    Spectate    UMETA(DisplayName = "관전"),
+    Result      UMETA(DisplayName = "결과")
+};
+
+// 팝업 레이어: 여러 개가 쌓일 수 있음
+UENUM(BlueprintType)
+enum class EDDPopup : uint8
+{
+    Notice      UMETA(DisplayName = "알림"),
+    NameInput   UMETA(DisplayName = "정보 입력"),
+    Settings    UMETA(DisplayName = "설정")
+};
