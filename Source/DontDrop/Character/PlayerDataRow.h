@@ -32,6 +32,6 @@ struct FPlayerDataRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float WeightSpeedReductionFactor = 1;
 	// 무게에 따른 최대 중력 배율
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float MaxWeightGravityScale = 1;
+	//UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	//float MaxWeightGravityScale = 1;
 };

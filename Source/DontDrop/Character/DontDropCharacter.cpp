@@ -64,6 +64,19 @@ void ADontDropCharacter::BeginPlay()
 	ApplyCharacterData();
 }
 
+void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
+{
+	if (ArmorWeight < 0.0f)
+	{
+		UE_LOG(LogDontDrop, Warning, TEXT("Armor weight cannot be negative. Value: %f"), ArmorWeight);
+		return;
+	}
+	float NewMaxWalkSpeed = BaseMaxWalkSpeed - (ArmorWeight * WeightSpeedReductionFactor);
+	NewMaxWalkSpeed = FMath::Max(NewMaxWalkSpeed, 150.0f); // 최소 이동 속도 테이블로
+	GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed;
+	UE_LOG(LogDontDrop, Log, TEXT("Applied armor weight: %f. New MaxWalkSpeed: %f"), ArmorWeight, NewMaxWalkSpeed);
+}
+
 void ADontDropCharacter::ApplyCharacterData()
 {
 	if (PlayerData.DataTable)
@@ -71,10 +84,16 @@ void ADontDropCharacter::ApplyCharacterData()
 		FPlayerDataRow* PlayerDataRow = PlayerData.DataTable->FindRow<FPlayerDataRow>(PlayerData.RowName, TEXT("ApplyCharacterData"));
 		if (PlayerDataRow)
 		{
-			GetCharacterMovement()->MaxWalkSpeed = PlayerDataRow->MaxSpeed;
-			GetCharacterMovement()->MaxAcceleration = PlayerDataRow->MaxAcceleration;
-			GetCharacterMovement()->BrakingDecelerationWalking = PlayerDataRow->BrakingDeceleration;
-			GetCharacterMovement()->GroundFriction = PlayerDataRow->GroundFriction;
+			BaseMaxWalkSpeed = PlayerDataRow->MaxSpeed;
+			BaseMaxAcceleration = PlayerDataRow->MaxAcceleration;
+			BaseBrakingDecelerationWalking = PlayerDataRow->BrakingDeceleration;
+			BaseGroundFriction = PlayerDataRow->GroundFriction;
+			WeightSpeedReductionFactor = PlayerDataRow->WeightSpeedReductionFactor;
+
+			GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed;
+			GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration;
+			GetCharacterMovement()->BrakingDecelerationWalking = BaseBrakingDecelerationWalking;
+			GetCharacterMovement()->GroundFriction = BaseGroundFriction;
 		}
 		else
 		{
