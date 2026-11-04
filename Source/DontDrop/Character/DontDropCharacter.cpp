@@ -103,6 +103,9 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Look);
+
+		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Attack);
+
 	}
 	else
 	{
@@ -130,6 +133,22 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 		AddControllerYawInput(LookAxisVector.X);
 		AddControllerPitchInput(LookAxisVector.Y);
 	}
+}
+
+void ADontDropCharacter::Attack()
+{
+	BPAttack();
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1,
+			3.0f,
+			FColor::Green,
+			TEXT("공격 입력")
+		);
+	}
+	//전투로 공격키 입력정보를 전달 
 }
 
 void ADontDropCharacter::DoMove(float Right, float Forward)

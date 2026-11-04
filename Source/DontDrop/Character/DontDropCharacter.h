@@ -57,6 +57,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* LookAction;
 
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* AttackAction;
+
+
+
 public:
 
 	/** Constructor */
@@ -75,6 +80,11 @@ protected:
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
 
+	void Attack();
+
+	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
+	UFUNCTION(BlueprintImplementableEvent, Category = "Input")
+	void BPAttack();
 public:
 
 	/** Handles move inputs from either controls or UI interfaces */
