@@ -1,0 +1,4 @@
+Name,ArmorType,MaxDurability,HelmetBreakThreshold,LegsBreakThreshold,ChestBreakThreshold,HelmetWeight,LegsWeight,ChestWeight
+Light,Light,300,200,100,0,5,10,15
+Medium,Medium,300,200,100,0,10,20,30
+Heavy,Heavy,300,200,100,0,15,30,45

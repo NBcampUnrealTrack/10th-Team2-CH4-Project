@@ -1,0 +1,2 @@
+Name,WeaponType,Windup,ActiveTime,Recovery,AttackInterval,Range,Radius,TraceHeight,HorizontalKnockback,VerticalKnockback,BaseKnockbackMultiplier,AttackMontage
+Bat,Light,0.15,0.12,0.35,0.65,140,45,35,700,250,1.0,None
