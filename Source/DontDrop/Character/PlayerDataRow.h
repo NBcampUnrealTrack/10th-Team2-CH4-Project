@@ -23,17 +23,15 @@ struct FPlayerDataRow : public FTableRowBase
 	// 감속도
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float BrakingDeceleration;
-	// 무게의 따른 속도 감소 계수
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float WeightSpeedReductionFactor;
+
 	// 마찰력
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float GroundFriction;
+
+	// 무게의 따른 속도 감소 계수
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float WeightSpeedReductionFactor;
 	// 무게에 따른 최대 중력 배율
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MaxWeightGravityScale;
-	// 감도
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float LookSensitivity;
-
 };
