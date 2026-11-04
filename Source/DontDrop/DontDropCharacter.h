@@ -7,6 +7,9 @@
 #include "Logging/LogMacros.h"
 #include "DontDropCharacter.generated.h"
 
+class UCombatComponent;
+class UArmorComponent;
+class UKnockbackComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
@@ -51,6 +54,14 @@ protected:
 
 public:
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	TObjectPtr<UCombatComponent> CombatComponent;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat") TObjectPtr<UArmorComponent> ArmorComponent;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat") TObjectPtr<UKnockbackComponent> KnockbackComponent;
+
+	UFUNCTION(BlueprintCallable, Category="Combat") void DoCombatAttack();
+
 	/** Constructor */
 	ADontDropCharacter();	
 
@@ -93,4 +104,3 @@ public:
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 };
-

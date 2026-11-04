@@ -11,9 +11,18 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "DontDrop.h"
+#include "Combat/CombatComponent.h"
+#include "Combat/ArmorComponent.h"
+#include "Combat/KnockbackComponent.h"
+#include "InputCoreTypes.h"
 
 ADontDropCharacter::ADontDropCharacter()
 {
+	bReplicates = true;
+	SetReplicateMovement(true);
+	CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("DDCombat"));
+    ArmorComponent = CreateDefaultSubobject<UArmorComponent>(TEXT("ArmorComponent"));
+    KnockbackComponent = CreateDefaultSubobject<UKnockbackComponent>(TEXT("KnockbackComponent"));
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 		
@@ -52,6 +61,7 @@ ADontDropCharacter::ADontDropCharacter()
 
 void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
+	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ADontDropCharacter::DoCombatAttack);
 	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
 		
@@ -130,4 +140,9 @@ void ADontDropCharacter::DoJumpEnd()
 {
 	// signal the character to stop jumping
 	StopJumping();
+}
+
+void ADontDropCharacter::DoCombatAttack()
+{
+	if (CombatComponent) { CombatComponent->RequestAttack(); }
 }
