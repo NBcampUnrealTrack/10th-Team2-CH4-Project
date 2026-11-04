@@ -1,0 +1,209 @@
+#include "CombatComponent.h"
+#include "ArmorComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Misc/PackageName.h"
+
+UCombatComponent::UCombatComponent()
+{
+    SetIsReplicatedByDefault(true);
+    PrimaryComponentTick.bCanEverTick = true;
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Weapons")))
+    {
+        ConstructorHelpers::FObjectFinder<UDataTable> Asset(TEXT("/Game/CombatData/DT_Weapons.DT_Weapons"));
+        if (Asset.Succeeded()) { WeaponTable = Asset.Object; }
+    }
+}
+
+void UCombatComponent::BeginPlay()
+{
+    Super::BeginPlay();
+    CreateDefaultTablesIfMissing();
+    if (GetOwner()->HasAuthority()) { InitializeWeapon(DefaultWeaponID); }
+}
+
+void UCombatComponent::CreateDefaultTablesIfMissing()
+{
+    if (!WeaponTable)
+    {
+        WeaponTable = NewObject<UDataTable>(this);
+        WeaponTable->RowStruct = FDDWeaponRow::StaticStruct();
+        WeaponTable->AddRow(TEXT("Bat"), FDDWeaponRow());
+    }
+}
+
+void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(UCombatComponent, WeaponID);
+    DOREPLIFETIME(UCombatComponent, bEquipmentReady);
+    DOREPLIFETIME(UCombatComponent, bCombatEnabled);
+    DOREPLIFETIME(UCombatComponent, bEliminated);
+    DOREPLIFETIME(UCombatComponent, AttackData);
+}
+
+bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
+{
+    const float Values[] = { R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
+        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.BaseKnockbackMultiplier };
+    for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
+    return R.WeaponType == EDDWeaponType::Light && R.Windup >= 0 && R.ActiveTime > 0
+        && R.Recovery >= 0 && R.AttackInterval > 0 && R.Range > 0 && R.Radius > 0
+        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0 && R.BaseKnockbackMultiplier > 0;
+}
+
+bool UCombatComponent::CanInitializeWeapon(FName NewWeaponID) const
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority() || AttackData.Phase != EAttackState::Idle
+        || !WeaponTable || WeaponTable->GetRowStruct() != FDDWeaponRow::StaticStruct()) { return false; }
+    const FDDWeaponRow* Row = WeaponTable->FindRow<FDDWeaponRow>(NewWeaponID, TEXT("Combat"), false);
+    return Row && ValidateWeapon(*Row);
+}
+
+bool UCombatComponent::InitializeWeapon(FName NewWeaponID)
+{
+    if (!CanInitializeWeapon(NewWeaponID)) { return false; }
+    EquippedWeapon = *WeaponTable->FindRow<FDDWeaponRow>(NewWeaponID, TEXT("Combat"));
+    WeaponID = NewWeaponID;
+    bEquipmentReady = true;
+    GetOwner()->ForceNetUpdate();
+    return true;
+}
+
+bool UCombatComponent::InitializeCombatEquipment(FName NewWeaponID, FName ArmorID)
+{
+    UArmorComponent* Armor = GetOwner()->FindComponentByClass<UArmorComponent>();
+    if (!CanInitializeWeapon(NewWeaponID) || !Armor || !Armor->CanInitializeArmor(ArmorID)) { return false; }
+    return InitializeWeapon(NewWeaponID) && Armor->InitializeArmor(ArmorID);
+}
+
+FDDArmorRow UCombatComponent::GetEquippedArmor() const
+{
+    const UArmorComponent* Armor = GetOwner()->FindComponentByClass<UArmorComponent>();
+    return Armor ? Armor->GetArmorData() : FDDArmorRow();
+}
+
+float UCombatComponent::GetInitialArmorWeight() const
+{
+    const FDDArmorRow Row = GetEquippedArmor();
+    return Row.HelmetWeight + Row.LegsWeight + Row.ChestWeight;
+}
+
+double UCombatComponent::ServerTime() const
+{
+    const AGameStateBase* GS = GetWorld()->GetGameState();
+    return GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+}
+
+bool UCombatComponent::CanAttack() const
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    return Character && Character->HasAuthority() && Character->GetController()
+        && Character->GetCharacterMovement()->MovementMode != MOVE_None
+        && bEquipmentReady && bCombatEnabled && !bEliminated
+        && AttackData.Phase == EAttackState::Idle && ServerTime() >= NextAllowedAttackTime;
+}
+
+void UCombatComponent::RequestAttack()
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    if (!Character || !Character->IsLocallyControlled()) { return; }
+    if (Character->HasAuthority()) { StartAttack(); }
+    else { ServerRequestAttack(); }
+}
+
+void UCombatComponent::ServerRequestAttack_Implementation() { StartAttack(); }
+
+void UCombatComponent::StartAttack()
+{
+    if (!CanAttack()) { return; }
+    ActiveWeapon = EquippedWeapon;
+    AttackData.AttackID = AttackData.AttackID == MAX_int32 ? 1 : AttackData.AttackID + 1;
+    AttackData.WeaponID = WeaponID;
+    AttackData.ServerStartTime = ServerTime();
+    AttackData.Duration = ActiveWeapon.Windup + ActiveWeapon.ActiveTime + ActiveWeapon.Recovery;
+    AttackData.HorizontalKnockback = ActiveWeapon.HorizontalKnockback;
+    AttackData.VerticalKnockback = ActiveWeapon.VerticalKnockback;
+    AttackData.Phase = EAttackState::Windup;
+    NextAllowedAttackTime = ServerTime() + FMath::Max(ActiveWeapon.AttackInterval, AttackData.Duration);
+    NotifyAttackStateChanged(); // Explicit local path for listen-server host.
+    GetOwner()->ForceNetUpdate();
+}
+
+void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    UpdateAttackPhase();
+}
+
+void UCombatComponent::UpdateAttackPhase()
+{
+    if (!GetOwner()->HasAuthority() || AttackData.Phase == EAttackState::Idle) { return; }
+    if (!CanMaintainAttack()) { CancelAttack(); return; }
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    if (!Character->GetController()) { CancelAttack(); return; }
+    const double Elapsed = ServerTime() - AttackData.ServerStartTime;
+    if (Elapsed >= AttackData.Duration) { EndAttack(); return; }
+    const EAttackState Phase = Elapsed < ActiveWeapon.Windup ? EAttackState::Windup
+        : Elapsed < ActiveWeapon.Windup + ActiveWeapon.ActiveTime ? EAttackState::Active
+        : EAttackState::Recovery;
+    if (Phase != AttackData.Phase)
+    {
+        AttackData.Phase = Phase;
+        NotifyAttackStateChanged();
+        GetOwner()->ForceNetUpdate();
+    }
+}
+
+bool UCombatComponent::CanMaintainAttack() const
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    return Character && Character->HasAuthority() && bEquipmentReady && bCombatEnabled && !bEliminated
+        && Character->GetCharacterMovement()->MovementMode != MOVE_None;
+}
+
+bool UCombatComponent::IsInCounterWindow() const
+{
+    return AttackData.Phase != EAttackState::Idle && ServerTime() < AttackData.ServerStartTime + AttackData.Duration;
+}
+
+void UCombatComponent::SetCombatEnabled(bool bEnabled)
+{
+    if (!GetOwner()->HasAuthority()) { return; }
+    bCombatEnabled = bEnabled;
+    if (!bEnabled) { CancelAttack(); }
+    GetOwner()->ForceNetUpdate();
+}
+
+void UCombatComponent::SetEliminated(bool bNewEliminated)
+{
+    if (!GetOwner()->HasAuthority()) { return; }
+    bEliminated = bNewEliminated;
+    if (bEliminated) { CancelAttack(); }
+    GetOwner()->ForceNetUpdate();
+}
+
+void UCombatComponent::EndAttack()
+{
+    if (!GetOwner()->HasAuthority()) { return; }
+    AttackData.Phase = EAttackState::Idle;
+    NotifyAttackStateChanged();
+    GetOwner()->ForceNetUpdate();
+}
+
+void UCombatComponent::CancelAttack() { EndAttack(); }
+
+void UCombatComponent::OnRep_AttackState() { NotifyAttackStateChanged(); }
+
+void UCombatComponent::NotifyAttackStateChanged()
+{
+    AttackID = AttackData.AttackID;
+    AttackState = AttackData.Phase;
+    AttackStartTime = AttackData.ServerStartTime;
+    // Gameplay publishes state; animation/UI systems subscribe and choose presentation.
+    OnAttackStateChanged.Broadcast(AttackData);
+}
