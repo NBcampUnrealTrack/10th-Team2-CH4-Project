@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+
+#include "Character/PlayerDataRow.h"
 #include "DontDropCharacter.generated.h"
 
 class USpringArmComponent;
@@ -33,6 +35,16 @@ class ADontDropCharacter : public ACharacter
 	
 protected:
 
+	virtual void BeginPlay() override;
+
+	//플레이어 데이터 적용
+	UFUNCTION()
+	void ApplyCharacterData();
+
+	//플레이어 스탯용 데이터 테이블
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
+	FDataTableRowHandle PlayerData;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* JumpAction;
@@ -45,9 +57,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* LookAction;
 
-	/** Mouse Look Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
-	UInputAction* MouseLookAction;
+	UInputAction* AttackAction;
+
+
 
 public:
 
@@ -67,15 +80,17 @@ protected:
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
 
+	void Attack();
+
+	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
+	UFUNCTION(BlueprintImplementableEvent, Category = "Input")
+	void BPAttack();
 public:
 
 	/** Handles move inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoMove(float Right, float Forward);
 
-	/** Handles look inputs from either controls or UI interfaces */
-	UFUNCTION(BlueprintCallable, Category="Input")
-	virtual void DoLook(float Yaw, float Pitch);
 
 	/** Handles jump pressed inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")

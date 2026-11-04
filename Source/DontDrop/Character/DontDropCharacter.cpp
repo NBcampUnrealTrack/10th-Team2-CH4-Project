@@ -12,28 +12,35 @@
 #include "InputActionValue.h"
 #include "DontDrop.h"
 
+
 ADontDropCharacter::ADontDropCharacter()
 {
-	// Set size for collision capsule
-	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
-		
-	// Don't rotate when the controller rotates. Let that just affect the camera.
+	bReplicates = true;
+
+	// 캡슐 크기
+	//GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
+
+	// 캐릭터의 이동과 화면의 회전을 분리
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationRoll = false;
-
-	// Configure character movement
+	// 캐릭터가 이동하는 방향으로 회전
 	GetCharacterMovement()->bOrientRotationToMovement = true;
+	// 캐릭터의 회전 속도
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
-
-	// Note: For faster iteration times these variables, and many more, can be tweaked in the Character Blueprint
-	// instead of recompiling to adjust them
+	
+	/*
+	// 점프 속도
 	GetCharacterMovement()->JumpZVelocity = 500.f;
+	// 공중에서의 속도
 	GetCharacterMovement()->AirControl = 0.35f;
+	// 지면에서의 속도
 	GetCharacterMovement()->MaxWalkSpeed = 500.f;
-	GetCharacterMovement()->MinAnalogWalkSpeed = 20.f;
+	// 지면 감속도
 	GetCharacterMovement()->BrakingDecelerationWalking = 2000.f;
+	// 공중 감속도
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
+	*/
 
 	// Create a camera boom (pulls in towards the player if there is a collision)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -50,6 +57,38 @@ ADontDropCharacter::ADontDropCharacter()
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
 }
 
+void ADontDropCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	ApplyCharacterData();
+}
+
+void ADontDropCharacter::ApplyCharacterData()
+{
+	if (PlayerData.DataTable)
+	{
+		FPlayerDataRow* PlayerDataRow = PlayerData.DataTable->FindRow<FPlayerDataRow>(PlayerData.RowName, TEXT("ApplyCharacterData"));
+		if (PlayerDataRow)
+		{
+			GetCharacterMovement()->MaxWalkSpeed = PlayerDataRow->MaxSpeed;
+			GetCharacterMovement()->MaxAcceleration = PlayerDataRow->MaxAcceleration;
+			GetCharacterMovement()->BrakingDecelerationWalking = PlayerDataRow->BrakingDeceleration;
+			GetCharacterMovement()->GroundFriction = PlayerDataRow->GroundFriction;
+		}
+		else
+		{
+			UE_LOG(LogDontDrop, Warning, TEXT("Failed to find player data row: %s"), *PlayerData.RowName.ToString());
+		}
+	}
+	else
+	{
+		UE_LOG(LogDontDrop, Warning, TEXT("Player data table is not set."));
+        }
+}
+
+
+
 void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	// Set up action bindings
@@ -61,10 +100,12 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Move);
-		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Look);
 
 		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Look);
+
+		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Attack);
+
 	}
 	else
 	{
@@ -77,8 +118,8 @@ void ADontDropCharacter::Move(const FInputActionValue& Value)
 	// input is a Vector2D
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
-	// route the input
 	DoMove(MovementVector.X, MovementVector.Y);
+
 }
 
 void ADontDropCharacter::Look(const FInputActionValue& Value)
@@ -86,8 +127,28 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 	// input is a Vector2D
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
-	// route the input
-	DoLook(LookAxisVector.X, LookAxisVector.Y);
+	if (GetController() != nullptr)
+	{
+		// 카메라의 수평 및 수직 회전 처리
+		AddControllerYawInput(LookAxisVector.X);
+		AddControllerPitchInput(LookAxisVector.Y);
+	}
+}
+
+void ADontDropCharacter::Attack()
+{
+	BPAttack();
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1,
+			3.0f,
+			FColor::Green,
+			TEXT("공격 입력")
+		);
+	}
+	//전투로 공격키 입력정보를 전달 
 }
 
 void ADontDropCharacter::DoMove(float Right, float Forward)
@@ -107,16 +168,6 @@ void ADontDropCharacter::DoMove(float Right, float Forward)
 		// add movement 
 		AddMovementInput(ForwardDirection, Forward);
 		AddMovementInput(RightDirection, Right);
-	}
-}
-
-void ADontDropCharacter::DoLook(float Yaw, float Pitch)
-{
-	if (GetController() != nullptr)
-	{
-		// add yaw and pitch input to controller
-		AddControllerYawInput(Yaw);
-		AddControllerPitchInput(Pitch);
 	}
 }
 
