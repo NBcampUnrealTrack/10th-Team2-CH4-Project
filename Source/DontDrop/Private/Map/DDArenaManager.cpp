@@ -1,27 +1,55 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
-
 #include "Map/DDArenaManager.h"
 
-// Sets default values
 ADDArenaManager::ADDArenaManager()
 {
- 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
 }
 
-// Called when the game starts or when spawned
+bool ADDArenaManager::InitializeArena()
+{
+	return false;
+}
+
+bool ADDArenaManager::ResetArena()
+{
+	return false;
+}
+
+bool ADDArenaManager::IsArenaReady() const
+{
+	return false;
+}
+
+void ADDArenaManager::StartShrink(float MatchStartServerTime)
+{
+}
+
+void ADDArenaManager::StopShrink()
+{
+}
+
 void ADDArenaManager::BeginPlay()
 {
 	Super::BeginPlay();
 	
 }
 
-// Called every frame
 void ADDArenaManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+}
+
+void ADDArenaManager::BeginRingWarning(int32 RingIndex, float CollapseServerTime)
+{
+}
+
+void ADDArenaManager::CollapseRing(int32 RingIndex)
+{
+}
+
+void ADDArenaManager::PublishShrinkState()
+{
 }
 
