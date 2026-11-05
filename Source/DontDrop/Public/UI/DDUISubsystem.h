@@ -33,6 +33,9 @@ public:
 #endif
 
 private:
+	void ApplyInputMode(EDDScreen Screen);                 // 화면별 입력 모드 · 커서
+	APlayerController* GetOwningPlayerController() const;  // 내 PC 꺼내기
+
 	void BindGameData();  
 	// void HandleConnectResult(EFailConnect Result); // 구현 예정
 	EDDScreen DecideScreen() const;

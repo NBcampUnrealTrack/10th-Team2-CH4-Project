@@ -20,7 +20,7 @@ void UDDUISubsystem::Deinitialize()
 void UDDUISubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::PlyaerControllerChanged] PlyaerControllerChanged: %s"), *GetNameSafe(NewPlayerController));
+	UE_LOG(LogTemp, Log, TEXT("[DDUISubsystem::PlayerControllerChanged] PlyaerControllerChanged: %s"), *GetNameSafe(NewPlayerController));
 
 	// 이전 레벨의 위젯은 레벨과 함께 사라짐 -> 기록만 초기화
 	CurrentScreen = EDDScreen::None;
@@ -101,11 +101,81 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 
 void UDDUISubsystem::ShowScreen(EDDScreen NewScreen)
 {
-	UE_LOG(LogTemp, Log, TEXT("[UI::ShowScreen] ShowScreen: %s"), *UEnum::GetValueAsString(NewScreen));
+	UE_LOG(LogTemp, Log, TEXT("[DDUISubsystem::ShowScreen] ShowScreen: %s"), *UEnum::GetValueAsString(NewScreen));
+
+	// 1. 이전 화면 닫기
+	if (CurrentScreenWidget)
+	{
+		CurrentScreenWidget->RemoveFromParent();
+		CurrentScreenWidget = nullptr;
+	}
 	CurrentScreen = NewScreen;
+
+	if (NewScreen == EDDScreen::None)
+	{
+		return;
+	}
+
+	// 2. 새 화면 열기
+	const UDDUISettings* Settings = GetDefault<UDDUISettings>();
+	const TSoftClassPtr<UDDBaseWidget>* WidgetClass = Settings->ScreenWidgetClasses.Find(NewScreen);
+	if (!WidgetClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DDUISubsystem::ShowScreen] WBP not set: %s"), *UEnum::GetValueAsString(NewScreen));
+		return;
+	}
+	CurrentScreenWidget = CreateWidgetFromSettings(*WidgetClass, Settings->ScreenZOrder);
+
+	// 3. 입력 모드
+	ApplyInputMode(NewScreen);
 }
 
 UDDBaseWidget* UDDUISubsystem::CreateWidgetFromSettings(TSoftClassPtr<UDDBaseWidget> WidgetClass, int32 ZOrder)
 {
-	return nullptr;
+	APlayerController* PlayerController = GetOwningPlayerController();
+	UClass* LoadedClass = WidgetClass.LoadSynchronous();
+	if (!PlayerController || !LoadedClass)
+	{
+		return nullptr;
+	}
+
+	UDDBaseWidget* Widget = CreateWidget<UDDBaseWidget>(PlayerController, LoadedClass);
+	if (Widget)
+	{
+		Widget->AddToViewport(ZOrder);
+	}
+	return Widget;
+}
+
+void UDDUISubsystem::ApplyInputMode(EDDScreen Screen)
+{
+	APlayerController* PlayerController = GetOwningPlayerController();
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	switch (Screen)
+	{
+	case EDDScreen::InGame:
+	case EDDScreen::Spectate:
+		PlayerController->SetInputMode(FInputModeGameOnly());
+		PlayerController->SetShowMouseCursor(false);
+		break;
+
+	default:	// Main, Connecting, Lobby, Result
+	{
+		FInputModeUIOnly InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PlayerController->SetInputMode(InputMode);
+		PlayerController->SetShowMouseCursor(true);
+		break;
+	}
+	}
+}
+
+APlayerController* UDDUISubsystem::GetOwningPlayerController() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return LocalPlayer ? LocalPlayer->GetPlayerController(LocalPlayer->GetWorld()) : nullptr;
 }
