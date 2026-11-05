@@ -103,10 +103,6 @@ void UDDUISubsystem::ShowNotice(const FText& Message)
 	}
 }
 
-void UDDUISubsystem::DebufForceScreen(EDDScreen NewScreen)
-{
-}
-
 void UDDUISubsystem::BindGameData()
 {
 }
@@ -211,3 +207,10 @@ APlayerController* UDDUISubsystem::GetOwningPlayerController() const
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	return LocalPlayer ? LocalPlayer->GetPlayerController(LocalPlayer->GetWorld()) : nullptr;
 }
+
+#if !UE_BUILD_SHIPPING
+void UDDUISubsystem::DebugForceScreen(EDDScreen NewScreen)
+{
+	ShowScreen(NewScreen);
+}
+#endif

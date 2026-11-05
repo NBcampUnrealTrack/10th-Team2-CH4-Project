@@ -29,7 +29,7 @@ public:
 	
 
 #if !UE_BUILD_SHIPPING
-	void DebufForceScreen(EDDScreen NewScreen);
+	void DebugForceScreen(EDDScreen NewScreen);
 #endif
 
 private:
