@@ -35,11 +35,6 @@ class ADontDropCharacter : public ACharacter
 	
 protected:
 
-	virtual void BeginPlay() override;
-
-	//플레이어 데이터 적용
-	UFUNCTION()
-	void ApplyCharacterData();
 
 	//플레이어 스탯용 데이터 테이블
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
@@ -60,7 +55,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* AttackAction;
 
+private:
+	//기본 이동속도
+	float BaseMaxWalkSpeed;
+	//기본 가속도
+	float BaseMaxAcceleration;
+	//기본 감속도
+	float BaseBrakingDecelerationWalking;
+	//기본 마찰력
+	float BaseGroundFriction;
 
+	//무게에 따른 속도 감소 계수
+	float WeightSpeedReductionFactor;
 
 public:
 
@@ -72,7 +78,14 @@ protected:
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
+	virtual void BeginPlay() override;
+
 protected:
+
+	void ApplyArmorWeightToMovement(float ArmorWeight);
+
+	//플레이어 데이터 적용
+	void ApplyCharacterData();
 
 	/** Called for movement input */
 	void Move(const FInputActionValue& Value);
