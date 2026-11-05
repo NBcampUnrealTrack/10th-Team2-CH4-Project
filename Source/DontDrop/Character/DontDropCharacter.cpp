@@ -12,6 +12,9 @@
 #include "InputActionValue.h"
 #include "DontDrop.h"
 #include "InputAction.h"
+#include "Combat/CombatComponent.h"
+#include "Combat/KnockbackComponent.h"
+//#include "Combat/ArmorComponent.h"
 
 
 ADontDropCharacter::ADontDropCharacter()
@@ -54,6 +57,9 @@ ADontDropCharacter::ADontDropCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
+	CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("CombatComponent"));
+	KnockbackComponent = CreateDefaultSubobject<UKnockbackComponent>(TEXT("KnockbackComponent"));
+
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
 }
@@ -89,6 +95,7 @@ void ADontDropCharacter::ApplyCharacterData()
 			BaseMaxAcceleration = PlayerDataRow->MaxAcceleration;
 			BaseBrakingDecelerationWalking = PlayerDataRow->BrakingDeceleration;
 			BaseGroundFriction = PlayerDataRow->GroundFriction;
+
 			WeightSpeedReductionFactor = PlayerDataRow->WeightSpeedReductionFactor;
 
 			GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed;
@@ -137,13 +144,13 @@ void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 {
 	// input is a Vector2D
 	FVector2D MovementVector = Instance.GetValue().Get<FVector2D>();
-	float AccelerationTime = 1.5f;
+	float AccelerationTime = 2.0f;
 
     if (AccelerationTime > 0.0f)
     {
         const float Alpha = FMath::Clamp(
             Instance.GetElapsedTime() / AccelerationTime,
-            0.0f,
+            0.3f,
             1.0f
         );
 
@@ -171,16 +178,7 @@ void ADontDropCharacter::Attack()
 {
 	BPAttack();
 
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			-1,
-			3.0f,
-			FColor::Green,
-			TEXT("공격 입력")
-		);
-	}
-	//전투로 공격키 입력정보를 전달 
+	CombatComponent->RequestAttack();
 }
 
 void ADontDropCharacter::DoMove(float Right, float Forward)

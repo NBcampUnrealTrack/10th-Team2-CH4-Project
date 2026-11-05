@@ -14,6 +14,8 @@ class UCameraComponent;
 class UInputAction;
 struct FInputActionValue;
 struct FInputActionInstance;
+class UCombatComponent;
+class UKnockbackComponent;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
@@ -40,6 +42,13 @@ protected:
 	//플레이어 스탯용 데이터 테이블
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
 	FDataTableRowHandle PlayerData;
+
+	//전투 컴포넌트
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
+	UCombatComponent* CombatComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
+	UKnockbackComponent* KnockbackComponent = nullptr;
 
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
