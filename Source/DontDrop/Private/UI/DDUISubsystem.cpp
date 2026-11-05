@@ -1,6 +1,7 @@
 ﻿#include "UI/DDUISubsystem.h"
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
+#include "UI/DDNoticePopupWidget.h" 
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 
@@ -58,16 +59,48 @@ void UDDUISubsystem::CloseEquipmentSelect()
 {
 }
 
-void UDDUISubsystem::ShowPopup(EDDPopup PopupType)
+UDDBaseWidget* UDDUISubsystem::ShowPopup(EDDPopup PopupType)
 {
+	const UDDUISettings* Settings = GetDefault<UDDUISettings>();
+	const TSoftClassPtr<UDDBaseWidget>* WidgetClass = Settings->PopupWidgetClasses.Find(PopupType);
+	if (!WidgetClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DDUISubsystem::ShowPopup] WBP not set: %s"), *UEnum::GetValueAsString(PopupType));
+		return nullptr;
+	}	
+
+	UDDBaseWidget* Popup = CreateWidgetFromSettings(*WidgetClass, Settings->PopupZOrder + PopupStack.Num());
+	if (!Popup)
+	{
+		return nullptr;
+	}
+
+	PopupStack.Add(Popup);
+	ApplyInputMode();
+	return Popup;
 }
 
 void UDDUISubsystem::CloseTopPopup()
 {
+	if (PopupStack.IsEmpty())
+	{
+		return;
+	}
+
+	UDDBaseWidget* TopPopup = PopupStack.Pop();
+	if (TopPopup)
+	{
+		TopPopup->RemoveFromParent();
+	}
+	ApplyInputMode();
 }
 
 void UDDUISubsystem::ShowNotice(const FText& Message)
 {
+	if (UDDNoticePopupWidget* Notice = Cast<UDDNoticePopupWidget>(ShowPopup(EDDPopup::Notice)))
+	{
+		Notice->SetMessage(Message);
+	}
 }
 
 void UDDUISubsystem::DebufForceScreen(EDDScreen NewScreen)
@@ -127,7 +160,7 @@ void UDDUISubsystem::ShowScreen(EDDScreen NewScreen)
 	CurrentScreenWidget = CreateWidgetFromSettings(*WidgetClass, Settings->ScreenZOrder);
 
 	// 3. 입력 모드
-	ApplyInputMode(NewScreen);
+	ApplyInputMode();
 }
 
 UDDBaseWidget* UDDUISubsystem::CreateWidgetFromSettings(TSoftClassPtr<UDDBaseWidget> WidgetClass, int32 ZOrder)
@@ -147,7 +180,7 @@ UDDBaseWidget* UDDUISubsystem::CreateWidgetFromSettings(TSoftClassPtr<UDDBaseWid
 	return Widget;
 }
 
-void UDDUISubsystem::ApplyInputMode(EDDScreen Screen)
+void UDDUISubsystem::ApplyInputMode()
 {
 	APlayerController* PlayerController = GetOwningPlayerController();
 	if (!PlayerController)
@@ -155,22 +188,21 @@ void UDDUISubsystem::ApplyInputMode(EDDScreen Screen)
 		return;
 	}
 
-	switch (Screen)
+	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame || CurrentScreen == EDDScreen::Spectate);
+	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
+
+	// 팝업이 하나라도 있으면 무조건 UI 입력모드
+	if (bUseGameInput)
 	{
-	case EDDScreen::InGame:
-	case EDDScreen::Spectate:
 		PlayerController->SetInputMode(FInputModeGameOnly());
 		PlayerController->SetShowMouseCursor(false);
-		break;
-
-	default:	// Main, Connecting, Lobby, Result
+	}
+	else
 	{
 		FInputModeUIOnly InputMode;
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PlayerController->SetInputMode(InputMode);
 		PlayerController->SetShowMouseCursor(true);
-		break;
-	}
 	}
 }
 

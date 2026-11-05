@@ -23,7 +23,7 @@ public:
 	void ShowConnectingScreen();					// 접속 대기 화면 (신호)
 	void ShowEquipmentSelect(bool bIsChangeMode);	// 구현예정
 	void CloseEquipmentSelect();					// 구현예정
-	void ShowPopup(EDDPopup PopupType);				// 팝업 열기
+	UDDBaseWidget* ShowPopup(EDDPopup PopupType);				// 팝업 열기
 	void CloseTopPopup();							// 가장 위 팝업 닫기
 	void ShowNotice(const FText& Message);			// 범용 알림
 	
@@ -33,7 +33,7 @@ public:
 #endif
 
 private:
-	void ApplyInputMode(EDDScreen Screen);                 // 화면별 입력 모드 · 커서
+	void ApplyInputMode();                 // 화면별 입력 모드 · 커서
 	APlayerController* GetOwningPlayerController() const;  // 내 PC 꺼내기
 
 	void BindGameData();  
