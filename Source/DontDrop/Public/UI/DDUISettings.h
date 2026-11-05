@@ -17,17 +17,17 @@ class DONTDROP_API UDDUISettings : public UDeveloperSettings
 public:
 	UDDUISettings();
 
-    //// 화면별 WBP
-    //UPROPERTY(Config, EditAnywhere, Category = "Widget")
-    //TMap<EDDScreen, TSoftClassPtr<UDDBaseWidget>> ScreenWidgetClasses;
+    // 화면별 WBP
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TMap<EDDScreen, TSoftClassPtr<UDDBaseWidget>> ScreenWidgetClasses;
 
-    //// 팝업별 WBP
-    //UPROPERTY(Config, EditAnywhere, Category = "Widget")
-    //TMap<EDDPopup, TSoftClassPtr<UDDBaseWidget>> PopupWidgetClasses;
+    // 팝업별 WBP
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TMap<EDDPopup, TSoftClassPtr<UDDBaseWidget>> PopupWidgetClasses;
 
-    //// 장비 선택 WBP
-    //UPROPERTY(Config, EditAnywhere, Category = "Widget")
-    //TSoftClassPtr<UDDBaseWidget> EquipmentSelectClass;
+    // 장비 선택 WBP
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TSoftClassPtr<UDDBaseWidget> EquipmentSelectClass;
 
     // 알림 배너 WBP (추후 구현 후 주석 해제 예정)
     // UPROPERTY(Config, EditAnywhere, Category = "Widget")

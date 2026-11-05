@@ -1,5 +1,5 @@
 ﻿#include "UI/DDBaseWidget.h"
-//#include "UI/DDUISubsystem.h"
+#include "UI/DDUISubsystem.h"
 #include "Engine/LocalPlayer.h"
 
 void UDDBaseWidget::NativeConstruct()
@@ -22,8 +22,8 @@ void UDDBaseWidget::UnbindData()
 {
 }
 
-//UDDUISubsystem* UDDBaseWidget::GetUISubsystem() const
-//{
-//    const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-//    return LocalPlayer ? LocalPlayer->GetSubsystem<UDDUISubsystem>() : nullptr;
-//}
+UDDUISubsystem* UDDBaseWidget::GetUISubsystem() const
+{
+    const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+    return LocalPlayer ? LocalPlayer->GetSubsystem<UDDUISubsystem>() : nullptr;
+}
