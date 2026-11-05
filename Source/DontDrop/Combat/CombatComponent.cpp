@@ -1,5 +1,6 @@
 #include "CombatComponent.h"
 #include "ArmorComponent.h"
+#include "KnockbackComponent.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Engine/World.h"
@@ -188,6 +189,11 @@ void UCombatComponent::PerformHitCheck()
         }
 
         HitActors.Add(TargetKey);
+        if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
+        {
+            const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
+            Knockback->ApplyKnockback(Direction, ActiveWeapon.HorizontalKnockback, ActiveWeapon.VerticalKnockback);
+        }
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
     }
 }
