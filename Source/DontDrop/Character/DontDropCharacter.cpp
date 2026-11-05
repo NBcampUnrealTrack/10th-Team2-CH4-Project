@@ -137,7 +137,7 @@ void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 {
 	// input is a Vector2D
 	FVector2D MovementVector = Instance.GetValue().Get<FVector2D>();
-	float AccelerationTime = 5.0f;
+	float AccelerationTime = 1.5f;
 
     if (AccelerationTime > 0.0f)
     {
