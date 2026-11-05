@@ -11,6 +11,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "DontDrop.h"
+#include "InputAction.h"
 
 
 ADontDropCharacter::ADontDropCharacter()
@@ -132,13 +133,25 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	}
 }
 
-void ADontDropCharacter::Move(const FInputActionValue& Value)
+void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 {
 	// input is a Vector2D
-	FVector2D MovementVector = Value.Get<FVector2D>();
+	FVector2D MovementVector = Instance.GetValue().Get<FVector2D>();
+	float AccelerationTime = 5.0f;
+
+    if (AccelerationTime > 0.0f)
+    {
+        const float Alpha = FMath::Clamp(
+            Instance.GetElapsedTime() / AccelerationTime,
+            0.0f,
+            1.0f
+        );
+
+		// 시간이 지날수록 입력 강도가 빠르게 증가
+		MovementVector *= Alpha * Alpha;
+	}
 
 	DoMove(MovementVector.X, MovementVector.Y);
-
 }
 
 void ADontDropCharacter::Look(const FInputActionValue& Value)

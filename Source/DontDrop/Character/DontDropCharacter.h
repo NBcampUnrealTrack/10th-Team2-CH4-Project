@@ -13,6 +13,7 @@ class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
 struct FInputActionValue;
+struct FInputActionInstance;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
@@ -88,7 +89,7 @@ protected:
 	void ApplyCharacterData();
 
 	/** Called for movement input */
-	void Move(const FInputActionValue& Value);
+	void Move(const FInputActionInstance& Instance);
 
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
