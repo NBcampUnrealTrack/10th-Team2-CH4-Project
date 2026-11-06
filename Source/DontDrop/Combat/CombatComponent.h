@@ -2,11 +2,15 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "DDCombatTypes.h"
+#include "Engine/HitResult.h"
 #include "CombatComponent.generated.h"
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatAttackStateChanged, const FDDAttackState&, State);
+class ACharacter;
 
-/** D-01: weapon lookup and attack. Hit detection, defense and buffs remain deferred. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatAttackStateChanged, const FDDAttackState&, State);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FCombatHitConfirmed, int32, AttackID, ACharacter*, Target, const FHitResult&, Hit);
+
+/** Weapon lookup, attack phases and server hit detection. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class DONTDROP_API UCombatComponent : public UActorComponent
 {
@@ -19,6 +23,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") TObjectPtr<UDataTable> WeaponTable;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") FName DefaultWeaponID = TEXT("Bat");
     UPROPERTY(BlueprintAssignable, Category="Combat") FCombatAttackStateChanged OnAttackStateChanged;
+
+    // Broadcast on the server once per target per attack. This delegate is not replicated.
+    UPROPERTY(BlueprintAssignable, Category="Combat|Hit") FCombatHitConfirmed OnServerHitConfirmed;
 
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestAttack();
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeWeapon(FName NewWeaponID);
@@ -57,12 +64,14 @@ private:
     FDDWeaponRow EquippedWeapon;
     FDDWeaponRow ActiveWeapon;
     double NextAllowedAttackTime = 0;
+    TSet<TWeakObjectPtr<AActor>> HitActors;
 
     void CreateDefaultTablesIfMissing();
     double ServerTime() const;
     void StartAttack();
     bool CanMaintainAttack() const;
     void UpdateAttackPhase();
+    void PerformHitCheck();
     void NotifyAttackStateChanged();
     static bool ValidateWeapon(const FDDWeaponRow& Row);
 };

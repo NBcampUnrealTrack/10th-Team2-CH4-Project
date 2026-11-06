@@ -1,5 +1,8 @@
 #include "CombatComponent.h"
 #include "ArmorComponent.h"
+#include "KnockbackComponent.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -122,6 +125,7 @@ void UCombatComponent::StartAttack()
 {
     if (!CanAttack()) { return; }
     ActiveWeapon = EquippedWeapon;
+    HitActors.Reset();
     AttackData.AttackID = AttackData.AttackID == MAX_int32 ? 1 : AttackData.AttackID + 1;
     AttackData.WeaponID = WeaponID;
     AttackData.ServerStartTime = ServerTime();
@@ -138,6 +142,60 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
     UpdateAttackPhase();
+    if (AttackData.Phase == EAttackState::Active && CanMaintainAttack())
+    {
+        PerformHitCheck();
+    }
+}
+
+void UCombatComponent::PerformHitCheck()
+{
+    AActor* Attacker = GetOwner();
+    const int32 CheckedAttackID = AttackData.AttackID;
+    const FVector Start = Attacker->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight);
+    const FVector End = Start + Attacker->GetActorForwardVector() * ActiveWeapon.Range;
+    const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CombatHitCheck), false, Attacker);
+    FCollisionObjectQueryParams Objects;
+    Objects.AddObjectTypesToQuery(ECC_Pawn);
+
+    TArray<FHitResult> Hits;
+    GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Objects,
+        FCollisionShape::MakeSphere(ActiveWeapon.Radius), QueryParams);
+
+    for (const FHitResult& Hit : Hits)
+    {
+        // Listeners can cancel the attack while handling a confirmed hit.
+        if (AttackData.AttackID != CheckedAttackID || AttackData.Phase != EAttackState::Active
+            || !CanMaintainAttack())
+        {
+            break;
+        }
+
+        ACharacter* Target = Cast<ACharacter>(Hit.GetActor());
+        if (!IsValid(Target) || Target == Attacker) { continue; }
+
+        const TWeakObjectPtr<AActor> TargetKey(Target);
+        if (HitActors.Contains(TargetKey)) { continue; }
+
+        const UCombatComponent* TargetCombat = Target->FindComponentByClass<UCombatComponent>();
+        if (!TargetCombat || !TargetCombat->CanMaintainAttack()) { continue; }
+
+        // Visibility-blocking geometry between the attacker and target prevents the hit.
+        FHitResult Obstruction;
+        if (GetWorld()->LineTraceSingleByChannel(Obstruction, Start, Target->GetActorLocation(),
+                ECC_Visibility, QueryParams) && Obstruction.GetActor() != Target)
+        {
+            continue;
+        }
+
+        HitActors.Add(TargetKey);
+        if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
+        {
+            const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
+            Knockback->ApplyKnockback(Direction, ActiveWeapon.HorizontalKnockback, ActiveWeapon.VerticalKnockback);
+        }
+        OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
+    }
 }
 
 void UCombatComponent::UpdateAttackPhase()
@@ -191,6 +249,7 @@ void UCombatComponent::EndAttack()
 {
     if (!GetOwner()->HasAuthority()) { return; }
     AttackData.Phase = EAttackState::Idle;
+    HitActors.Reset();
     NotifyAttackStateChanged();
     GetOwner()->ForceNetUpdate();
 }
