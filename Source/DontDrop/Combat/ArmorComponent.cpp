@@ -5,6 +5,16 @@
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+    bool DidArmorBreakChangeWeight(const FArmorSnapshot& Previous, const FArmorSnapshot& Current)
+    {
+        return !Previous.ArmorID.IsNone() && Previous.ArmorID == Current.ArmorID
+            && Current.RemainingParts.Num() < Previous.RemainingParts.Num()
+            && Current.CurrentWeight != Previous.CurrentWeight;
+    }
+}
+
 UArmorComponent::UArmorComponent()
 {
     SetIsReplicatedByDefault(true);
@@ -135,15 +145,21 @@ FArmorSnapshot UArmorComponent::GetPreHitSnapshot() const
 
 void UArmorComponent::PublishArmorState()
 {
-    ReplicatedArmorState.State = GetPreHitSnapshot();
+    const FArmorSnapshot NewState = GetPreHitSnapshot();
+    const bool bNotify = DidArmorBreakChangeWeight(ReplicatedArmorState.State, NewState);
+    ReplicatedArmorState.State = NewState;
     ReplicatedArmorState.Data = EquippedArmor;
-    OnArmorStateChanged.Broadcast(ReplicatedArmorState.State); // listen-server path
     GetOwner()->ForceNetUpdate();
+    if (bNotify)
+    {
+        OnArmorStateChanged.Broadcast(NewState);
+    }
 }
 
 void UArmorComponent::OnRep_ArmorState()
 {
     const FArmorSnapshot& State = ReplicatedArmorState.State;
+    const bool bNotify = DidArmorBreakChangeWeight(GetPreHitSnapshot(), State);
     EquippedArmor = ReplicatedArmorState.Data;
     ArmorID = State.ArmorID;
     MaxDurability = EquippedArmor.MaxDurability;
@@ -154,7 +170,10 @@ void UArmorComponent::OnRep_ArmorState()
     CurrentWeight = State.CurrentWeight;
     RemainingParts = State.RemainingParts;
     BodyAccumulatedDamage = State.BodyAccumulatedDamage;
-    OnArmorStateChanged.Broadcast(State);
+    if (bNotify)
+    {
+        OnArmorStateChanged.Broadcast(State);
+    }
 }
 
 void UArmorComponent::ResetForRound()
