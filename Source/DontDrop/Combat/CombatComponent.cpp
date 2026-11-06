@@ -189,12 +189,18 @@ void UCombatComponent::PerformHitCheck()
         }
 
         HitActors.Add(TargetKey);
-        const UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
+        UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
         const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
+        const float ArmorDamage = BaseArmorDamage * ActiveWeapon.BaseKnockbackMultiplier;
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
         {
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
             Knockback->ApplyKnockback(Direction, ActiveWeapon.HorizontalKnockback, ActiveWeapon.VerticalKnockback);
+        }
+        if (!IsValid(Target)) { continue; }
+        if (IsValid(TargetArmor))
+        {
+            TargetArmor->ApplyDurabilityDamage(ArmorDamage);
         }
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
         OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);

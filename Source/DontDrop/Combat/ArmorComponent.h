@@ -48,6 +48,7 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Armor") float BodyAccumulatedDamage = 0;
 
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Armor") bool InitializeArmor(FName NewArmorID);
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Armor") void ApplyDurabilityDamage(float Damage);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") bool CanInitializeArmor(FName NewArmorID) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") FArmorSnapshot GetPreHitSnapshot() const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") FDDArmorRow GetArmorData() const { return EquippedArmor; }

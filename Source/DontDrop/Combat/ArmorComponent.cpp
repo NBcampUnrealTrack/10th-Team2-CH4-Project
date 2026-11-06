@@ -73,6 +73,24 @@ bool UArmorComponent::InitializeArmor(FName NewArmorID)
     return true;
 }
 
+void UArmorComponent::ApplyDurabilityDamage(float Damage)
+{
+    const AActor* Owner = GetOwner();
+    if (!Owner || !Owner->HasAuthority() || ArmorID.IsNone() || !FMath::IsFinite(Damage) || Damage <= 0.f)
+    {
+        return;
+    }
+
+    const float NewDurability = FMath::Max(0.f, CurrentDurability - Damage);
+    if (NewDurability == CurrentDurability)
+    {
+        return;
+    }
+
+    CurrentDurability = NewDurability;
+    PublishArmorState();
+}
+
 void UArmorComponent::RecalculateWeight()
 {
     if (!GetOwner()->HasAuthority()) { return; }
