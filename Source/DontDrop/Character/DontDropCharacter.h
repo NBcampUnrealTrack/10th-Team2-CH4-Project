@@ -8,6 +8,9 @@
 
 #include "Character/PlayerDataRow.h"
 #include "Character/PlayerMovementTuningRow.h"
+
+#include "Combat/ArmorComponent.h"
+
 #include "DontDropCharacter.generated.h"
 
 class USpringArmComponent;
@@ -51,6 +54,9 @@ protected:
 	// 전투 컴포넌트
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UCombatComponent* CombatComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
+	UArmorComponent* ArmorComponent = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UKnockbackComponent* KnockbackComponent = nullptr;
@@ -111,6 +117,11 @@ protected:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	virtual void BeginPlay() override;
+
+protected:
+	// 방어구 상태가 변경되면 이동 속도를 갱신합니다.
+	UFUNCTION()
+	void HandleArmorStateChanged(const FArmorSnapshot& State);
 
 protected:
 
