@@ -91,19 +91,19 @@ private:
 	float BaseBrakingFriction = 0.f;
 	float BaseBrakingFrictionFactor = 2.f;
 
-	// 계산·입력 기본값: 무게, 이동 입력, 시점 처리에서 사용합니다.
-	float BaseWeightSpeedReductionFactor = 1.f;
-	float BaseMinMoveSpeed = 150.f;
-	float BaseLookSensitivity = 1.f;
-	float BaseAccelerationTime = 2.f;
-	float BaseMinAccelerationAlpha = 0.3f;
+	// 계산 설정: 테이블에서 읽어 무게와 이동 입력 계산에 사용합니다.
+	float WeightSpeedReductionFactor = 1.f;
+	float MinSpeed = 150.f;
+	float StartMoveSpeed = 150.f;
+	float AccelerationTime = 2.f;
+	float MinAccelerationAlpha = 0.3f;
 
 	// 미사용 기본값: 해당 기능을 연결할 때 선언과 대입 코드를 함께 활성화합니다.
 	/*
-	float BaseMaxWeightGravityScale = 2.f;
-	float BaseMaxArmorWeight = 100.f;
+	float MaxWeightGravityScale = 2.f;
+	float MaxArmorWeight = 100.f;
+	float LookSensitivity = 1.f;
 	float BaseGravityScale = 1.f;
-	float BaseStartMoveSpeed = 150.f;
 	*/
 
 public:
@@ -133,6 +133,9 @@ protected:
 
 	/** Called for movement input */
 	void Move(const FInputActionInstance& Instance);
+
+	// 지상에서 정지 상태로 입력을 시작하면 출발 속도를 적용합니다.
+	void StartMoving(const FInputActionInstance& Instance);
 
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
