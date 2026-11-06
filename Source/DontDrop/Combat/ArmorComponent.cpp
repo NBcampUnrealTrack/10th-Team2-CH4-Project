@@ -88,7 +88,28 @@ void UArmorComponent::ApplyDurabilityDamage(float Damage)
     }
 
     CurrentDurability = NewDurability;
-    PublishArmorState();
+    const int32 PreviousPartCount = RemainingParts.Num();
+    if (CurrentDurability <= HelmetBreakThreshold)
+    {
+        RemainingParts.Remove(EDDArmorPart::Helmet);
+    }
+    if (CurrentDurability <= LegArmorBreakThreshold)
+    {
+        RemainingParts.Remove(EDDArmorPart::Legs);
+    }
+    if (CurrentDurability <= ChestArmorBreakThreshold)
+    {
+        RemainingParts.Remove(EDDArmorPart::Chest);
+    }
+
+    if (RemainingParts.Num() != PreviousPartCount)
+    {
+        RecalculateWeight(); // Publishes durability, remaining parts and weight together.
+    }
+    else
+    {
+        PublishArmorState();
+    }
 }
 
 void UArmorComponent::RecalculateWeight()

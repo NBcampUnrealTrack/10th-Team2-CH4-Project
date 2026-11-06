@@ -25,7 +25,7 @@ struct FArmorReplicatedState
     UPROPERTY() FDDArmorRow Data;
 };
 
-/** D-07 data and initialization only. No damage / part-break logic in this MVP. */
+/** D-07 armor initialization, durability, part breaks and replicated weight. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class DONTDROP_API UArmorComponent : public UActorComponent
 {

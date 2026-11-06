@@ -38,7 +38,7 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") TObjectPtr<UAnimMontage> AttackMontage = nullptr;
 };
 
-// Schema only: durability, breakage and movement modifiers are intentionally not implemented.
+// Armor durability thresholds and weight contribution of each equipped part.
 USTRUCT(BlueprintType)
 struct DONTDROP_API FDDArmorRow : public FTableRowBase
 {
