@@ -6,9 +6,7 @@
 #include "Engine/DataTable.h"
 #include "PlayerDataRow.generated.h"
 
-/**
- * 
- */
+// 이동 기본 수치
 USTRUCT(BlueprintType)
 struct FPlayerDataRow : public FTableRowBase
 {
@@ -17,9 +15,11 @@ struct FPlayerDataRow : public FTableRowBase
 	// 최대 속도
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MaxSpeed = 1;
+
 	// 가속도
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MaxAcceleration = 1;
+
 	// 감속도
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float BrakingDeceleration = 1;
@@ -28,10 +28,28 @@ struct FPlayerDataRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float GroundFriction = 1;
 
-	// 무게의 따른 속도 감소 계수
+	// 점프 속도
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float WeightSpeedReductionFactor = 1;
-	// 무게에 따른 최대 중력 배율
+	float JumpZVelocity = 1;
+
+	// 공중 조작 비율
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float AirControl = 1;
+
+	// 공중 감속도
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float BrakingDecelerationFalling = 1;
+
+	// 공중 마찰력
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float FallingLateralFriction = 0;
+
+	// 회전 속도
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float RotationRateYaw = 500;
+
+	//// 제동 마찰 배율
 	//UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	//float MaxWeightGravityScale = 1;
+	//float BrakingFrictionFactor = 2;
+
 };

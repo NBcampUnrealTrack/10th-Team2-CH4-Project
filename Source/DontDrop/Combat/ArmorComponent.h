@@ -25,7 +25,7 @@ struct FArmorReplicatedState
     UPROPERTY() FDDArmorRow Data;
 };
 
-/** D-07 data and initialization only. No damage / part-break logic in this MVP. */
+/** D-07 armor initialization, durability, part breaks and replicated weight. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class DONTDROP_API UArmorComponent : public UActorComponent
 {
@@ -35,6 +35,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Armor") TObjectPtr<UDataTable> ArmorTable;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Armor") FName DefaultArmorID = TEXT("Medium");
+    // Fires when losing armor parts changes weight. Read the snapshot for initial or reset state.
     UPROPERTY(BlueprintAssignable, Category="Armor") FArmorStateChanged OnArmorStateChanged;
 
     UPROPERTY(BlueprintReadOnly, Category="Armor") FName ArmorID;
@@ -48,6 +49,7 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Armor") float BodyAccumulatedDamage = 0;
 
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Armor") bool InitializeArmor(FName NewArmorID);
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Armor") void ApplyDurabilityDamage(float Damage);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") bool CanInitializeArmor(FName NewArmorID) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") FArmorSnapshot GetPreHitSnapshot() const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") FDDArmorRow GetArmorData() const { return EquippedArmor; }
