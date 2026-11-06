@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "ArmorComponent.h"
 #include "DDCombatTypes.h"
 #include "Engine/HitResult.h"
 #include "CombatComponent.generated.h"
@@ -9,6 +10,7 @@ class ACharacter;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatAttackStateChanged, const FDDAttackState&, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FCombatHitConfirmed, int32, AttackID, ACharacter*, Target, const FHitResult&, Hit);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FCombatHitWithArmorSnapshot, int32, AttackID, ACharacter*, Target, const FHitResult&, Hit, const FArmorSnapshot&, PreHitArmor);
 
 /** Weapon lookup, attack phases and server hit detection. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -26,6 +28,9 @@ public:
 
     // Broadcast on the server once per target per attack. This delegate is not replicated.
     UPROPERTY(BlueprintAssignable, Category="Combat|Hit") FCombatHitConfirmed OnServerHitConfirmed;
+
+    // Server-only confirmed hit with armor copied before effects. ArmorID is None when unavailable.
+    UPROPERTY(BlueprintAssignable, Category="Combat|Hit") FCombatHitWithArmorSnapshot OnServerHitWithArmorSnapshot;
 
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestAttack();
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeWeapon(FName NewWeaponID);
