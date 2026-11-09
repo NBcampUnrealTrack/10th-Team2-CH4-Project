@@ -77,33 +77,35 @@ protected:
 	UInputAction* AttackAction;
 
 private:
-	// 이동 기본값: 테이블에서 읽어 보관한 뒤 이동 컴포넌트에 적용합니다.
-	float BaseMaxWalkSpeed = 500.f;
-	float BaseMaxAcceleration = 2048.f;
-	float BaseBrakingDecelerationWalking = 2000.f;
-	float BaseGroundFriction = 8.f;
-	float BaseJumpZVelocity = 500.f;
-	float BaseAirControl = 0.35f;
-	float BaseBrakingDecelerationFalling = 1500.f;
-	float BaseFallingLateralFriction = 0.f;
-	float BaseRotationRateYaw = 500.f;
+	// ApplyCharacterData에서 테이블 값 또는 구조체 기본값을 저장합니다.
+	float BaseMaxWalkSpeed {};
+	float BaseMaxAcceleration {};
+	float BaseBrakingDecelerationWalking {};
+	float BaseGroundFriction {};
+	float BaseGravityScale {};
+	float BaseJumpZVelocity {};
+	float BaseAirControl {};
+	float BaseBrakingDecelerationFalling {};
+	float BaseFallingLateralFriction {};
+	float BaseRotationRateYaw {};
+
+	float WeightSpeedReductionFactor {};
+	float WeightGroundBrakingReductionFactor {};
+	float WeightFallingBrakingReductionFactor {};
+	float WeightGroundFrictionReductionFactor {};
+	float WeightFallingFrictionReductionFactor {};
+	float WeightGravityIncreaseFactor {};
+	float MinSpeed {};
+	float StartMoveSpeed {};
+	float AccelerationTime {};
+	float MinAccelerationAlpha {};
+
+	/*
 	bool bBaseUseSeparateBrakingFriction = false;
 	float BaseBrakingFriction = 0.f;
 	float BaseBrakingFrictionFactor = 2.f;
-
-	// 계산 설정: 테이블에서 읽어 무게와 이동 입력 계산에 사용합니다.
-	float WeightSpeedReductionFactor = 1.f;
-	float MinSpeed = 150.f;
-	float StartMoveSpeed = 150.f;
-	float AccelerationTime = 2.f;
-	float MinAccelerationAlpha = 0.3f;
-
-	// 미사용 기본값: 해당 기능을 연결할 때 선언과 대입 코드를 함께 활성화합니다.
-	/*
-	float MaxWeightGravityScale = 2.f;
 	float MaxArmorWeight = 100.f;
 	float LookSensitivity = 1.f;
-	float BaseGravityScale = 1.f;
 	*/
 
 public:
@@ -125,7 +127,7 @@ protected:
 
 protected:
 
-	// 방어구 무게를 받아 속도를 갱신
+	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
 
 	//플레이어 데이터 적용
