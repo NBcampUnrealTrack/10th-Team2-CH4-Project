@@ -1,4 +1,5 @@
 ﻿#include "UI/DDSessionRowWidget.h"
+#include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
 #include "OnlineSessionSettings.h"
 #include "FindSessionsCallbackProxy.h"
@@ -38,7 +39,10 @@ void UDDSessionRowWidget::SetSession(const FBlueprintSessionResult& InSessionRes
 
 void UDDSessionRowWidget::HandleRowClicked()
 {
-    UE_LOG(LogTemp, Log, TEXT("[SessionRow::Clicked] %s (TODO 2-4c: join)"), *RoomNameText->GetText().ToString());
+    if (UDDUISubsystem* UISubsystem = GetUISubsystem())
+    {
+        UISubsystem->StartJoinSession(SessionResult);
+    }
 }
 
 #undef LOCTEXT_NAMESPACE

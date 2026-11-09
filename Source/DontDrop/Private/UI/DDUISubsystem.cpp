@@ -16,6 +16,8 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		CreateSessionHandle = GameInstance->OnCreateSessionComplete.AddUObject(
 			this, &UDDUISubsystem::HandleCreateSessionComplete);
+		JoinSessionHandle = GameInstance->OnJoinSessionComplete.AddUObject(
+			this, &UDDUISubsystem::HandleJoinSessionComplete);
 	}
 }
 
@@ -24,6 +26,7 @@ void UDDUISubsystem::Deinitialize()
 	if (UDDGameInstance* GameInstance = GetDDGameInstance())
 	{
 		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
+		GameInstance->OnJoinSessionComplete.Remove(JoinSessionHandle);
 	}
 
 	CurrentScreenWidget = nullptr;
@@ -139,6 +142,20 @@ void UDDUISubsystem::CancelConnecting()
 	RefreshScreen();
 }
 
+void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResult)
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		ShowNotice(LOCTEXT("NoGameInstance", "세션을 시작할 수 없어요. 게임 인스턴스 설정을 확인해 주세요"));
+		return;
+	}
+
+	CloseAllPopups();   // 세션 목록 팝업 닫기
+	ShowConnectingScreen();
+	GameInstance->RequestJoinSession(SessionResult);
+}
+
 void UDDUISubsystem::BindGameData()
 {
 }
@@ -236,6 +253,25 @@ UDDGameInstance* UDDUISubsystem::GetDDGameInstance() const
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	return LocalPlayer ? Cast<UDDGameInstance>(LocalPlayer->GetGameInstance()) : nullptr;
+}
+
+void UDDUISubsystem::HandleJoinSessionComplete(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		return;   // 엔진이 호스트에게 이동 → PlayerControllerChanged에서 화면 결정
+	}
+
+	RefreshScreen();
+	ShowNotice(LOCTEXT("JoinSessionFailed", "방에 참가하지 못했어요. 방이 가득 찼거나 닫혔을 수 있어요"));
+}
+
+void UDDUISubsystem::CloseAllPopups()
+{
+	while (!PopupStack.IsEmpty())
+	{
+		CloseTopPopup();
+	}
 }
 
 void UDDUISubsystem::ApplyInputMode()

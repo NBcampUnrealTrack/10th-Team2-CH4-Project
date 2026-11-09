@@ -25,8 +25,8 @@ protected:
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CloseButton;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> RoomNameRow;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> RoomNameInputBox;
-    UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> IpRow;
-    UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> IpInputBox;
+    //UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> IpRow;
+    //UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> IpInputBox;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UEditableTextBox> NameInputBox;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> ConfirmButton;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> ConfirmText;
@@ -34,7 +34,7 @@ protected:
 private:
     void ResetInputs();            // 입력 칸 초기화 (B 단계: 마지막 이름 채우기)
     void UpdateConfirmButton();    // 이름이 유효할 때만 확인 활성화
-    static bool IsValidIPv4(const FString& Address);
+    //static bool IsValidIPv4(const FString& Address);
 
     UFUNCTION()
     void HandleNameChanged(const FText& Text);

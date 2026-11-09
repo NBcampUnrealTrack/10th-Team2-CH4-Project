@@ -9,6 +9,7 @@
 
 class UDDBaseWidget;
 class UDDGameInstance; 
+struct FBlueprintSessionResult;
 
 UCLASS()
 class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
@@ -29,6 +30,8 @@ public:
 	void ShowNotice(const FText& Message);			// 범용 알림
 	void StartCreateSession(const FString& RoomName);   // 접속 대기 화면 + 세션 생성 요청
 	void CancelConnecting();                            // 요청 취소 + 메인 화면
+	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
+
 	
 
 #if !UE_BUILD_SHIPPING
@@ -57,6 +60,11 @@ private:
 	UDDGameInstance* GetDDGameInstance() const;
 
 	FDelegateHandle CreateSessionHandle;
+
+	void HandleJoinSessionComplete(bool bSuccess);
+	void CloseAllPopups();
+
+	FDelegateHandle JoinSessionHandle;
 
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정

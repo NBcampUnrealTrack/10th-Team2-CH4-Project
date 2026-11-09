@@ -24,7 +24,7 @@ void UDDNameInputPopupWidget::SetMode(EDDNameInputMode NewMode)
     ConfirmText->SetText(bIsCreate ? LOCTEXT("CreateConfirm", "게임 만들기") : LOCTEXT("JoinConfirm", "게임 참가"));
 
     RoomNameRow->SetVisibility(bIsCreate ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    IpRow->SetVisibility(bIsCreate ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    //IpRow->SetVisibility(bIsCreate ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 
     ResetInputs();
 }
@@ -32,7 +32,7 @@ void UDDNameInputPopupWidget::SetMode(EDDNameInputMode NewMode)
 void UDDNameInputPopupWidget::ResetInputs()
 {
     RoomNameInputBox->SetText(FText::GetEmpty());
-    IpInputBox->SetText(FText::GetEmpty());
+    //IpInputBox->SetText(FText::GetEmpty());
     NameInputBox->SetText(FText::GetEmpty());   // B 단계: 여기서 마지막으로 쓴 이름을 넣음
     UpdateConfirmButton();
 }
@@ -90,56 +90,56 @@ void UDDNameInputPopupWidget::HandleCloseClicked()
     }
 }
 
-bool UDDNameInputPopupWidget::IsValidIPv4(const FString& Address)
-{
-    // "192.168.0.10" 또는 "192.168.0.10:7777"
-    FString Host = Address;
-    FString Port;
-    if (Address.Split(TEXT(":"), &Host, &Port))
-    {
-        if (Port.IsEmpty() || Port.Len() > 5)
-        {
-            return false;
-        }
-        for (const TCHAR Character : Port)
-        {
-            if (!FChar::IsDigit(Character))
-            {
-                return false;
-            }
-        }
-        if (FCString::Atoi(*Port) > 65535)
-        {
-            return false;
-        }
-    }
-
-    TArray<FString> Parts;
-    Host.ParseIntoArray(Parts, TEXT("."), false);
-    if (Parts.Num() != 4)
-    {
-        return false;
-    }
-
-    for (const FString& Part : Parts)
-    {
-        if (Part.IsEmpty() || Part.Len() > 3)
-        {
-            return false;
-        }
-        for (const TCHAR Character : Part)
-        {
-            if (!FChar::IsDigit(Character))
-            {
-                return false;
-            }
-        }
-        if (FCString::Atoi(*Part) > 255)
-        {
-            return false;
-        }
-    }
-    return true;
-}
+//bool UDDNameInputPopupWidget::IsValidIPv4(const FString& Address)
+//{
+//    // "192.168.0.10" 또는 "192.168.0.10:7777"
+//    FString Host = Address;
+//    FString Port;
+//    if (Address.Split(TEXT(":"), &Host, &Port))
+//    {
+//        if (Port.IsEmpty() || Port.Len() > 5)
+//        {
+//            return false;
+//        }
+//        for (const TCHAR Character : Port)
+//        {
+//            if (!FChar::IsDigit(Character))
+//            {
+//                return false;
+//            }
+//        }
+//        if (FCString::Atoi(*Port) > 65535)
+//        {
+//            return false;
+//        }
+//    }
+//
+//    TArray<FString> Parts;
+//    Host.ParseIntoArray(Parts, TEXT("."), false);
+//    if (Parts.Num() != 4)
+//    {
+//        return false;
+//    }
+//
+//    for (const FString& Part : Parts)
+//    {
+//        if (Part.IsEmpty() || Part.Len() > 3)
+//        {
+//            return false;
+//        }
+//        for (const TCHAR Character : Part)
+//        {
+//            if (!FChar::IsDigit(Character))
+//            {
+//                return false;
+//            }
+//        }
+//        if (FCString::Atoi(*Part) > 255)
+//        {
+//            return false;
+//        }
+//    }
+//    return true;
+//}
 
 #undef LOCTEXT_NAMESPACE
