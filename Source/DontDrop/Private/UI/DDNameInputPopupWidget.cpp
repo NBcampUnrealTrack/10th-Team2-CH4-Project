@@ -14,7 +14,7 @@ void UDDNameInputPopupWidget::NativeOnInitialized()
     ConfirmButton->OnClicked.AddDynamic(this, &UDDNameInputPopupWidget::HandleConfirmClicked);
     CloseButton->OnClicked.AddDynamic(this, &UDDNameInputPopupWidget::HandleCloseClicked);
 }
-
+ 
 void UDDNameInputPopupWidget::SetMode(EDDNameInputMode NewMode)
 {
     Mode = NewMode;
@@ -83,6 +83,7 @@ void UDDNameInputPopupWidget::HandleConfirmClicked()
     }
 
     UISubsystem->CloseTopPopup();
+    UISubsystem->ShowConnectingScreen();
 }
 
 void UDDNameInputPopupWidget::HandleCloseClicked()

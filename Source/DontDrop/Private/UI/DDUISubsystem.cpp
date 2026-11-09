@@ -48,7 +48,7 @@ void UDDUISubsystem::RefreshScreen()
 
 void UDDUISubsystem::ShowConnectingScreen()
 {
-
+	ShowScreen(EDDScreen::Connecting);
 }
 
 void UDDUISubsystem::ShowEquipmentSelect(bool bIsChangeMode)
