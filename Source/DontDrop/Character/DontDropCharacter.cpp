@@ -14,6 +14,18 @@
 #include "InputAction.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/KnockbackComponent.h"
+#include "System/DDMatchGameMode.h"
+#include "Engine/World.h"
+
+void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
+{
+	// Kill Z may destroy the pawn before the next FallDetector timer fires.
+	if (ADDMatchGameMode* Mode = GetWorld()->GetAuthGameMode<ADDMatchGameMode>())
+	{
+		Mode->RequestElimination(GetPlayerState(), EEliminationReason::Fall, Mode->GetRoundId());
+	}
+	Super::FellOutOfWorld(DamageType);
+}
 
 ADontDropCharacter::ADontDropCharacter()
 {
@@ -278,6 +290,8 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 
 void ADontDropCharacter::Attack()
 {
+	if (IsMoveInputIgnored() || !CombatComponent || !CombatComponent->CanAttack()) return;
+	BPAttack();
 
 	CombatComponent->RequestAttack();
 }

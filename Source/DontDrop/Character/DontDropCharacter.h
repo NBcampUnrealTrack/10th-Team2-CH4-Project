@@ -41,6 +41,7 @@ class ADontDropCharacter : public ACharacter
 	UCameraComponent* FollowCamera;
 	
 protected:
+	virtual void FellOutOfWorld(const UDamageType& DamageType) override;
 
 
 	// 플레이어 스탯용 데이터 테이블

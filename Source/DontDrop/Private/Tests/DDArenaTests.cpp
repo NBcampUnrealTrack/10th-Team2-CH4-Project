@@ -54,6 +54,7 @@ bool FDDArenaShrinkTest::RunTest(const FString& Parameters)
 		PC->PlayerState->SetPlayerId(Index);
 		PC->Possess(World->SpawnActor<APawn>());
 		Players.Add(PC);
+		Mode->ReportPlayerReady(PC, PC->GetPawn());
 	}
 	ADDArenaZone* OuterA = World->SpawnActor<ADDArenaZone>();
 	ADDArenaZone* OuterB = World->SpawnActor<ADDArenaZone>();

@@ -8,12 +8,16 @@
 #include "GameFramework/PlayerState.h"
 #include "System/DDGameState.h"
 #include "System/DDMatchGameMode.h"
+#include "System/DDMatchTravelSubsystem.h"
 #include "TimerManager.h"
+#include "Character/DontDropPlayerController.h"
 
 struct FDDMatchTestAccess
 {
 	static void SetState(ADDMatchGameMode* Mode, ADDGameState* State) { Mode->GameState = State; }
 	static void Flush(ADDMatchGameMode* Mode) { Mode->ProcessPendingEliminations(); }
+	static void ClearReady(ADDMatchGameMode* Mode) { Mode->ReadyPawns.Reset(); }
+	static void SetRoster(ADDMatchGameMode* Mode, const TArray<FString>& Keys) { Mode->ExpectedParticipantKeys = Keys; }
 	static void SetupAutoStart(ADDMatchGameMode* Mode, int32 Count)
 	{
 		Mode->PIETestPlayerCount = Count;
@@ -54,6 +58,7 @@ namespace
 				PC->PlayerState->SetIsOnlyASpectator(false);
 				PC->Possess(World->SpawnActor<APawn>());
 				Controllers.Add(PC);
+				Mode->ReportPlayerReady(PC, PC->GetPawn());
 			}
 		}
 
@@ -71,8 +76,70 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSoloMatchTest, "DontDrop.Match.SoloLifecycle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDInitialCameraTest, "DontDrop.Match.InitialPawnCamera",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDDInitialCameraTest::RunTest(const FString& Parameters)
+{
+	FMatchWorld Match(0);
+	UClass* ControllerClass = LoadClass<ADontDropPlayerController>(nullptr,
+		TEXT("/Game/Characters/Blueprint/BP_DontDropPlayerController.BP_DontDropPlayerController_C"));
+	if (!TestNotNull(TEXT("Project player controller BP exists"), ControllerClass)) return false;
+	ADontDropPlayerController* PC = Match.World->SpawnActor<ADontDropPlayerController>(ControllerClass);
+	if (!TestNotNull(TEXT("Controller spawned"), PC)) return false;
+	PC->ChangeState(NAME_Playing);
+	PC->ChangeState(NAME_Spectating);
+	TestTrue(TEXT("Initial spectating state preserves automatic pawn camera"), PC->bAutoManageActiveCameraTarget);
+	APawn* Pawn = Match.World->SpawnActor<APawn>();
+	PC->Possess(Pawn);
+	TestTrue(TEXT("Possession selects own pawn as camera target"), PC->GetViewTarget() == Pawn);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDPIEStartTest, "DontDrop.Match.PIEAutoStart",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDReadySpectatorTest, "DontDrop.Match.ReadinessAndSpectating",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDDReadySpectatorTest::RunTest(const FString& Parameters)
+{
+	FMatchWorld Match(3);
+	FDDMatchTestAccess::SetRoster(Match.Mode, {
+		UDDMatchTravelSubsystem::GetParticipantKey(Match.Player(0)),
+		UDDMatchTravelSubsystem::GetParticipantKey(Match.Player(1)), TEXT("name:MissingPlayer") });
+	TestFalse(TEXT("Unrelated third player cannot replace missing expected player"), Match.Mode->RequestStartRound());
+	FDDMatchTestAccess::SetRoster(Match.Mode, {
+		UDDMatchTravelSubsystem::GetParticipantKey(Match.Player(0)),
+		UDDMatchTravelSubsystem::GetParticipantKey(Match.Player(1)),
+		UDDMatchTravelSubsystem::GetParticipantKey(Match.Player(2)) });
+	FDDMatchTestAccess::ClearReady(Match.Mode);
+	TestFalse(TEXT("Spawned pawns alone are not ready"), Match.Mode->RequestStartRound());
+	Match.Mode->ReportPlayerReady(Match.Controllers[0], Match.Controllers[1]->GetPawn());
+	TestFalse(TEXT("Cannot acknowledge another player's pawn"), Match.Mode->RequestStartRound());
+	for (int32 Index = 0; Index < 2; ++Index) Match.Mode->ReportPlayerReady(Match.Controllers[Index], Match.Controllers[Index]->GetPawn());
+	TestFalse(TEXT("Wait for final client acknowledgement"), Match.Mode->RequestStartRound());
+	Match.Mode->ReportPlayerReady(Match.Controllers[2], Match.Controllers[2]->GetPawn());
+	TestTrue(TEXT("All expected ready participants can start"), Match.Mode->RequestStartRound());
+	TWeakObjectPtr<APawn> EliminatedPawn = Match.Controllers[0]->GetPawn();
+	Match.Fall(0);
+	Match.Flush();
+	TestFalse(TEXT("Eliminated pawn removed"), EliminatedPawn.IsValid());
+	TestTrue(TEXT("Eliminated player enters spectating"), Match.Player(0)->IsOnlyASpectator());
+	TestTrue(TEXT("Spectator follows a survivor"), Match.Controllers[0]->GetViewTarget() == Match.Controllers[1]->GetPawn()
+		|| Match.Controllers[0]->GetViewTarget() == Match.Controllers[2]->GetPawn());
+	AActor* FirstTarget = Match.Controllers[0]->GetViewTarget();
+	Match.Mode->UpdateSpectatorView(Match.Controllers[0], true);
+	TestTrue(TEXT("Spectator can cycle target"), Match.Controllers[0]->GetViewTarget() != FirstTarget);
+	Match.Mode->RestartPlayer(Match.Controllers[0]);
+	TestNull(TEXT("Eliminated player cannot respawn mid-round"), Match.Controllers[0]->GetPawn());
+	TestTrue(TEXT("Live elimination is published before final result"), Match.State->GetMatchData().Players[0].bEliminated);
+	Match.Fall(1);
+	Match.Flush();
+	TestEqual(TEXT("Third player wins"), Match.State->GetMatchData().Result.WinnerPlayerId, 12);
+	TestEqual(TEXT("Spectator retargets when watched player is eliminated"), Match.Controllers[0]->GetViewTarget(), static_cast<AActor*>(Match.Controllers[2]->GetPawn()));
+	return true;
+}
 
 bool FDDPIEStartTest::RunTest(const FString& Parameters)
 {

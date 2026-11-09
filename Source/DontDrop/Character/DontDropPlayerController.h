@@ -17,8 +17,22 @@ UCLASS(abstract)
 class ADontDropPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+
+public:
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	void SetMatchSpectateTarget(APawn* Target);
+	virtual void PostSeamlessTravel() override;
+	virtual void ReceivedPlayer() override;
+	// Call after additional local BP initialization when automatic readiness is disabled.
+	UFUNCTION(BlueprintCallable, Category = "Match")
+	void NotifyArenaReady();
+	UFUNCTION(BlueprintCallable, Category = "Match")
+	void SpectateNextPlayer();
 	
 protected:
+	UPROPERTY(EditDefaultsOnly, Category = "Match")
+	bool bAutomaticallyReportArenaReady = true;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** Input Mapping Contexts */
 	UPROPERTY(EditAnywhere, Category ="Input|Input Mappings")
@@ -29,12 +43,19 @@ protected:
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
 
-public:
-	// 캐릭터 제거 (서버)
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly)
-	void OnCharacterDeath(AActor* SpectateTarget);
+private:
+	UPROPERTY(ReplicatedUsing = OnRep_MatchSpectateTarget)
+	TObjectPtr<APawn> MatchSpectateTarget;
+	UFUNCTION()
+	void OnRep_MatchSpectateTarget();
+	FTimerHandle MatchPollTimer;
+	TWeakObjectPtr<APawn> ReportedReadyPawn;
+	bool bMatchInputLocked = false;
+	void PollArenaState();
+	void StartMatchPolling();
+	UFUNCTION(Server, Reliable)
+	void ServerConfirmArenaReady(APawn* ReadyPawn);
+	UFUNCTION(Server, Reliable)
+	void ServerSpectateNextPlayer();
 
-	// 관전 모드 전환 (소유 클라이언트)
-	UFUNCTION(Client, Reliable)
-	void ClientEnterSpectatorMode(AActor* SpectateTarget);
 };

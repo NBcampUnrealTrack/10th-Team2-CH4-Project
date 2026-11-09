@@ -5,11 +5,11 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "System/DDMatchGameMode.h"
+#include "TimerManager.h"
 
 ADDFallDetector::ADDFallDetector()
 {
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.1f;
+	PrimaryActorTick.bCanEverTick = false;
 }
 
 // Called when the game starts or when spawned
@@ -17,24 +17,25 @@ void ADDFallDetector::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// 맵 배치 액터는 클라이언트에도 존재하므로 명시적으로 검사를 중단한다.
-	if (!HasAuthority())
+	// 비복제 맵 액터도 클라이언트에 존재하므로 NetMode로 서버 실행을 구분한다.
+	if (GetNetMode() == NM_Client)
 	{
-		SetActorTickEnabled(false);
+		return;
 	}
+
+	GetWorldTimerManager().SetTimer(
+		FallCheckTimer, this, &ThisClass::CheckFallenPlayers, 0.1f, true);
 }
 
-// Called every frame
-void ADDFallDetector::Tick(float DeltaTime)
+void ADDFallDetector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	Super::Tick(DeltaTime);
-
-	CheckFallenPlayers();
+	GetWorldTimerManager().ClearTimer(FallCheckTimer);
+	Super::EndPlay(EndPlayReason);
 }
 
 void ADDFallDetector::CheckFallenPlayers()
 {
-	if (!HasAuthority())
+	if (GetNetMode() == NM_Client)
 	{
 		return;
 	}
@@ -86,7 +87,7 @@ void ADDFallDetector::CheckFallenPlayers()
 
 void ADDFallDetector::ReportFall(APlayerState* Target, int32 ExpectedRoundId)
 {
-	if (!HasAuthority() || !IsValid(Target))
+	if (GetNetMode() == NM_Client || !IsValid(Target))
 	{
 		return;
 	}
