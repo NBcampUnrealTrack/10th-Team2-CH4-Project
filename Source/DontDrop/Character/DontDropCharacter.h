@@ -7,6 +7,10 @@
 #include "Logging/LogMacros.h"
 
 #include "Character/PlayerDataRow.h"
+#include "Character/PlayerMovementTuningRow.h"
+
+#include "Combat/ArmorComponent.h"
+
 #include "DontDropCharacter.generated.h"
 
 class USpringArmComponent;
@@ -37,15 +41,23 @@ class ADontDropCharacter : public ACharacter
 	UCameraComponent* FollowCamera;
 	
 protected:
+	virtual void FellOutOfWorld(const UDamageType& DamageType) override;
 
 
-	//플레이어 스탯용 데이터 테이블
+	// 플레이어 스탯용 데이터 테이블
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
 	FDataTableRowHandle PlayerData;
 
-	//전투 컴포넌트
+	// 플레이어 변경 스탯용 데이터 테이블
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
+	FDataTableRowHandle PlayerMovementTuning;
+
+	// 전투 컴포넌트
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UCombatComponent* CombatComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
+	UArmorComponent* ArmorComponent = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UKnockbackComponent* KnockbackComponent = nullptr;
@@ -65,18 +77,39 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* AttackAction;
 
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* BlockAction;
 private:
-	//기본 이동속도
-	float BaseMaxWalkSpeed;
-	//기본 가속도
-	float BaseMaxAcceleration;
-	//기본 감속도
-	float BaseBrakingDecelerationWalking;
-	//기본 마찰력
-	float BaseGroundFriction;
+	// ApplyCharacterData에서 테이블 값 또는 구조체 기본값을 저장합니다.
+	float BaseMaxWalkSpeed {};
+	float BaseMaxAcceleration {};
+	float BaseBrakingDecelerationWalking {};
+	float BaseGroundFriction {};
+	float BaseGravityScale {};
+	float BaseJumpZVelocity {};
+	float BaseAirControl {};
+	float BaseBrakingDecelerationFalling {};
+	float BaseFallingLateralFriction {};
+	float BaseRotationRateYaw {};
 
-	//무게에 따른 속도 감소 계수
-	float WeightSpeedReductionFactor;
+	float WeightSpeedReductionFactor {};
+	float WeightGroundBrakingReductionFactor {};
+	float WeightFallingBrakingReductionFactor {};
+	float WeightGroundFrictionReductionFactor {};
+	float WeightFallingFrictionReductionFactor {};
+	float WeightGravityIncreaseFactor {};
+	float MinSpeed {};
+	float StartMoveSpeed {};
+	float AccelerationTime {};
+	float MinAccelerationAlpha {};
+
+	/*
+	bool bBaseUseSeparateBrakingFriction = false;
+	float BaseBrakingFriction = 0.f;
+	float BaseBrakingFrictionFactor = 2.f;
+	float MaxArmorWeight = 100.f;
+	float LookSensitivity = 1.f;
+	*/
 
 public:
 
@@ -91,7 +124,13 @@ protected:
 	virtual void BeginPlay() override;
 
 protected:
+	// 방어구 상태가 변경되면 이동 속도를 갱신합니다.
+	UFUNCTION()
+	void HandleArmorStateChanged(const FArmorSnapshot& State);
 
+protected:
+
+	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
 
 	//플레이어 데이터 적용
@@ -100,10 +139,17 @@ protected:
 	/** Called for movement input */
 	void Move(const FInputActionInstance& Instance);
 
+	// 지상에서 정지 상태로 입력을 시작하면 출발 속도를 적용합니다.
+	void StartMoving(const FInputActionInstance& Instance);
+
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
 
 	void Attack();
+
+	void StartBlock();
+
+	void StopBlock();
 
 	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
 	UFUNCTION(BlueprintImplementableEvent, Category = "Input")

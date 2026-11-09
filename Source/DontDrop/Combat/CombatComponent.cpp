@@ -7,12 +7,51 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Misc/PackageName.h"
 
+namespace
+{
+    // Horizontal knockback speed in cm/s per point of armor durability damage.
+    constexpr float KnockbackSpeedPerArmorDamage = 20.f;
+    constexpr float KnockbackWeightReference = 100.f;
+    constexpr float BlockDamageMultiplier = 0.5f;
+    constexpr float BlockKnockbackMultiplier = 0.5f;
+}
+
 UCombatComponent::UCombatComponent()
 {
+#if !UE_BUILD_SHIPPING
+    static FAutoConsoleCommandWithWorldAndArgs GuardCommand(
+        TEXT("Guard"),
+        TEXT("Lock or release the local server player's guard. Usage: Guard On | Guard Off"),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        {
+            if (Args.Num() != 1 || (!Args[0].Equals(TEXT("On"), ESearchCase::IgnoreCase)
+                && !Args[0].Equals(TEXT("Off"), ESearchCase::IgnoreCase)))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Usage: Guard On | Guard Off"));
+                return;
+            }
+
+            APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+            APawn* Pawn = Controller && Controller->IsLocalController() ? Controller->GetPawn() : nullptr;
+            UCombatComponent* Combat = Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UCombatComponent>() : nullptr;
+            if (!Combat)
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Guard requires a local pawn on the listen server or standalone."));
+                return;
+            }
+
+            const bool bEnable = Args[0].Equals(TEXT("On"), ESearchCase::IgnoreCase);
+            Combat->SetBlocking(bEnable);
+            Combat->bDebugGuardLocked = bEnable && Combat->IsBlocking();
+            UE_LOG(LogTemp, Display, TEXT("Guard: %s"), Combat->IsBlocking() ? TEXT("ON") : TEXT("OFF"));
+        }));
+#endif
     SetIsReplicatedByDefault(true);
     PrimaryComponentTick.bCanEverTick = true;
     if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Weapons")))
@@ -47,16 +86,17 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME(UCombatComponent, bCombatEnabled);
     DOREPLIFETIME(UCombatComponent, bEliminated);
     DOREPLIFETIME(UCombatComponent, AttackData);
+    DOREPLIFETIME(UCombatComponent, bIsBlocking);
 }
 
 bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
 {
     const float Values[] = { R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
-        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.BaseKnockbackMultiplier };
+        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
     return R.WeaponType == EDDWeaponType::Light && R.Windup >= 0 && R.ActiveTime > 0
         && R.Recovery >= 0 && R.AttackInterval > 0 && R.Range > 0 && R.Radius > 0
-        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0 && R.BaseKnockbackMultiplier > 0;
+        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0;
 }
 
 bool UCombatComponent::CanInitializeWeapon(FName NewWeaponID) const
@@ -108,7 +148,7 @@ bool UCombatComponent::CanAttack() const
     return Character && Character->HasAuthority() && Character->GetController()
         && Character->GetCharacterMovement()->MovementMode != MOVE_None
         && bEquipmentReady && bCombatEnabled && !bEliminated
-        && AttackData.Phase == EAttackState::Idle && ServerTime() >= NextAllowedAttackTime;
+        && !bIsBlocking && AttackData.Phase == EAttackState::Idle && ServerTime() >= NextAllowedAttackTime;
 }
 
 void UCombatComponent::RequestAttack()
@@ -120,6 +160,49 @@ void UCombatComponent::RequestAttack()
 }
 
 void UCombatComponent::ServerRequestAttack_Implementation() { StartAttack(); }
+
+void UCombatComponent::RequestCombatBlock(bool bPressed)
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    if (!Character || !Character->IsLocallyControlled()) { return; }
+    if (Character->HasAuthority()) { ServerRequestBlock_Implementation(bPressed); }
+    else { ServerRequestBlock(bPressed); }
+    if (bPressed)
+    {
+        UE_LOG(LogTemp, Warning,TEXT("가드 시작"));
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning,TEXT("가드 끝"));
+    }
+}
+
+void UCombatComponent::ServerRequestBlock_Implementation(bool bPressed)
+{
+#if !UE_BUILD_SHIPPING
+    if (bDebugGuardLocked) { return; }
+#endif
+    SetBlocking(bPressed);
+}
+
+void UCombatComponent::SetBlocking(bool bNewBlocking)
+{
+#if !UE_BUILD_SHIPPING
+    if (!bNewBlocking) { bDebugGuardLocked = false; }
+#endif
+    if (bIsBlocking == bNewBlocking) { return; }
+    if (bNewBlocking && (!CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()
+        || AttackData.Phase != EAttackState::Idle)) { return; }
+
+    bIsBlocking = bNewBlocking;
+    OnRep_BlockState();
+    GetOwner()->ForceNetUpdate();
+}
+
+void UCombatComponent::OnRep_BlockState()
+{
+    OnBlockStateChanged.Broadcast(bIsBlocking);
+}
 
 void UCombatComponent::StartAttack()
 {
@@ -141,6 +224,11 @@ void UCombatComponent::StartAttack()
 void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    if (GetOwner()->HasAuthority() && bIsBlocking
+        && (!CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()))
+    {
+        SetBlocking(false);
+    }
     UpdateAttackPhase();
     if (AttackData.Phase == EAttackState::Active && CanMaintainAttack())
     {
@@ -189,12 +277,28 @@ void UCombatComponent::PerformHitCheck()
         }
 
         HitActors.Add(TargetKey);
+        UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
+        const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
+        const bool bBlocked = TargetCombat->IsBlocking();
+        const float DamageMultiplier = bBlocked ? BlockDamageMultiplier : 1.f;
+        const float ArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage * DamageMultiplier;
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
         {
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
-            Knockback->ApplyKnockback(Direction, ActiveWeapon.HorizontalKnockback, ActiveWeapon.VerticalKnockback);
+            const float Weight = FMath::Max(0.f, PreHitArmor.CurrentWeight);
+            const float WeightMultiplier = 1.f / (1.f + Weight / KnockbackWeightReference);
+            const float KnockbackMultiplier = WeightMultiplier * (bBlocked ? BlockKnockbackMultiplier : 1.f);
+            Knockback->ApplyKnockback(
+                Direction, ActiveWeapon.HorizontalKnockback * KnockbackMultiplier,
+                ActiveWeapon.VerticalKnockback * KnockbackMultiplier);
+        }
+        if (!IsValid(Target)) { continue; }
+        if (IsValid(TargetArmor))
+        {
+            TargetArmor->ApplyDurabilityDamage(ArmorDamage);
         }
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
+        OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
     }
 }
 
@@ -233,7 +337,7 @@ void UCombatComponent::SetCombatEnabled(bool bEnabled)
 {
     if (!GetOwner()->HasAuthority()) { return; }
     bCombatEnabled = bEnabled;
-    if (!bEnabled) { CancelAttack(); }
+    if (!bEnabled) { SetBlocking(false); CancelAttack(); }
     GetOwner()->ForceNetUpdate();
 }
 
@@ -241,7 +345,7 @@ void UCombatComponent::SetEliminated(bool bNewEliminated)
 {
     if (!GetOwner()->HasAuthority()) { return; }
     bEliminated = bNewEliminated;
-    if (bEliminated) { CancelAttack(); }
+    if (bEliminated) { SetBlocking(false); CancelAttack(); }
     GetOwner()->ForceNetUpdate();
 }
 

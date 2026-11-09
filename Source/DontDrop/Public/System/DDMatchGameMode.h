@@ -16,10 +16,20 @@ class DONTDROP_API ADDMatchGameMode : public AGameModeBase
 	GENERATED_BODY()
 
 public:
+	ADDMatchGameMode();
+	virtual void Logout(AController* Exiting) override;
+	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual bool CanSpectate_Implementation(APlayerController* Viewer, APlayerState* ViewTarget) override;
+	void ReportPlayerReady(APlayerController* Player, APawn* ReadyPawn);
+	void UpdateSpectatorView(APlayerController* Viewer, bool bNext = false);
+	bool IsParticipantAlive(const APlayerState* Player) const;
+
 	// 초기화된 경기장 등록. 유효하지 않거나 경기 진행 중 교체 요청이면 false.
 	bool RegisterArena(ADDArenaManager* InArena);
 
-	// 경기장과 참가자 준비를 검증한 뒤 시작 요청. true면 요청 수락.
+	// 서버에서 참가자 스폰 완료 후 호출. 준비 경기장 필수 옵션이 꺼져 있으면 고정 맵 허용.
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Match")
 	bool RequestStartRound();
 
 	// 현재 라운드의 생존자에 대한 탈락 요청.
@@ -32,7 +42,51 @@ public:
 	int32 GetRoundId() const;
 	bool IsRoundInProgress() const;
 
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// Editor Play only. Packaged games still require the normal server start request.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Editor Test")
+	bool bAutoStartInPIE = true;
+
+	// Set to the intended PIE player count; 1 supports solo platform testing.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Editor Test", meta = (ClampMin = "1", EditCondition = "bAutoStartInPIE"))
+	int32 PIETestPlayerCount = 2;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match", meta = (ClampMin = "2"))
+	int32 MinimumPlayers = 2;
+
+	// 축소 시스템 연결 전에는 고정 플랫폼에서 경기를 시작할 수 있다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match")
+	bool bRequireReadyArena = false;
+
 private:
+	friend struct FDDMatchTestAccess;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ADDArenaManager> Arena;
+
+	FMatchStateData MatchData;
+	TArray<FPlayerMatchResult> PlayerResults;
+	TMap<TWeakObjectPtr<APlayerState>, int32> ParticipantIndices;
+	TSet<int32> AliveParticipants;
+	TMap<int32, EEliminationReason> PendingEliminations;
+	FTimerHandle EliminationTimer;
+	FTimerHandle PIEStartTimer;
+	TArray<FString> ExpectedParticipantKeys;
+	TMap<TWeakObjectPtr<APlayerController>, TWeakObjectPtr<APawn>> ReadyPawns;
+	TMap<TWeakObjectPtr<APawn>, uint8> SavedMovementModes;
+	int32 GetRequiredPlayerCount() const;
+	bool IsExpectedParticipant(const APlayerState* Player) const;
+	bool IsPlayerReady(APlayerController* Player) const;
+	void SetPawnCombatActive(APawn* Pawn, bool bActive, bool bEliminated = false);
+	void EnterSpectating(APlayerController* Player);
+	void UpdateAllSpectators();
+	bool IsPIEAutoStartEnabled() const;
+	void SetupPIEAutoStart();
+	void TryPIEAutoStart();
+
 	void BeginRound();
 	void ProcessPendingEliminations();
 	void EvaluateSoloResult();
