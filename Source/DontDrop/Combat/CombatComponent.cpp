@@ -7,6 +7,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Misc/PackageName.h"
@@ -22,6 +24,34 @@ namespace
 
 UCombatComponent::UCombatComponent()
 {
+#if !UE_BUILD_SHIPPING
+    static FAutoConsoleCommandWithWorldAndArgs GuardCommand(
+        TEXT("Guard"),
+        TEXT("Lock or release the local server player's guard. Usage: Guard On | Guard Off"),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        {
+            if (Args.Num() != 1 || (!Args[0].Equals(TEXT("On"), ESearchCase::IgnoreCase)
+                && !Args[0].Equals(TEXT("Off"), ESearchCase::IgnoreCase)))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Usage: Guard On | Guard Off"));
+                return;
+            }
+
+            APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+            APawn* Pawn = Controller && Controller->IsLocalController() ? Controller->GetPawn() : nullptr;
+            UCombatComponent* Combat = Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UCombatComponent>() : nullptr;
+            if (!Combat)
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Guard requires a local pawn on the listen server or standalone."));
+                return;
+            }
+
+            const bool bEnable = Args[0].Equals(TEXT("On"), ESearchCase::IgnoreCase);
+            Combat->SetBlocking(bEnable);
+            Combat->bDebugGuardLocked = bEnable && Combat->IsBlocking();
+            UE_LOG(LogTemp, Display, TEXT("Guard: %s"), Combat->IsBlocking() ? TEXT("ON") : TEXT("OFF"));
+        }));
+#endif
     SetIsReplicatedByDefault(true);
     PrimaryComponentTick.bCanEverTick = true;
     if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Weapons")))
@@ -135,7 +165,7 @@ void UCombatComponent::RequestCombatBlock(bool bPressed)
 {
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Character->IsLocallyControlled()) { return; }
-    if (Character->HasAuthority()) { SetBlocking(bPressed); }
+    if (Character->HasAuthority()) { ServerRequestBlock_Implementation(bPressed); }
     else { ServerRequestBlock(bPressed); }
     if (bPressed)
     {
@@ -147,10 +177,19 @@ void UCombatComponent::RequestCombatBlock(bool bPressed)
     }
 }
 
-void UCombatComponent::ServerRequestBlock_Implementation(bool bPressed) { SetBlocking(bPressed); }
+void UCombatComponent::ServerRequestBlock_Implementation(bool bPressed)
+{
+#if !UE_BUILD_SHIPPING
+    if (bDebugGuardLocked) { return; }
+#endif
+    SetBlocking(bPressed);
+}
 
 void UCombatComponent::SetBlocking(bool bNewBlocking)
 {
+#if !UE_BUILD_SHIPPING
+    if (!bNewBlocking) { bDebugGuardLocked = false; }
+#endif
     if (bIsBlocking == bNewBlocking) { return; }
     if (bNewBlocking && (!CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()
         || AttackData.Phase != EAttackState::Idle)) { return; }
