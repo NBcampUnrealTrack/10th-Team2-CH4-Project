@@ -77,9 +77,9 @@ void UDDNameInputPopupWidget::HandleConfirmClicked()
         return;
     }
 
-    // 참가: 2-4에서 세션 목록 팝업으로 변경
-    UE_LOG(LogTemp, Log, TEXT("[NameInputPopup::Confirm] Join (TODO: session list)"));
+    //UE_LOG(LogTemp, Log, TEXT("[NameInputPopup::Confirm] Join (TODO: session list)"));
     UISubsystem->CloseTopPopup();
+    UISubsystem->ShowPopup(EDDPopup::SessionList);
 }
 
 void UDDNameInputPopupWidget::HandleCloseClicked()
