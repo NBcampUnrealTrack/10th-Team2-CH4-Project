@@ -137,6 +137,14 @@ void UCombatComponent::RequestCombatBlock(bool bPressed)
     if (!Character || !Character->IsLocallyControlled()) { return; }
     if (Character->HasAuthority()) { SetBlocking(bPressed); }
     else { ServerRequestBlock(bPressed); }
+    if (bPressed)
+    {
+        UE_LOG(LogTemp, Warning,TEXT("가드 시작"));
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning,TEXT("가드 끝"));
+    }
 }
 
 void UCombatComponent::ServerRequestBlock_Implementation(bool bPressed) { SetBlocking(bPressed); }

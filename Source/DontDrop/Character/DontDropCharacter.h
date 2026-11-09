@@ -76,6 +76,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* AttackAction;
 
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* BlockAction;
 private:
 	// ApplyCharacterData에서 테이블 값 또는 구조체 기본값을 저장합니다.
 	float BaseMaxWalkSpeed {};
@@ -143,6 +145,10 @@ protected:
 	void Look(const FInputActionValue& Value);
 
 	void Attack();
+
+	void StartBlock();
+
+	void StopBlock();
 
 	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
 	UFUNCTION(BlueprintImplementableEvent, Category = "Input")
