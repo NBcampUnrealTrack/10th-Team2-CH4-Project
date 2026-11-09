@@ -92,11 +92,8 @@ void UArmorComponent::ApplyDurabilityDamage(float Damage)
     }
 
     const float NewDurability = FMath::Max(0.f, CurrentDurability - Damage);
-    if (NewDurability == CurrentDurability)
-    {
-        return;
-    }
-
+    const float AbsorbedDamage = CurrentDurability - NewDurability;
+    BodyAccumulatedDamage += FMath::Max(0.f, Damage - AbsorbedDamage);
     CurrentDurability = NewDurability;
     const int32 PreviousPartCount = RemainingParts.Num();
     if (CurrentDurability <= HelmetBreakThreshold)

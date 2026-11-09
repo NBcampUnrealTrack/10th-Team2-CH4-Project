@@ -8,6 +8,7 @@
 
 class ACharacter;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatBlockStateChanged, bool, bIsBlocking);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatAttackStateChanged, const FDDAttackState&, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FCombatHitConfirmed, int32, AttackID, ACharacter*, Target, const FHitResult&, Hit);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FCombatHitWithArmorSnapshot, int32, AttackID, ACharacter*, Target, const FHitResult&, Hit, const FArmorSnapshot&, PreHitArmor);
@@ -33,6 +34,9 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Combat|Hit") FCombatHitWithArmorSnapshot OnServerHitWithArmorSnapshot;
 
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestAttack();
+    UFUNCTION(BlueprintCallable, Category="Combat|Defense") void RequestCombatBlock(bool bPressed);
+    UFUNCTION(BlueprintPure, Category="Combat|Defense") bool IsBlocking() const { return bIsBlocking; }
+    UPROPERTY(BlueprintAssignable, Category="Combat|Defense") FCombatBlockStateChanged OnBlockStateChanged;
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeWeapon(FName NewWeaponID);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanInitializeWeapon(FName NewWeaponID) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanAttack() const;
@@ -61,11 +65,15 @@ protected:
     virtual void BeginPlay() override;
     UFUNCTION(Server, Reliable) void ServerRequestAttack();
     UFUNCTION() void OnRep_AttackState();
+    UFUNCTION(Server, Reliable) void ServerRequestBlock(bool bPressed);
+    UFUNCTION() void OnRep_BlockState();
 private:
     UPROPERTY(Replicated) bool bEquipmentReady = false;
     UPROPERTY(Replicated) bool bCombatEnabled = true;
     UPROPERTY(Replicated) bool bEliminated = false;
     UPROPERTY(ReplicatedUsing=OnRep_AttackState) FDDAttackState AttackData;
+    UPROPERTY(ReplicatedUsing=OnRep_BlockState) bool bIsBlocking = false;
+    void SetBlocking(bool bNewBlocking);
     FDDWeaponRow EquippedWeapon;
     FDDWeaponRow ActiveWeapon;
     double NextAllowedAttackTime = 0;
