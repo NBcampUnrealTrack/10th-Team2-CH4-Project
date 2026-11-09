@@ -9,7 +9,7 @@ UENUM(BlueprintType)
 enum class EDDWeaponType : uint8 { Light, Heavy, Spin };
 
 UENUM(BlueprintType)
-enum class EDDArmorType : uint8 { Light, Medium, Heavy };
+enum class EDDArmorType : uint8 { Light, Medium, Heavy, Unarmored };
 
 UENUM(BlueprintType)
 enum class EDDArmorPart : uint8 { Helmet, Legs, Chest };
@@ -31,7 +31,7 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Range = 140.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Radius = 45.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float TraceHeight = 35.f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float HorizontalKnockback = 700.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float HorizontalKnockback = 1000.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float VerticalKnockback = 250.f;
     // Retained for existing weapon DataTable rows.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float BaseKnockbackMultiplier = 1.f;
