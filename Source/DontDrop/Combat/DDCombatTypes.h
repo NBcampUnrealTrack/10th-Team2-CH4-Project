@@ -9,7 +9,7 @@ UENUM(BlueprintType)
 enum class EDDWeaponType : uint8 { Light, Heavy, Spin };
 
 UENUM(BlueprintType)
-enum class EDDArmorType : uint8 { Light, Medium, Heavy };
+enum class EDDArmorType : uint8 { Light, Medium, Heavy, Unarmored };
 
 UENUM(BlueprintType)
 enum class EDDArmorPart : uint8 { Helmet, Legs, Chest };

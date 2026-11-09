@@ -63,5 +63,6 @@ private:
     UPROPERTY(ReplicatedUsing=OnRep_ArmorState) FArmorReplicatedState ReplicatedArmorState;
     FDDArmorRow EquippedArmor;
     void PublishArmorState();
+    const FDDArmorRow* FindArmorRow(FName RowID) const;
     static bool ValidateArmor(const FDDArmorRow& Row);
 };
