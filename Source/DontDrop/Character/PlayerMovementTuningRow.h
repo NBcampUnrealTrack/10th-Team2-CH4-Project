@@ -6,25 +6,53 @@
 #include "Engine/DataTable.h"
 #include "PlayerMovementTuningRow.generated.h"
 
-// 이동 계산·보정 수치
 USTRUCT(BlueprintType)
 struct FPlayerMovementTuningRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	// 무게당 속도 감소량
+	// 무게 1당 최대 이동속도 감소량
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float WeightSpeedReductionFactor = 1;
+	float WeightSpeedReductionFactor = 1.0f;
 
-	// 최대 무게의 중력 배율 (미연결)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float MaxWeightGravityScale = 2;
+	// 무게 1당 지상 감속도 감소량 (0이면 감소 없음, 0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float WeightGroundBrakingReductionFactor = 0.f;
 
-	// 무게 적용 후 최소 속도
+	// 무게 1당 공중 감속도 감소량 (0이면 감소 없음, 0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float WeightFallingBrakingReductionFactor = 0.f;
+
+	// 무게 1당 지상 마찰력 감소량 (0이면 감소 없음, 0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float WeightGroundFrictionReductionFactor = 0.f;
+
+	// 무게 1당 공중 마찰력 감소량 (0이면 감소 없음, 0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float WeightFallingFrictionReductionFactor = 0.f;
+
+	// 무게 1당 중력 가속도 증가량 (0이면 증가 없음, cm/s², 0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float WeightGravityIncreaseFactor = 0.f;
+
+	// 무게로 속도가 줄어도 유지할 최소 이동속도 (cm/s)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MinSpeed = 150;
 
-	// 무게 계산 상한 (미연결)
+	// 지상 정지 상태에서 입력 시작 시 바로 적용할 속도 (cm/s)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float StartMoveSpeed = 150;
+
+	// 입력 강도가 최대가 될 때까지 걸리는 시간 (초, 0이면 즉시 최대)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float AccelerationTime = 2;
+
+	// 출발 입력 강도의 최소 비율 (제곱해서 적용, 0~1)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0", ClampMax = "1"))
+	float MinAccelerationAlpha = 0.3f;
+
+	/*
+	// 무게 계산 상한
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MaxArmorWeight = 100;
 
@@ -32,19 +60,5 @@ struct FPlayerMovementTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float LookSensitivity = 1;
 
-	// 기본 중력 배율 (미연결)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float BaseGravityScale = 1;
-
-	// 출발 목표 속도 (미연결)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float StartMoveSpeed = 150;
-
-	// 가속 시간 (초)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AccelerationTime = 2;
-
-	// 최소 가속 (0~1)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0", ClampMax = "1"))
-	float MinAccelerationAlpha = 0.3f;
+	*/
 };

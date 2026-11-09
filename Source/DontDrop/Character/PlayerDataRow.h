@@ -12,50 +12,50 @@ struct FPlayerDataRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	// 최대 속도
+	// 최대 이동속도 (cm/s)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float MaxSpeed = 1;
-	// 가속도
+	float MaxSpeed = 500.f;
+
+	// 이동 가속도 (높을수록 빠르게 가속)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MaxAcceleration = 1;
-	// 감속도
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float BrakingDeceleration = 1;
 
-	// 마찰력
+	// 지상 감속도 (입력을 놓았을 때 감속)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float BrakingDeceleration = 2000.f;
+
+	// 지상 마찰력 (낮을수록 미끄러짐)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float GroundFriction = 1;
 
-	// 점프 속도
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float JumpZVelocity = 1;
+	// 기본 중력 가속도 (높을수록 빠르게 낙하, cm/s², 0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float GravityAcceleration = 980.f;
 
-	// 공중 조작 비율
+	// 점프 속도 (높을수록 높게 점프)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AirControl = 1;
+	float JumpZVelocity = 500.f;
 
-	// 공중 감속도
+	// 공중 조작 비율 (높을수록 공중에서 방향 전환이 쉬움)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float BrakingDecelerationFalling = 1;
+	float AirControl = 0.35f;
 
-	// 공중 마찰력
+	// 공중 감속도 (입력을 놓았을 때 수평 속도 감소)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float BrakingDecelerationFalling = 1500.f;
+
+	// 공중 마찰력 (낮을수록 수평 속도가 오래 유지)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float FallingLateralFriction = 0;
 
-	// 회전 속도 (도/초)
+	// 회전 속도 (높을수록 이동 방향으로 빠르게 회전, 도/초)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float RotationRateYaw = 500;
+	float RotationRateYaw = 500.f;
 
-	// 별도 제동 마찰 사용 여부
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool bUseSeparateBrakingFriction = false;
-
-	// 별도 제동 마찰력
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float BrakingFriction = 0;
-
+	/*
 	// 제동 마찰 배율
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float BrakingFrictionFactor = 2;
+	*/
 
 };

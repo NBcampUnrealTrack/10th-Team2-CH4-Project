@@ -14,8 +14,7 @@
 #include "InputAction.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/KnockbackComponent.h"
-//#include "Combat/ArmorComponent.h"
-
+#include "GameFramework/PhysicsVolume.h"
 
 ADontDropCharacter::ADontDropCharacter()
 {
@@ -30,21 +29,6 @@ ADontDropCharacter::ADontDropCharacter()
 	bUseControllerRotationRoll = false;
 	// 캐릭터가 이동하는 방향으로 회전
 	GetCharacterMovement()->bOrientRotationToMovement = true;
-	// 캐릭터의 회전 속도
-	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
-	
-	/*
-	// 점프 속도
-	GetCharacterMovement()->JumpZVelocity = 500.f;
-	// 공중에서의 속도
-	GetCharacterMovement()->AirControl = 0.35f;
-	// 지면에서의 속도
-	GetCharacterMovement()->MaxWalkSpeed = 500.f;
-	// 지면 감속도
-	GetCharacterMovement()->BrakingDecelerationWalking = 2000.f;
-	// 공중 감속도
-	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
-	*/
 
 	// Create a camera boom (pulls in towards the player if there is a collision)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -59,6 +43,7 @@ ADontDropCharacter::ADontDropCharacter()
 
 	CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("CombatComponent"));
 	KnockbackComponent = CreateDefaultSubobject<UKnockbackComponent>(TEXT("KnockbackComponent"));
+	ArmorComponent = CreateDefaultSubobject<UArmorComponent>(TEXT("ArmorComponent"));
 
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
@@ -69,118 +54,151 @@ void ADontDropCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	ApplyCharacterData();
+
+	// BP 또는 C++에서 붙여둔 방어구 컴포넌트를 찾습니다.
+	if (UArmorComponent* Armor = FindComponentByClass<UArmorComponent>())
+	{
+		// 같은 함수가 중복으로 구독되지 않도록 연결합니다.
+		Armor->OnArmorStateChanged.AddUniqueDynamic(
+			this,
+			&ADontDropCharacter::HandleArmorStateChanged
+		);
+
+		ApplyArmorWeightToMovement(Armor->CurrentWeight);
+	}
+}
+
+void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
+{
+	ApplyArmorWeightToMovement(State.CurrentWeight);
 }
 
 void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 {
-	// 음수 체크
 	if (ArmorWeight < 0.0f)
 	{
+		UE_LOG(LogDontDrop, Warning, TEXT("Armor weight cannot be negative. Value: %f"), ArmorWeight);
 		return;
 	}
-
-	float NewMaxWalkSpeed = BaseMaxWalkSpeed - (ArmorWeight * BaseWeightSpeedReductionFactor);
-
-	NewMaxWalkSpeed = FMath::Max(NewMaxWalkSpeed, BaseMinMoveSpeed);
-
-	// 속도변경
+	// 무게에 따른 이동속도 적용
+	float NewMaxWalkSpeed = BaseMaxWalkSpeed - (ArmorWeight * WeightSpeedReductionFactor);
+	NewMaxWalkSpeed = FMath::Max(NewMaxWalkSpeed, MinSpeed);
 	GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed;
+	// 무게에 따른 지상 감속도 적용
+	float NewBrakingDecelerationWalking = BaseBrakingDecelerationWalking + (ArmorWeight * WeightGroundBrakingReductionFactor);
+	NewBrakingDecelerationWalking = FMath::Max(NewBrakingDecelerationWalking, 0.f);
+	GetCharacterMovement()->BrakingDecelerationWalking = NewBrakingDecelerationWalking;
 
-	// 전달받은 무게와 적용된 속도 출력
+	// 무게에 따른 공중 감속도 적용
+	float NewBrakingDecelerationFalling = BaseBrakingDecelerationFalling + (ArmorWeight * WeightFallingBrakingReductionFactor);
+	NewBrakingDecelerationFalling = FMath::Max(NewBrakingDecelerationFalling, 0.0f);
+	GetCharacterMovement()->BrakingDecelerationFalling = NewBrakingDecelerationFalling;
+
+	// 무게에 따른 지상 마찰력 적용
+	float NewGroundFriction = BaseGroundFriction - (ArmorWeight * WeightGroundFrictionReductionFactor);
+	NewGroundFriction = FMath::Max(NewGroundFriction, 0.f);
+	GetCharacterMovement()->GroundFriction = NewGroundFriction;
+
+	// 무게에 따른 공중 마찰력 적용
+	float NewFallingLateralFriction = BaseFallingLateralFriction - (ArmorWeight * WeightFallingFrictionReductionFactor);
+	NewFallingLateralFriction = FMath::Max(NewFallingLateralFriction, 0.f);
+	GetCharacterMovement()->FallingLateralFriction = NewFallingLateralFriction;
+
+	// 무게에 따른 중력 가속도 적용
+	float NewGravityAcceleration = BaseGravityAcceleration + (ArmorWeight * WeightGravityIncreaseFactor);
+	ApplyGravityAcceleration(NewGravityAcceleration);
+
 	UE_LOG(LogDontDrop, Log, TEXT("Applied armor weight: %f. New MaxWalkSpeed: %f"), ArmorWeight, NewMaxWalkSpeed);
 }
 
-// 두 데이터 테이블에서 수치를 읽어 캐릭터의 기본 이동 설정을 적용합니다.
+void ADontDropCharacter::ApplyGravityAcceleration(float GravityAcceleration)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const float VolumeGravity = FMath::Abs(Movement->GetPhysicsVolume()->GetGravityZ());
+	// 테이블의 가속도를 언리얼의 중력 배율로 환산합니다.
+	Movement->GravityScale = VolumeGravity > UE_SMALL_NUMBER
+		? FMath::Max(GravityAcceleration, 0.f) / VolumeGravity : 0.f;
+}
+
 void ADontDropCharacter::ApplyCharacterData()
 {
-	// 계산용 구조체를 기본값으로 생성합니다.
-	// 테이블이나 행을 읽지 못하면 이 기본값을 사용합니다.
 	FPlayerMovementTuningRow MovementTuning;
-
-	// 계산용 테이블과 행 이름이 모두 지정됐는지 확인합니다.
 	if (PlayerMovementTuning.DataTable && !PlayerMovementTuning.RowName.IsNone())
 	{
-		// 지정한 이름의 행을 FPlayerMovementTuningRow 형식으로 찾습니다.
-		// "ApplyMovementTuning"은 행 이름이 아니라 오류 로그에 사용할 설명입니다.
 		if (const FPlayerMovementTuningRow* Row =
 			PlayerMovementTuning.DataTable->FindRow<FPlayerMovementTuningRow>(
-				PlayerMovementTuning.RowName,
-				TEXT("ApplyMovementTuning")))
+				PlayerMovementTuning.RowName, TEXT("ApplyMovementTuning")))
 		{
-			// 찾은 행의 값을 복사합니다. 원본 데이터 테이블은 변경하지 않습니다.
 			MovementTuning = *Row;
-		}
-	}
-
-	// 계산용 테이블의 수치를 Base에 저장하고 각 처리 함수에서 사용합니다.
-	BaseWeightSpeedReductionFactor = MovementTuning.WeightSpeedReductionFactor;
-	BaseMinMoveSpeed = MovementTuning.MinSpeed;
-	BaseLookSensitivity = MovementTuning.LookSensitivity;
-	BaseAccelerationTime = MovementTuning.AccelerationTime;
-	BaseMinAccelerationAlpha = FMath::Clamp(MovementTuning.MinAccelerationAlpha, 0.f, 1.f);
-
-	// 미사용 기본값: 기능 연결 전까지 대입하지 않습니다.
-	/*
-	BaseMaxWeightGravityScale = MovementTuning.MaxWeightGravityScale;
-	BaseMaxArmorWeight = MovementTuning.MaxArmorWeight;
-	BaseGravityScale = MovementTuning.BaseGravityScale;
-	BaseStartMoveSpeed = MovementTuning.StartMoveSpeed;
-	*/
-
-	// 기본 이동 수치가 들어 있는 테이블이 지정됐는지 확인합니다.
-	if (PlayerData.DataTable)
-	{
-		// 지정한 이름의 행을 FPlayerDataRow 형식으로 찾습니다.
-		FPlayerDataRow* PlayerDataRow =
-			PlayerData.DataTable->FindRow<FPlayerDataRow>(
-				PlayerData.RowName,
-				TEXT("ApplyCharacterData"));
-
-		if (PlayerDataRow)
-		{
-			// 테이블의 기본 수치를 멤버 변수에 보관합니다.
-			// 특히 BaseMaxWalkSpeed는 무게 적용 전 기준 속도로 유지합니다.
-			// 현재 속도를 기준으로 계속 빼면 무게를 적용할 때마다 중복 감소할 수 있습니다.
-			BaseMaxWalkSpeed = PlayerDataRow->MaxSpeed;
-			BaseMaxAcceleration = PlayerDataRow->MaxAcceleration;
-			BaseBrakingDecelerationWalking = PlayerDataRow->BrakingDeceleration;
-			BaseGroundFriction = PlayerDataRow->GroundFriction;
-			BaseJumpZVelocity = PlayerDataRow->JumpZVelocity;
-			BaseAirControl = PlayerDataRow->AirControl;
-			BaseBrakingDecelerationFalling = PlayerDataRow->BrakingDecelerationFalling;
-			BaseFallingLateralFriction = PlayerDataRow->FallingLateralFriction;
-			BaseRotationRateYaw = PlayerDataRow->RotationRateYaw;
-			bBaseUseSeparateBrakingFriction = PlayerDataRow->bUseSeparateBrakingFriction;
-			BaseBrakingFriction = PlayerDataRow->BrakingFriction;
-			BaseBrakingFrictionFactor = PlayerDataRow->BrakingFrictionFactor;
-
-			// 보관한 기본 수치를 이동 컴포넌트에 적용합니다.
-			// 이 단계에서는 방어구 무게에 따른 속도 감소를 적용하지 않습니다.
-			GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed;
-			GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration;
-			GetCharacterMovement()->BrakingDecelerationWalking = BaseBrakingDecelerationWalking;
-			GetCharacterMovement()->GroundFriction = BaseGroundFriction;
-			GetCharacterMovement()->JumpZVelocity = BaseJumpZVelocity;
-			GetCharacterMovement()->AirControl = BaseAirControl;
-			GetCharacterMovement()->BrakingDecelerationFalling = BaseBrakingDecelerationFalling;
-			GetCharacterMovement()->FallingLateralFriction = BaseFallingLateralFriction;
-			GetCharacterMovement()->RotationRate = FRotator(0.f, BaseRotationRateYaw, 0.f);
-			GetCharacterMovement()->bUseSeparateBrakingFriction = bBaseUseSeparateBrakingFriction;
-			GetCharacterMovement()->BrakingFriction = BaseBrakingFriction;
-			GetCharacterMovement()->BrakingFrictionFactor = BaseBrakingFrictionFactor;
 		}
 		else
 		{
-			// 테이블은 있지만 지정한 이름의 행을 찾지 못한 경우입니다.
-			UE_LOG(LogDontDrop, Warning, TEXT("Failed to find player data row: %s"), *PlayerData.RowName.ToString());
+			UE_LOG(LogDontDrop, Warning, TEXT("PlayerMovementTuning 행을 찾을 수 없습니다: %s. 구조체 기본값을 사용합니다."), *PlayerMovementTuning.RowName.ToString());
 		}
 	}
 	else
 	{
-		// 기본 이동 데이터 테이블이 지정되지 않은 경우입니다.
-		UE_LOG(LogDontDrop, Warning, TEXT("Player data table is not set."));
+		UE_LOG(LogDontDrop, Warning, TEXT("PlayerMovementTuning 테이블 또는 행 이름이 지정되지 않았습니다. 구조체 기본값을 사용합니다."));
 	}
+	WeightSpeedReductionFactor = MovementTuning.WeightSpeedReductionFactor;
+	WeightGroundBrakingReductionFactor = FMath::Max(MovementTuning.WeightGroundBrakingReductionFactor, 0.f);
+	WeightFallingBrakingReductionFactor = FMath::Max(MovementTuning.WeightFallingBrakingReductionFactor, 0.f);
+	WeightGroundFrictionReductionFactor = FMath::Max(MovementTuning.WeightGroundFrictionReductionFactor, 0.f);
+	WeightFallingFrictionReductionFactor = FMath::Max(MovementTuning.WeightFallingFrictionReductionFactor, 0.f);
+	WeightGravityIncreaseFactor = FMath::Max(MovementTuning.WeightGravityIncreaseFactor, 0.f);
+	MinSpeed = FMath::Max(MovementTuning.MinSpeed, 0.f);
+	StartMoveSpeed = FMath::Max(MovementTuning.StartMoveSpeed, 0.f);
+	AccelerationTime = FMath::Max(MovementTuning.AccelerationTime, 0.f);
+	MinAccelerationAlpha = FMath::Clamp(MovementTuning.MinAccelerationAlpha, 0.f, 1.f);
+
+	/*
+	MaxArmorWeight = MovementTuning.MaxArmorWeight;
+	LookSensitivity = MovementTuning.LookSensitivity;
+	*/
+
+	// 테이블이나 행이 없으면 새 구조체의 기본값을 그대로 사용합니다.
+	FPlayerDataRow CharacterData;
+	if (PlayerData.DataTable && !PlayerData.RowName.IsNone())
+	{
+		if (const FPlayerDataRow* Row = PlayerData.DataTable->FindRow<FPlayerDataRow>(PlayerData.RowName, TEXT("ApplyCharacterData")))
+		{
+			CharacterData = *Row;
+		}
+		else
+		{
+			UE_LOG(LogDontDrop, Warning, TEXT("PlayerData 행을 찾을 수 없습니다: %s. 구조체 기본값을 사용합니다."), *PlayerData.RowName.ToString());
+		}
+	}
+	else
+	{
+		UE_LOG(LogDontDrop, Warning, TEXT("PlayerData 테이블 또는 행 이름이 지정되지 않았습니다. 구조체 기본값을 사용합니다."));
+	}
+
+	// 기본값 저장
+	BaseMaxWalkSpeed = CharacterData.MaxSpeed;
+	BaseMaxAcceleration = CharacterData.MaxAcceleration;
+	BaseBrakingDecelerationWalking = CharacterData.BrakingDeceleration;
+	BaseGroundFriction = CharacterData.GroundFriction;
+	BaseGravityAcceleration = FMath::Max(CharacterData.GravityAcceleration, 0.f);
+	BaseJumpZVelocity = CharacterData.JumpZVelocity;
+	BaseAirControl = CharacterData.AirControl;
+	BaseBrakingDecelerationFalling = CharacterData.BrakingDecelerationFalling;
+	BaseFallingLateralFriction = CharacterData.FallingLateralFriction;
+	BaseRotationRateYaw = CharacterData.RotationRateYaw;
+
+	// 테이블 유무와 관계없이 선택된 수치를 적용합니다.
+	GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed;
+	GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration;
+	GetCharacterMovement()->BrakingDecelerationWalking = BaseBrakingDecelerationWalking;
+	GetCharacterMovement()->GroundFriction = BaseGroundFriction;
+	ApplyGravityAcceleration(BaseGravityAcceleration);
+	GetCharacterMovement()->JumpZVelocity = BaseJumpZVelocity;
+	GetCharacterMovement()->AirControl = BaseAirControl;
+	GetCharacterMovement()->BrakingDecelerationFalling = BaseBrakingDecelerationFalling;
+	GetCharacterMovement()->FallingLateralFriction = BaseFallingLateralFriction;
+	GetCharacterMovement()->RotationRate.Yaw = BaseRotationRateYaw;
 }
+
 
 
 void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -193,6 +211,7 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 
 		// Moving
+		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Started, this, &ADontDropCharacter::StartMoving);
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Move);
 
 		// Looking
@@ -207,19 +226,43 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	}
 }
 
+void ADontDropCharacter::StartMoving(const FInputActionInstance& Instance)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!Controller || IsMoveInputIgnored() || !Movement->IsMovingOnGround()
+		|| Movement->Velocity.SizeSquared2D() > 1.f)
+	{
+		return;
+	}
+
+	const FVector2D Input = Instance.GetValue().Get<FVector2D>();
+	if (Input.IsNearlyZero())
+	{
+		return;
+	}
+
+	const FRotator YawRotation(0.f, Controller->GetControlRotation().Yaw, 0.f);
+	const FVector Direction = (FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X) * Input.Y
+		+ FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y) * Input.X).GetSafeNormal();
+
+	const float Speed = FMath::Min(StartMoveSpeed, FMath::Max(Movement->MaxWalkSpeed, 0.f))
+		* FMath::Min(Input.Size(), 1.f);
+	Movement->Velocity.X = Direction.X * Speed;
+	Movement->Velocity.Y = Direction.Y * Speed;
+}
+
 void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 {
 	// input is a Vector2D
 	FVector2D MovementVector = Instance.GetValue().Get<FVector2D>();
 
-	// 가속 시간이 0 이하이면 시간 보정 없이 원래 입력을 사용합니다.
-	if (BaseAccelerationTime > 0.f)
-	{
-		const float Alpha = FMath::Clamp(
-			Instance.GetElapsedTime() / BaseAccelerationTime,
-			BaseMinAccelerationAlpha,
-			1.f
-		);
+    if (AccelerationTime > 0.0f)
+    {
+        const float Alpha = FMath::Clamp(
+            Instance.GetElapsedTime() / AccelerationTime,
+            MinAccelerationAlpha,
+            1.0f
+        );
 
 		// 시간이 지날수록 입력 강도가 빠르게 증가
 		MovementVector *= Alpha * Alpha;
@@ -236,8 +279,8 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 	if (GetController() != nullptr)
 	{
 		// 카메라의 수평 및 수직 회전 처리
-		AddControllerYawInput(LookAxisVector.X * BaseLookSensitivity);
-		AddControllerPitchInput(LookAxisVector.Y * BaseLookSensitivity);
+		AddControllerYawInput(LookAxisVector.X);
+		AddControllerPitchInput(LookAxisVector.Y);
 	}
 }
 
