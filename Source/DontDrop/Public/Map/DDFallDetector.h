@@ -17,14 +17,23 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	// 월드 좌표 기준 낙하 높이. Pawn의 중심 Z가 이 값 이하이면 탈락 요청.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (Units = "cm"))
+	float FallHeight = -500.0f;
+
 public:	
 	virtual void Tick(float DeltaTime) override;
 
 private:
-	// 생존자의 낙하 기준 통과 여부를 검사
+	// 서버에서 플레이어의 낙하를 검사. 생존 여부의 최종 검증은 GameMode 담당.
 	void CheckFallenPlayers();
 
 	// 낙하 사유와 감지한 라운드 ID를 전달한다.
 	void ReportFall(APlayerState* Target, int32 ExpectedRoundId);
+
+	int32 ObservedRoundId = INDEX_NONE;
+
+	// GameMode가 수락한 요청만 기록하며, 새 라운드에서 초기화한다.
+	TSet<TWeakObjectPtr<APlayerState>> ReportedPlayers;
 
 };

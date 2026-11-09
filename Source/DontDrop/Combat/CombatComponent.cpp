@@ -11,6 +11,12 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Misc/PackageName.h"
 
+namespace
+{
+    // Horizontal knockback speed in cm/s per point of armor durability damage.
+    constexpr float KnockbackSpeedPerArmorDamage = 14.f;
+}
+
 UCombatComponent::UCombatComponent()
 {
     SetIsReplicatedByDefault(true);
@@ -52,11 +58,11 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
 {
     const float Values[] = { R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
-        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.BaseKnockbackMultiplier };
+        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
     return R.WeaponType == EDDWeaponType::Light && R.Windup >= 0 && R.ActiveTime > 0
         && R.Recovery >= 0 && R.AttackInterval > 0 && R.Range > 0 && R.Radius > 0
-        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0 && R.BaseKnockbackMultiplier > 0;
+        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0;
 }
 
 bool UCombatComponent::CanInitializeWeapon(FName NewWeaponID) const
@@ -189,12 +195,21 @@ void UCombatComponent::PerformHitCheck()
         }
 
         HitActors.Add(TargetKey);
+        UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
+        const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
+        const float ArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage;
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
         {
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
             Knockback->ApplyKnockback(Direction, ActiveWeapon.HorizontalKnockback, ActiveWeapon.VerticalKnockback);
         }
+        if (!IsValid(Target)) { continue; }
+        if (IsValid(TargetArmor))
+        {
+            TargetArmor->ApplyDurabilityDamage(ArmorDamage);
+        }
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
+        OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
     }
 }
 

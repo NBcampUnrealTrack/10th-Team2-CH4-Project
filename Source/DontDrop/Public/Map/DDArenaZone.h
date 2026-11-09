@@ -5,37 +5,45 @@
 #include "Types/DDArenaTypes.h"
 #include "DDArenaZone.generated.h"
 
+class UStaticMeshComponent;
+class UMaterialInterface;
+
 UCLASS()
 class DONTDROP_API ADDArenaZone : public AActor
 {
 	GENERATED_BODY()
-	
-public:	
+public:
 	ADDArenaZone();
-
-	// 배치 시 지정하는 구역 순서. 가장 바깥 구역은 0이며 안쪽으로 증가
+	UFUNCTION(BlueprintPure, Category = "Arena")
 	int32 GetRingIndex() const;
-
-	// 현재 구역 상태와 붕괴 예정 서버 시각을 값으로 반환
+	UFUNCTION(BlueprintPure, Category = "Arena")
 	FZoneStateData GetZoneData() const;
-
-	// 서버 전용. 서버 시각을 받아 경고 상태로 전환
 	void BeginWarning(float CollapseServerTime);
-
-	// 서버 전용. 구역 전체를 붕괴 상태로 전환=
 	void CollapseZone();
-
-	// 서버 전용. 구역을 초기 상태로 복구=
 	void ResetZone();
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
 	virtual void BeginPlay() override;
-
-public:	
-	virtual void Tick(float DeltaTime) override;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Arena")
+	TObjectPtr<UStaticMeshComponent> PlatformMesh;
+	// Same index collapses together; smaller indices collapse first.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena", meta = (ClampMin = "0"))
+	int32 RingIndex = 0;
+	// Optional warning material, applied to all material slots.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena")
+	TObjectPtr<UMaterialInterface> WarningMaterial;
+	UFUNCTION(BlueprintImplementableEvent, Category = "Arena")
+	void OnZoneStateUpdated(const FZoneStateData& Data);
 
 private:
-	// 상태에 맞게 이 구역의 메시/충돌/경고 연출 적용.
+	friend struct FDDArenaTestAccess;
+	UPROPERTY(ReplicatedUsing = OnRep_ZoneData)
+	FZoneStateData ZoneData;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> OriginalMaterials;
+	bool bAppearanceCached = false;
+	UFUNCTION()
+	void OnRep_ZoneData();
 	void ApplyZoneState();
-
 };
