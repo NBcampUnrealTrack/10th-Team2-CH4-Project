@@ -52,7 +52,7 @@ void UDDConnectingWidget::HandleCancelClicked()
     // TODO (2번): 세션 생성 / 참가 취소 요청
     if (UDDUISubsystem* UISubsystem = GetUISubsystem())
     {
-        UISubsystem->RefreshScreen();   // 메인 레벨이면 메인 화면으로
+        UISubsystem->CancelConnecting();
     }
 }
 

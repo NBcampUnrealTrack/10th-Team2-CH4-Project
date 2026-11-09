@@ -8,6 +8,7 @@
 #include "DDUISubsystem.generated.h"
 
 class UDDBaseWidget;
+class UDDGameInstance; 
 
 UCLASS()
 class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
@@ -26,6 +27,8 @@ public:
 	UDDBaseWidget* ShowPopup(EDDPopup PopupType);	// 팝업 열기
 	void CloseTopPopup();							// 가장 위 팝업 닫기
 	void ShowNotice(const FText& Message);			// 범용 알림
+	void StartCreateSession(const FString& RoomName);   // 접속 대기 화면 + 세션 생성 요청
+	void CancelConnecting();                            // 요청 취소 + 메인 화면
 	
 
 #if !UE_BUILD_SHIPPING
@@ -49,6 +52,11 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UDDBaseWidget>> PopupStack;
+
+	void HandleCreateSessionComplete(bool bSuccess);
+	UDDGameInstance* GetDDGameInstance() const;
+
+	FDelegateHandle CreateSessionHandle;
 
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정

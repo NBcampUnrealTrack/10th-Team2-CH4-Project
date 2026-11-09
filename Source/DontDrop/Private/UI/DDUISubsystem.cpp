@@ -2,16 +2,30 @@
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
+#include "System/DDGameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
+
+#define LOCTEXT_NAMESPACE "DDUISubsystem"
 
 void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		CreateSessionHandle = GameInstance->OnCreateSessionComplete.AddUObject(
+			this, &UDDUISubsystem::HandleCreateSessionComplete);
+	}
 }
 
 void UDDUISubsystem::Deinitialize()
 {
+	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
+	}
+
 	CurrentScreenWidget = nullptr;
 	PopupStack.Empty();
 
@@ -103,6 +117,28 @@ void UDDUISubsystem::ShowNotice(const FText& Message)
 	}
 }
 
+void UDDUISubsystem::StartCreateSession(const FString& RoomName)
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		ShowNotice(LOCTEXT("NoGameInstance", "세션을 시작할 수 없어요. 게임 인스턴스 설정을 확인해 주세요"));
+		return;
+	}
+
+	ShowConnectingScreen();
+	GameInstance->RequestCreateSession(RoomName);
+}
+
+void UDDUISubsystem::CancelConnecting()
+{
+	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		GameInstance->CancelPendingRequest();
+	}
+	RefreshScreen();
+}
+
 void UDDUISubsystem::BindGameData()
 {
 }
@@ -125,6 +161,15 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	}
 
 	// 2. 게임 화면 - 구현 예정 -> 내 탈락 여부로 Lobby / InGame / Spectate / Result 결정
+
+	if (const UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		if (CurrentLevelName == GameInstance->LobbyLevelName.ToString())
+		{
+			return EDDScreen::Lobby;
+		}
+	}
+
 	return EDDScreen::None;
 }
 
@@ -174,6 +219,23 @@ UDDBaseWidget* UDDUISubsystem::CreateWidgetFromSettings(TSoftClassPtr<UDDBaseWid
 		Widget->AddToViewport(ZOrder);
 	}
 	return Widget;
+}
+
+void UDDUISubsystem::HandleCreateSessionComplete(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		return;   // BP가 로비 레벨을 엶 → PlayerControllerChanged에서 화면 결정
+	}
+
+	RefreshScreen();   // 메인 화면으로
+	ShowNotice(LOCTEXT("CreateSessionFailed", "방을 만들지 못했어요. 다시 시도해 주세요"));
+}
+
+UDDGameInstance* UDDUISubsystem::GetDDGameInstance() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return LocalPlayer ? Cast<UDDGameInstance>(LocalPlayer->GetGameInstance()) : nullptr;
 }
 
 void UDDUISubsystem::ApplyInputMode()

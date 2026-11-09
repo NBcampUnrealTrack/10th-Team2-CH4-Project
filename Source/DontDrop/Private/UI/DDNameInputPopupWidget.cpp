@@ -61,29 +61,25 @@ void UDDNameInputPopupWidget::HandleConfirmClicked()
         return;
     }
 
+    // 지금은 Steam 이름을 사용 (나중에 Server RPC로 이 이름 적용)
     const FString PlayerName = NameInputBox->GetText().ToString().TrimStartAndEnd();
 
-    if (Mode == EDDNameInputMode::Join)
+    if (Mode == EDDNameInputMode::Create)
     {
-        const FString Address = IpInputBox->GetText().ToString().TrimStartAndEnd();
-        if (!IsValidIPv4(Address))
+        FString RoomName = RoomNameInputBox->GetText().ToString().TrimStartAndEnd();
+        if (RoomName.IsEmpty())
         {
-            UISubsystem->ShowNotice(LOCTEXT("InvalidIp", "올바른 IP 주소를 입력해주세요"));
-            return;   // 팝업은 그대로 둠
+            RoomName = FString::Printf(TEXT("%s의 방"), *PlayerName);
         }
 
-        UE_LOG(LogTemp, Log, TEXT("[NameInputPopup::Confirm] Join: %s / Name: %s"), *Address, *PlayerName);
-        // TODO (3번): 접속 대기 화면 + 진호님 JoinLobby
-    }
-    else
-    {
-        const FString RoomName = RoomNameInputBox->GetText().ToString().TrimStartAndEnd();
-        UE_LOG(LogTemp, Log, TEXT("[NameInputPopup::Confirm] Create: %s / Name: %s"), *RoomName, *PlayerName);
-        // TODO: 진호님 MakeLobby
+        UISubsystem->CloseTopPopup();
+        UISubsystem->StartCreateSession(RoomName);
+        return;
     }
 
+    // 참가: 2-4에서 세션 목록 팝업으로 변경
+    UE_LOG(LogTemp, Log, TEXT("[NameInputPopup::Confirm] Join (TODO: session list)"));
     UISubsystem->CloseTopPopup();
-    UISubsystem->ShowConnectingScreen();
 }
 
 void UDDNameInputPopupWidget::HandleCloseClicked()
