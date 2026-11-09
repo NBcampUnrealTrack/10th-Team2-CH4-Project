@@ -28,9 +28,9 @@ struct FPlayerDataRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float GroundFriction = 1;
 
-	// 기본 중력 가속도 (높을수록 빠르게 낙하, cm/s², 0 이상)
+	// 기본 중력 배율 (1이면 기본 중력, 0 이상)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
-	float GravityAcceleration = 980.f;
+	float GravityScale = 1.f;
 
 	// 점프 속도 (높을수록 높게 점프)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)

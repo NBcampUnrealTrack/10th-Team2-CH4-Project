@@ -82,7 +82,7 @@ private:
 	float BaseMaxAcceleration {};
 	float BaseBrakingDecelerationWalking {};
 	float BaseGroundFriction {};
-	float BaseGravityAcceleration {};
+	float BaseGravityScale {};
 	float BaseJumpZVelocity {};
 	float BaseAirControl {};
 	float BaseBrakingDecelerationFalling {};
@@ -129,9 +129,6 @@ protected:
 
 	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
-
-	// 중력 가속도를 이동 컴포넌트의 중력 배율로 환산합니다.
-	void ApplyGravityAcceleration(float GravityAcceleration);
 
 	//플레이어 데이터 적용
 	void ApplyCharacterData();

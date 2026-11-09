@@ -31,7 +31,7 @@ struct FPlayerMovementTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
 	float WeightFallingFrictionReductionFactor = 0.f;
 
-	// 무게 1당 중력 가속도 증가량 (0이면 증가 없음, cm/s², 0 이상)
+	// 무게 1당 중력 배율 증가량 (0이면 증가 없음, 0 이상)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
 	float WeightGravityIncreaseFactor = 0.f;
 

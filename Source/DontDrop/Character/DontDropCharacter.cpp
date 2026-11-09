@@ -14,7 +14,6 @@
 #include "InputAction.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/KnockbackComponent.h"
-#include "GameFramework/PhysicsVolume.h"
 
 ADontDropCharacter::ADontDropCharacter()
 {
@@ -104,20 +103,11 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 	NewFallingLateralFriction = FMath::Max(NewFallingLateralFriction, 0.f);
 	GetCharacterMovement()->FallingLateralFriction = NewFallingLateralFriction;
 
-	// 무게에 따른 중력 가속도 적용
-	float NewGravityAcceleration = BaseGravityAcceleration + (ArmorWeight * WeightGravityIncreaseFactor);
-	ApplyGravityAcceleration(NewGravityAcceleration);
+	// 무게에 따른 중력 배율 적용
+	float NewGravityScale = BaseGravityScale + (ArmorWeight * WeightGravityIncreaseFactor);
+	GetCharacterMovement()->GravityScale = FMath::Max(NewGravityScale, 0.f);
 
 	UE_LOG(LogDontDrop, Log, TEXT("Applied armor weight: %f. New MaxWalkSpeed: %f"), ArmorWeight, NewMaxWalkSpeed);
-}
-
-void ADontDropCharacter::ApplyGravityAcceleration(float GravityAcceleration)
-{
-	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	const float VolumeGravity = FMath::Abs(Movement->GetPhysicsVolume()->GetGravityZ());
-	// 테이블의 가속도를 언리얼의 중력 배율로 환산합니다.
-	Movement->GravityScale = VolumeGravity > UE_SMALL_NUMBER
-		? FMath::Max(GravityAcceleration, 0.f) / VolumeGravity : 0.f;
 }
 
 void ADontDropCharacter::ApplyCharacterData()
@@ -179,7 +169,7 @@ void ADontDropCharacter::ApplyCharacterData()
 	BaseMaxAcceleration = CharacterData.MaxAcceleration;
 	BaseBrakingDecelerationWalking = CharacterData.BrakingDeceleration;
 	BaseGroundFriction = CharacterData.GroundFriction;
-	BaseGravityAcceleration = FMath::Max(CharacterData.GravityAcceleration, 0.f);
+	BaseGravityScale = FMath::Max(CharacterData.GravityScale, 0.f);
 	BaseJumpZVelocity = CharacterData.JumpZVelocity;
 	BaseAirControl = CharacterData.AirControl;
 	BaseBrakingDecelerationFalling = CharacterData.BrakingDecelerationFalling;
@@ -191,7 +181,7 @@ void ADontDropCharacter::ApplyCharacterData()
 	GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration;
 	GetCharacterMovement()->BrakingDecelerationWalking = BaseBrakingDecelerationWalking;
 	GetCharacterMovement()->GroundFriction = BaseGroundFriction;
-	ApplyGravityAcceleration(BaseGravityAcceleration);
+	GetCharacterMovement()->GravityScale = BaseGravityScale;
 	GetCharacterMovement()->JumpZVelocity = BaseJumpZVelocity;
 	GetCharacterMovement()->AirControl = BaseAirControl;
 	GetCharacterMovement()->BrakingDecelerationFalling = BaseBrakingDecelerationFalling;
