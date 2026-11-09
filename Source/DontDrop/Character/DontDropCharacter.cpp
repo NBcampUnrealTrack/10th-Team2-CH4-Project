@@ -176,7 +176,6 @@ void ADontDropCharacter::ApplyCharacterData()
 	BaseFallingLateralFriction = CharacterData.FallingLateralFriction;
 	BaseRotationRateYaw = CharacterData.RotationRateYaw;
 
-	// 테이블 유무와 관계없이 선택된 수치를 적용합니다.
 	GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed;
 	GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration;
 	GetCharacterMovement()->BrakingDecelerationWalking = BaseBrakingDecelerationWalking;
@@ -206,9 +205,12 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Look);
-
+		// 공격
 		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Attack);
 
+		// 가드
+		EnhancedInputComponent->BindAction(BlockAction, ETriggerEvent::Started, this, &ADontDropCharacter::StartBlock);
+		EnhancedInputComponent->BindAction(BlockAction, ETriggerEvent::Completed, this, &ADontDropCharacter::StopBlock);
 	}
 	else
 	{
@@ -276,9 +278,28 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 
 void ADontDropCharacter::Attack()
 {
-	BPAttack();
 
 	CombatComponent->RequestAttack();
+}
+
+void ADontDropCharacter::StartBlock()
+{
+	BPAttack();
+
+	if (CombatComponent)
+	{
+		CombatComponent->RequestCombatBlock(true);
+	}
+}
+
+void ADontDropCharacter::StopBlock()
+{
+	BPAttack();
+
+	if (CombatComponent)
+	{
+		CombatComponent->RequestCombatBlock(false);
+	}
 }
 
 void ADontDropCharacter::DoMove(float Right, float Forward)
