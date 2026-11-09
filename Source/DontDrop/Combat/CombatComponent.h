@@ -74,6 +74,9 @@ private:
     UPROPERTY(ReplicatedUsing=OnRep_AttackState) FDDAttackState AttackData;
     UPROPERTY(ReplicatedUsing=OnRep_BlockState) bool bIsBlocking = false;
     void SetBlocking(bool bNewBlocking);
+#if !UE_BUILD_SHIPPING
+    bool bDebugGuardLocked = false;
+#endif
     FDDWeaponRow EquippedWeapon;
     FDDWeaponRow ActiveWeapon;
     double NextAllowedAttackTime = 0;
