@@ -7,7 +7,13 @@
 #include "GameFramework/PlayerState.h"
 #include "Map/DDArenaManager.h"
 #include "System/DDGameState.h"
+#include "System/DDMatchTravelSubsystem.h"
+#include "Combat/CombatComponent.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/GameInstance.h"
 #include "TimerManager.h"
+#include "Character/DontDropPlayerController.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDDMatch, Log, All);
 
@@ -19,6 +25,14 @@ ADDMatchGameMode::ADDMatchGameMode()
 void ADDMatchGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UGameInstance* Instance = GetGameInstance())
+	{
+		if (const UDDMatchTravelSubsystem* Travel = Instance->GetSubsystem<UDDMatchTravelSubsystem>())
+		{
+			ExpectedParticipantKeys = Travel->GetExpectedParticipants();
+		}
+	}
+	PublishMatchState();
 	SetupPIEAutoStart();
 }
 
@@ -33,22 +47,23 @@ bool ADDMatchGameMode::IsPIEAutoStartEnabled() const
 
 void ADDMatchGameMode::SetupPIEAutoStart()
 {
-	if (!IsPIEAutoStartEnabled() || MatchData.Phase != EMatchPhase::Lobby) return;
-	UE_LOG(LogDDMatch, Display, TEXT("Arena PIE test: waiting for %d ready player(s)."), FMath::Max(1, PIETestPlayerCount));
+	if ((!IsPIEAutoStartEnabled() && ExpectedParticipantKeys.IsEmpty()) || MatchData.Phase != EMatchPhase::Lobby) return;
+	UE_LOG(LogDDMatch, Display, TEXT("Arena: waiting for %d participants to finish loading."), GetRequiredPlayerCount());
 	GetWorldTimerManager().SetTimer(PIEStartTimer, this, &ThisClass::TryPIEAutoStart, 0.5f, true);
 }
 
 void ADDMatchGameMode::TryPIEAutoStart()
 {
-	if (!IsPIEAutoStartEnabled() || MatchData.Phase != EMatchPhase::Lobby)
+	if ((!IsPIEAutoStartEnabled() && ExpectedParticipantKeys.IsEmpty()) || MatchData.Phase != EMatchPhase::Lobby)
 	{
 		GetWorldTimerManager().ClearTimer(PIEStartTimer);
 		return;
 	}
+	PublishMatchState();
 	if (RequestStartRound())
 	{
 		GetWorldTimerManager().ClearTimer(PIEStartTimer);
-		UE_LOG(LogDDMatch, Display, TEXT("Arena PIE test: round started."));
+		UE_LOG(LogDDMatch, Display, TEXT("Arena: all participants ready; round started."));
 	}
 }
 
@@ -85,6 +100,7 @@ bool ADDMatchGameMode::RequestStartRound()
 	}
 
 	TArray<APlayerState*> Candidates;
+	TSet<FString> ArrivedKeys;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		APlayerController* PC = It->Get();
@@ -92,13 +108,15 @@ bool ADDMatchGameMode::RequestStartRound()
 		APlayerState* PS = PC->GetPlayerState<APlayerState>();
 		if (!IsValid(PS)) return false;
 		if (PS->IsSpectator() || PS->IsOnlyASpectator()) continue;
+		if (!IsExpectedParticipant(PS)) continue;
 		// Do not silently omit a connected participant whose pawn is not ready.
-		if (!IsValid(PC->GetPawn())) return false;
+		if (!IsPlayerReady(PC)) return false;
+		const FString Key = UDDMatchTravelSubsystem::GetParticipantKey(PS);
+		if (!ExpectedParticipantKeys.IsEmpty() && ArrivedKeys.Contains(Key)) return false;
+		ArrivedKeys.Add(Key);
 		Candidates.AddUnique(PS);
 	}
-	const int32 RequiredPlayers = IsPIEAutoStartEnabled()
-		? FMath::Max(1, PIETestPlayerCount) : FMath::Max(2, MinimumPlayers);
-	if (Candidates.Num() < RequiredPlayers) return false;
+	if (Candidates.Num() < GetRequiredPlayerCount()) return false;
 
 	PlayerResults.Reset();
 	ParticipantIndices.Reset();
@@ -126,6 +144,15 @@ void ADDMatchGameMode::BeginRound()
 	MatchData.RoundId = NextRoundId;
 	MatchData.Phase = EMatchPhase::Playing;
 	MatchData.MatchType = EMatchType::Solo;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (PC && IsParticipantAlive(PC->PlayerState)) SetPawnCombatActive(PC->GetPawn(), true);
+	}
+	if (GetGameInstance())
+	{
+		if (UDDMatchTravelSubsystem* Travel = GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>()) Travel->ClearPendingMatch();
+	}
 	PublishMatchState();
 	if (IsValid(Arena) && Arena->IsArenaReady())
 	{
@@ -179,7 +206,17 @@ void ADDMatchGameMode::ProcessPendingEliminations()
 	for (const int32 Index : Eliminated)
 	{
 		PlayerResults[Index].Rank = Rank;
+		PlayerResults[Index].bEliminated = true;
 	}
+	// Remove all eliminated pawns before selecting spectator targets or evaluating victory.
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (!PC) continue;
+		const int32* Index = ParticipantIndices.Find(TWeakObjectPtr<APlayerState>(PC->PlayerState));
+		if (Index && Eliminated.Contains(*Index)) EnterSpectating(PC);
+	}
+	UpdateAllSpectators();
 
 	EvaluateSoloResult();
 	if (IsRoundInProgress()) PublishMatchState();
@@ -213,6 +250,10 @@ void ADDMatchGameMode::FinishRound(const FMatchResult& InResult)
 	GetWorldTimerManager().ClearTimer(EliminationTimer);
 	PendingEliminations.Reset();
 	if (IsValid(Arena)) Arena->StopShrink();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (APlayerController* PC = It->Get()) SetPawnCombatActive(PC->GetPawn(), false);
+	}
 	PublishMatchState();
 }
 
@@ -223,20 +264,22 @@ void ADDMatchGameMode::Logout(AController* Exiting)
 		RequestElimination(Exiting->GetPlayerState<APlayerState>(), EEliminationReason::Disconnected, GetRoundId());
 	}
 	Super::Logout(Exiting);
+	ReadyPawns.Remove(Cast<APlayerController>(Exiting));
 }
 
 void ADDMatchGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {
-	if (MatchData.Phase != EMatchPhase::Lobby)
+	if (MatchData.Phase != EMatchPhase::Lobby || (NewPlayer && !IsExpectedParticipant(NewPlayer->PlayerState)))
 	{
 		if (IsValid(NewPlayer) && IsValid(NewPlayer->PlayerState))
 		{
-			NewPlayer->StartSpectatingOnly();
-			NewPlayer->ClientGotoState(NAME_Spectating);
+			EnterSpectating(NewPlayer);
+			UpdateSpectatorView(NewPlayer);
 		}
 		return;
 	}
 	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
 }
 
 int32 ADDMatchGameMode::GetRoundId() const { return MatchData.RoundId; }
@@ -245,6 +288,18 @@ bool ADDMatchGameMode::IsRoundInProgress() const { return MatchData.Phase == EMa
 void ADDMatchGameMode::PublishMatchState()
 {
 	MatchData.AlivePlayerCount = AliveParticipants.Num();
+	MatchData.Players = PlayerResults;
+	MatchData.ExpectedPlayerCount = GetRequiredPlayerCount();
+	if (MatchData.Phase == EMatchPhase::Lobby)
+	{
+		MatchData.ReadyPlayerCount = 0;
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			APlayerController* PC = It->Get();
+			if (PC && IsPlayerReady(PC)) ++MatchData.ReadyPlayerCount;
+		}
+	}
+	else MatchData.ReadyPlayerCount = PlayerResults.Num();
 	if (ADDGameState* DDState = GetGameState<ADDGameState>())
 	{
 		DDState->SetMatchData(MatchData);
@@ -262,3 +317,125 @@ void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ADDMatchGameMode::EvaluateTeamResult() {}
 bool ADDMatchGameMode::RequestReturnToLobby() { return false; }
 void ADDMatchGameMode::ReturnToLobby() {}
+
+int32 ADDMatchGameMode::GetRequiredPlayerCount() const
+{
+	if (!ExpectedParticipantKeys.IsEmpty()) return ExpectedParticipantKeys.Num();
+	return IsPIEAutoStartEnabled() ? FMath::Max(1, PIETestPlayerCount) : FMath::Max(2, MinimumPlayers);
+}
+
+bool ADDMatchGameMode::IsExpectedParticipant(const APlayerState* Player) const
+{
+	return IsValid(Player) && (ExpectedParticipantKeys.IsEmpty()
+		|| ExpectedParticipantKeys.Contains(UDDMatchTravelSubsystem::GetParticipantKey(Player)));
+}
+
+bool ADDMatchGameMode::IsPlayerReady(APlayerController* Player) const
+{
+	if (!IsValid(Player) || !IsExpectedParticipant(Player->PlayerState)
+		|| Player->PlayerState->IsSpectator() || !IsValid(Player->GetPawn())) return false;
+	const TWeakObjectPtr<APawn>* ReadyPawn = ReadyPawns.Find(Player);
+	if (!ReadyPawn || ReadyPawn->Get() != Player->GetPawn()) return false;
+	const UCombatComponent* Combat = Player->GetPawn()->FindComponentByClass<UCombatComponent>();
+	return !Combat || Combat->IsEquipmentReady();
+}
+
+void ADDMatchGameMode::ReportPlayerReady(APlayerController* Player, APawn* ReadyPawn)
+{
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Lobby || !IsValid(Player)
+		|| Player->GetWorld() != GetWorld() || !IsExpectedParticipant(Player->PlayerState)
+		|| !IsValid(ReadyPawn) || Player->GetPawn() != ReadyPawn) return;
+	ReadyPawns.Add(Player, ReadyPawn);
+	SetPawnCombatActive(ReadyPawn, false);
+	PublishMatchState();
+}
+
+bool ADDMatchGameMode::IsParticipantAlive(const APlayerState* Player) const
+{
+	const int32* Index = ParticipantIndices.Find(TWeakObjectPtr<APlayerState>(const_cast<APlayerState*>(Player)));
+	return Index && AliveParticipants.Contains(*Index);
+}
+
+void ADDMatchGameMode::SetPawnCombatActive(APawn* Pawn, bool bActive, bool bEliminated)
+{
+	if (!IsValid(Pawn)) return;
+	if (UCombatComponent* Combat = Pawn->FindComponentByClass<UCombatComponent>())
+	{
+		if (bEliminated || bActive) Combat->SetEliminated(bEliminated);
+		Combat->SetCombatEnabled(bActive);
+	}
+	if (ACharacter* Character = Cast<ACharacter>(Pawn))
+	{
+		UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+		if (bActive)
+		{
+			if (const uint8* Previous = SavedMovementModes.Find(Pawn))
+			{
+				Movement->SetMovementMode(*Previous == MOVE_None ? MOVE_Walking : static_cast<EMovementMode>(*Previous));
+				SavedMovementModes.Remove(Pawn);
+			}
+		}
+		else
+		{
+			if (!SavedMovementModes.Contains(Pawn)) SavedMovementModes.Add(Pawn, Movement->MovementMode);
+			Character->StopJumping();
+			Movement->StopMovementImmediately();
+			Movement->DisableMovement();
+		}
+	}
+	Pawn->ForceNetUpdate();
+}
+
+void ADDMatchGameMode::EnterSpectating(APlayerController* Player)
+{
+	if (!IsValid(Player) || !IsValid(Player->PlayerState)) return;
+	APawn* OldPawn = Player->GetPawn();
+	SetPawnCombatActive(OldPawn, false, true);
+	Player->StartSpectatingOnly();
+	Player->ClientGotoState(NAME_Spectating);
+	if (IsValid(OldPawn))
+	{
+		Player->UnPossess();
+		SavedMovementModes.Remove(OldPawn);
+		OldPawn->Destroy();
+	}
+}
+
+void ADDMatchGameMode::UpdateSpectatorView(APlayerController* Viewer, bool bNext)
+{
+	if (!HasAuthority() || !IsValid(Viewer) || IsParticipantAlive(Viewer->PlayerState)) return;
+	TArray<APawn*> Targets;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (PC && IsParticipantAlive(PC->PlayerState) && IsValid(PC->GetPawn())) Targets.Add(PC->GetPawn());
+	}
+	if (Targets.IsEmpty()) return;
+	const int32 Current = Targets.IndexOfByKey(Cast<APawn>(Viewer->GetViewTarget()));
+	const int32 Next = bNext && Current != INDEX_NONE ? (Current + 1) % Targets.Num() : 0;
+	APawn* Target = Targets[Next];
+	if (ADontDropPlayerController* MatchViewer = Cast<ADontDropPlayerController>(Viewer)) MatchViewer->SetMatchSpectateTarget(Target);
+	Viewer->SetViewTarget(Target);
+	Viewer->ClientSetViewTarget(Target);
+}
+
+void ADDMatchGameMode::UpdateAllSpectators()
+{
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (PC && PC->PlayerState && PC->PlayerState->IsOnlyASpectator()) UpdateSpectatorView(PC);
+	}
+}
+
+bool ADDMatchGameMode::CanSpectate_Implementation(APlayerController* Viewer, APlayerState* ViewTarget)
+{
+	return Viewer && !IsParticipantAlive(Viewer->PlayerState) && IsParticipantAlive(ViewTarget);
+}
+
+void ADDMatchGameMode::RestartPlayer(AController* NewPlayer)
+{
+	if (MatchData.Phase != EMatchPhase::Lobby) return;
+	Super::RestartPlayer(NewPlayer);
+	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
+}

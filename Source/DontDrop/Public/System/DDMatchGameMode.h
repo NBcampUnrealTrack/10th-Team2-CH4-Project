@@ -19,6 +19,11 @@ public:
 	ADDMatchGameMode();
 	virtual void Logout(AController* Exiting) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual bool CanSpectate_Implementation(APlayerController* Viewer, APlayerState* ViewTarget) override;
+	void ReportPlayerReady(APlayerController* Player, APawn* ReadyPawn);
+	void UpdateSpectatorView(APlayerController* Viewer, bool bNext = false);
+	bool IsParticipantAlive(const APlayerState* Player) const;
 
 	// 초기화된 경기장 등록. 유효하지 않거나 경기 진행 중 교체 요청이면 false.
 	bool RegisterArena(ADDArenaManager* InArena);
@@ -47,7 +52,7 @@ protected:
 
 	// Set to the intended PIE player count; 1 supports solo platform testing.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Editor Test", meta = (ClampMin = "1", EditCondition = "bAutoStartInPIE"))
-	int32 PIETestPlayerCount = 1;
+	int32 PIETestPlayerCount = 2;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match", meta = (ClampMin = "2"))
 	int32 MinimumPlayers = 2;
@@ -69,6 +74,15 @@ private:
 	TMap<int32, EEliminationReason> PendingEliminations;
 	FTimerHandle EliminationTimer;
 	FTimerHandle PIEStartTimer;
+	TArray<FString> ExpectedParticipantKeys;
+	TMap<TWeakObjectPtr<APlayerController>, TWeakObjectPtr<APawn>> ReadyPawns;
+	TMap<TWeakObjectPtr<APawn>, uint8> SavedMovementModes;
+	int32 GetRequiredPlayerCount() const;
+	bool IsExpectedParticipant(const APlayerState* Player) const;
+	bool IsPlayerReady(APlayerController* Player) const;
+	void SetPawnCombatActive(APawn* Pawn, bool bActive, bool bEliminated = false);
+	void EnterSpectating(APlayerController* Player);
+	void UpdateAllSpectators();
 	bool IsPIEAutoStartEnabled() const;
 	void SetupPIEAutoStart();
 	void TryPIEAutoStart();

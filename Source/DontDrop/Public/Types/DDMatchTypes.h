@@ -45,6 +45,9 @@ struct DONTDROP_API FPlayerMatchResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	bool bDisconnected = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Match")
+	bool bEliminated = false;
 };
 
 // 결과 UI에 전달할 확정 결과. 승자가 없으면 해당 ID는 INDEX_NONE.
@@ -88,6 +91,16 @@ struct DONTDROP_API FMatchStateData
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 AliveTeamCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Match")
+	int32 ExpectedPlayerCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Match")
+	int32 ReadyPlayerCount = 0;
+
+	// Live participant state, including eliminations before the final result.
+	UPROPERTY(BlueprintReadOnly, Category = "Match")
+	TArray<FPlayerMatchResult> Players;
 
 	// 서버 시각(초). -1이면 종료 예정 시각 없음.
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
