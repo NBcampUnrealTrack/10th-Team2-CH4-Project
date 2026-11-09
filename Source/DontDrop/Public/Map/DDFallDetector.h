@@ -16,15 +16,15 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// 월드 좌표 기준 낙하 높이. Pawn의 중심 Z가 이 값 이하이면 탈락 요청.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (Units = "cm"))
 	float FallHeight = -500.0f;
 
-public:	
-	virtual void Tick(float DeltaTime) override;
-
 private:
+	FTimerHandle FallCheckTimer;
+
 	// 서버에서 플레이어의 낙하를 검사. 생존 여부의 최종 검증은 GameMode 담당.
 	void CheckFallenPlayers();
 
