@@ -35,7 +35,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Armor") TObjectPtr<UDataTable> ArmorTable;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Armor") FName DefaultArmorID = TEXT("Medium");
-    // Fires when losing armor parts changes weight. Read the snapshot for initial or reset state.
+    // Fires on weight changes from part loss or a debug unarmored weight override.
     UPROPERTY(BlueprintAssignable, Category="Armor") FArmorStateChanged OnArmorStateChanged;
 
     UPROPERTY(BlueprintReadOnly, Category="Armor") FName ArmorID;
@@ -55,6 +55,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Armor") FDDArmorRow GetArmorData() const { return EquippedArmor; }
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Armor") void RecalculateWeight();
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Armor") void ResetForRound();
+#if !UE_BUILD_SHIPPING
+    bool SetDebugUnarmoredWeight(float Weight);
+#endif
 protected:
     virtual void BeginPlay() override;
     UFUNCTION() void OnRep_ArmorState();
@@ -63,5 +66,6 @@ private:
     UPROPERTY(ReplicatedUsing=OnRep_ArmorState) FArmorReplicatedState ReplicatedArmorState;
     FDDArmorRow EquippedArmor;
     void PublishArmorState();
+    const FDDArmorRow* FindArmorRow(FName RowID) const;
     static bool ValidateArmor(const FDDArmorRow& Row);
 };

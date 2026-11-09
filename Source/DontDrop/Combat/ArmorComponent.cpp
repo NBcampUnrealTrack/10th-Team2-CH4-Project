@@ -1,19 +1,94 @@
 #include "ArmorComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-    bool DidArmorBreakChangeWeight(const FArmorSnapshot& Previous, const FArmorSnapshot& Current)
+    const FName UnarmoredID(TEXT("Unarmored"));
+
+    FDDArmorRow MakeUnarmoredRow()
+    {
+        FDDArmorRow Row;
+        Row.ArmorType = EDDArmorType::Unarmored;
+        Row.MaxDurability = Row.HelmetBreakThreshold = Row.LegsBreakThreshold = Row.ChestBreakThreshold = 0.f;
+        Row.HelmetWeight = Row.LegsWeight = Row.ChestWeight = 0.f;
+        return Row;
+    }
+
+    bool DidArmorMovementWeightChange(const FArmorSnapshot& Previous, const FArmorSnapshot& Current)
     {
         return !Previous.ArmorID.IsNone() && Previous.ArmorID == Current.ArmorID
-            && Current.RemainingParts.Num() < Previous.RemainingParts.Num()
+            && (Current.RemainingParts.Num() < Previous.RemainingParts.Num()
+                || (Current.RemainingParts.IsEmpty() && Previous.RemainingParts.IsEmpty()))
             && Current.CurrentWeight != Previous.CurrentWeight;
     }
 }
+
+#if !UE_BUILD_SHIPPING
+static UArmorComponent* FindLocalServerArmor(UWorld* World)
+{
+    APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+    APawn* Pawn = Controller && Controller->IsLocalController() ? Controller->GetPawn() : nullptr;
+    return Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UArmorComponent>() : nullptr;
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GDDWeightCommand(
+    TEXT("Weight"),
+    TEXT("Set the local server player's unarmored weight. Example: Weight 30"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        float Weight = 0.f;
+        if (Args.Num() != 1 || !LexTryParseString(Weight, *Args[0]) || !FMath::IsFinite(Weight) || Weight < 0.f)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Usage: Weight <non-negative number>"));
+            return;
+        }
+
+        UArmorComponent* Armor = FindLocalServerArmor(World);
+        if (!Armor || !Armor->SetDebugUnarmoredWeight(Weight))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Weight requires an unarmored pawn on the listen server or standalone. Run Unarmored first."));
+            return;
+        }
+
+        UE_LOG(LogTemp, Display, TEXT("Unarmored weight: %g"), Weight);
+    }));
+
+bool UArmorComponent::SetDebugUnarmoredWeight(float Weight)
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority() || ArmorID.IsNone() || !RemainingParts.IsEmpty()
+        || !FMath::IsFinite(Weight) || Weight < 0.f)
+    {
+        return false;
+    }
+
+    CurrentWeight = Weight;
+    PublishArmorState();
+    return true;
+}
+
+static FAutoConsoleCommandWithWorld GDDUnarmoredCommand(
+    TEXT("Unarmored"),
+    TEXT("Remove armor from the local server player's pawn until the round resets."),
+    FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+    {
+        UArmorComponent* Armor = FindLocalServerArmor(World);
+        if (!Armor || Armor->ArmorID.IsNone())
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Unarmored requires an initialized pawn on the listen server or standalone."));
+            return;
+        }
+
+        Armor->ApplyDurabilityDamage(Armor->CurrentDurability);
+        UE_LOG(LogTemp, Display, TEXT("Unarmored: %s is unarmored."), *GetNameSafe(Armor->GetOwner()));
+    }));
+#endif
 
 UArmorComponent::UArmorComponent()
 {
@@ -39,6 +114,7 @@ void UArmorComponent::BeginPlay()
         FDDArmorRow Heavy; Heavy.ArmorType = EDDArmorType::Heavy;
         Heavy.HelmetWeight = 15; Heavy.LegsWeight = 30; Heavy.ChestWeight = 45;
         ArmorTable->AddRow(TEXT("Heavy"), Heavy);
+        ArmorTable->AddRow(UnarmoredID, MakeUnarmoredRow());
     }
     if (GetOwner()->HasAuthority()) { InitializeArmor(DefaultArmorID); }
 }
@@ -54,30 +130,49 @@ bool UArmorComponent::ValidateArmor(const FDDArmorRow& R)
     const float Values[] = { R.MaxDurability, R.HelmetBreakThreshold, R.LegsBreakThreshold,
         R.ChestBreakThreshold, R.HelmetWeight, R.LegsWeight, R.ChestWeight };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
+    if (R.ArmorType == EDDArmorType::Unarmored)
+    {
+        for (float V : Values) { if (V != 0.f) { return false; } }
+        return true;
+    }
     return R.MaxDurability > R.HelmetBreakThreshold && R.HelmetBreakThreshold > R.LegsBreakThreshold
         && R.LegsBreakThreshold > R.ChestBreakThreshold && R.ChestBreakThreshold == 0
         && R.HelmetWeight >= 0 && R.LegsWeight >= 0 && R.ChestWeight >= 0;
+}
+
+const FDDArmorRow* UArmorComponent::FindArmorRow(FName RowID) const
+{
+    const FDDArmorRow* Row = ArmorTable->FindRow<FDDArmorRow>(RowID, TEXT("Armor"), false);
+    if (Row || RowID != UnarmoredID) { return Row; }
+
+    // Existing imported tables may predate the Unarmored row.
+    static const FDDArmorRow Unarmored = MakeUnarmoredRow();
+    return &Unarmored;
 }
 
 bool UArmorComponent::CanInitializeArmor(FName NewArmorID) const
 {
     if (!GetOwner() || !GetOwner()->HasAuthority() || !ArmorTable
         || ArmorTable->GetRowStruct() != FDDArmorRow::StaticStruct()) { return false; }
-    const FDDArmorRow* Row = ArmorTable->FindRow<FDDArmorRow>(NewArmorID, TEXT("Armor"), false);
+    const FDDArmorRow* Row = FindArmorRow(NewArmorID);
     return Row && ValidateArmor(*Row);
 }
 
 bool UArmorComponent::InitializeArmor(FName NewArmorID)
 {
     if (!CanInitializeArmor(NewArmorID)) { return false; }
-    EquippedArmor = *ArmorTable->FindRow<FDDArmorRow>(NewArmorID, TEXT("Armor"));
+    EquippedArmor = *FindArmorRow(NewArmorID);
     ArmorID = NewArmorID;
     MaxDurability = EquippedArmor.MaxDurability;
     HelmetBreakThreshold = EquippedArmor.HelmetBreakThreshold;
     LegArmorBreakThreshold = EquippedArmor.LegsBreakThreshold;
     ChestArmorBreakThreshold = EquippedArmor.ChestBreakThreshold;
     CurrentDurability = MaxDurability;
-    RemainingParts = { EDDArmorPart::Helmet, EDDArmorPart::Legs, EDDArmorPart::Chest };
+    RemainingParts.Reset();
+    if (EquippedArmor.ArmorType != EDDArmorType::Unarmored)
+    {
+        RemainingParts = { EDDArmorPart::Helmet, EDDArmorPart::Legs, EDDArmorPart::Chest };
+    }
     BodyAccumulatedDamage = 0;
     RecalculateWeight();
     return true;
@@ -92,11 +187,8 @@ void UArmorComponent::ApplyDurabilityDamage(float Damage)
     }
 
     const float NewDurability = FMath::Max(0.f, CurrentDurability - Damage);
-    if (NewDurability == CurrentDurability)
-    {
-        return;
-    }
-
+    const float AbsorbedDamage = CurrentDurability - NewDurability;
+    BodyAccumulatedDamage += FMath::Max(0.f, Damage - AbsorbedDamage);
     CurrentDurability = NewDurability;
     const int32 PreviousPartCount = RemainingParts.Num();
     if (CurrentDurability <= HelmetBreakThreshold)
@@ -146,7 +238,7 @@ FArmorSnapshot UArmorComponent::GetPreHitSnapshot() const
 void UArmorComponent::PublishArmorState()
 {
     const FArmorSnapshot NewState = GetPreHitSnapshot();
-    const bool bNotify = DidArmorBreakChangeWeight(ReplicatedArmorState.State, NewState);
+    const bool bNotify = DidArmorMovementWeightChange(ReplicatedArmorState.State, NewState);
     ReplicatedArmorState.State = NewState;
     ReplicatedArmorState.Data = EquippedArmor;
     GetOwner()->ForceNetUpdate();
@@ -159,7 +251,7 @@ void UArmorComponent::PublishArmorState()
 void UArmorComponent::OnRep_ArmorState()
 {
     const FArmorSnapshot& State = ReplicatedArmorState.State;
-    const bool bNotify = DidArmorBreakChangeWeight(GetPreHitSnapshot(), State);
+    const bool bNotify = DidArmorMovementWeightChange(GetPreHitSnapshot(), State);
     EquippedArmor = ReplicatedArmorState.Data;
     ArmorID = State.ArmorID;
     MaxDurability = EquippedArmor.MaxDurability;
