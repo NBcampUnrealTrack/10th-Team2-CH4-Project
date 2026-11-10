@@ -47,14 +47,16 @@ bool ADDMatchGameMode::IsPIEAutoStartEnabled() const
 
 void ADDMatchGameMode::SetupPIEAutoStart()
 {
-	if ((!IsPIEAutoStartEnabled() && ExpectedParticipantKeys.IsEmpty()) || MatchData.Phase != EMatchPhase::Lobby) return;
+	// if ((!IsPIEAutoStartEnabled() && ExpectedParticipantKeys.IsEmpty()) || MatchData.Phase != EMatchPhase::Lobby) return;
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Lobby) return;
 	UE_LOG(LogDDMatch, Display, TEXT("Arena: waiting for %d participants to finish loading."), GetRequiredPlayerCount());
 	GetWorldTimerManager().SetTimer(PIEStartTimer, this, &ThisClass::TryPIEAutoStart, 0.5f, true);
 }
 
 void ADDMatchGameMode::TryPIEAutoStart()
 {
-	if ((!IsPIEAutoStartEnabled() && ExpectedParticipantKeys.IsEmpty()) || MatchData.Phase != EMatchPhase::Lobby)
+	// if ((!IsPIEAutoStartEnabled() && ExpectedParticipantKeys.IsEmpty()) || MatchData.Phase != EMatchPhase::Lobby)
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Lobby)
 	{
 		GetWorldTimerManager().ClearTimer(PIEStartTimer);
 		return;
