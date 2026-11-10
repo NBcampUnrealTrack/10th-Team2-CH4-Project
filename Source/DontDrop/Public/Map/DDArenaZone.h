@@ -37,6 +37,7 @@ protected:
 	void OnZoneStateUpdated(const FZoneStateData& Data);
 
 private:
+	friend class ADDHexArenaBuilder;
 	friend struct FDDArenaTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_ZoneData)
 	FZoneStateData ZoneData;

@@ -43,6 +43,8 @@ public:
 	bool IsRoundInProgress() const;
 
 protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Result", meta = (ClampMin = "0.1", Units = "s"))
+	float ResultDisplayDuration = 10.f;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -74,6 +76,8 @@ private:
 	TMap<int32, EEliminationReason> PendingEliminations;
 	FTimerHandle EliminationTimer;
 	FTimerHandle PIEStartTimer;
+	FTimerHandle ReturnLobbyTimer;
+	bool bReturningToLobby = false;
 	TArray<FString> ExpectedParticipantKeys;
 	TMap<TWeakObjectPtr<APlayerController>, TWeakObjectPtr<APawn>> ReadyPawns;
 	TMap<TWeakObjectPtr<APawn>, uint8> SavedMovementModes;
