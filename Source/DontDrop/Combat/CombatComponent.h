@@ -86,6 +86,7 @@ private:
     double ServerTime() const;
     void StartAttack();
     bool CanMaintainAttack() const;
+    bool IsBlockingAttackFrom(const AActor* Attacker) const;
     void UpdateAttackPhase();
     void PerformHitCheck();
     void NotifyAttackStateChanged();

@@ -127,6 +127,10 @@ void UArmorComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 bool UArmorComponent::ValidateArmor(const FDDArmorRow& R)
 {
+    if (!FMath::IsFinite(R.GuardAngleDegrees) || R.GuardAngleDegrees < 0.f || R.GuardAngleDegrees > 360.f)
+    {
+        return false;
+    }
     const float Values[] = { R.MaxDurability, R.HelmetBreakThreshold, R.LegsBreakThreshold,
         R.ChestBreakThreshold, R.HelmetWeight, R.LegsWeight, R.ChestWeight };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
