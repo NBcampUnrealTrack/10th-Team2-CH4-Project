@@ -148,6 +148,8 @@ void ADontDropCharacter::ApplyCharacterData()
 	WeightGroundFrictionReductionFactor = FMath::Max(MovementTuning.WeightGroundFrictionReductionFactor, 0.f);
 	WeightFallingFrictionReductionFactor = FMath::Max(MovementTuning.WeightFallingFrictionReductionFactor, 0.f);
 	WeightGravityIncreaseFactor = FMath::Max(MovementTuning.WeightGravityIncreaseFactor, 0.f);
+	BlockMoveSpeedMultiplier = FMath::Clamp(MovementTuning.BlockMoveSpeedMultiplier, 0.f, 1.f);
+	BlockAccelerationMultiplier = FMath::Clamp(MovementTuning.BlockAccelerationMultiplier, 0.f, 1.f);
 	MinSpeed = FMath::Max(MovementTuning.MinSpeed, 0.f);
 	StartMoveSpeed = FMath::Max(MovementTuning.StartMoveSpeed, 0.f);
 	AccelerationTime = FMath::Max(MovementTuning.AccelerationTime, 0.f);
@@ -291,29 +293,32 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 void ADontDropCharacter::Attack()
 {
 	if (IsMoveInputIgnored() || !CombatComponent || !CombatComponent->CanAttack()) return;
-	BPAttack();
 
 	CombatComponent->RequestAttack();
 }
 
 void ADontDropCharacter::StartBlock()
 {
-	BPAttack();
-
 	if (CombatComponent)
 	{
 		CombatComponent->RequestCombatBlock(true);
 	}
+	bUseControllerRotationYaw = true;
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed * BlockMoveSpeedMultiplier;
+	GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration * BlockAccelerationMultiplier;
 }
 
 void ADontDropCharacter::StopBlock()
 {
-	BPAttack();
-
 	if (CombatComponent)
 	{
 		CombatComponent->RequestCombatBlock(false);
 	}
+	bUseControllerRotationYaw = false;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetCharacterMovement()->MaxWalkSpeed = BaseMaxWalkSpeed;
+	GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration;
 }
 
 void ADontDropCharacter::DoMove(float Right, float Forward)

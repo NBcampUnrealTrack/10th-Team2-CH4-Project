@@ -98,6 +98,8 @@ private:
 	float WeightGroundFrictionReductionFactor {};
 	float WeightFallingFrictionReductionFactor {};
 	float WeightGravityIncreaseFactor {};
+	float BlockMoveSpeedMultiplier {};
+	float BlockAccelerationMultiplier {};
 	float MinSpeed {};
 	float StartMoveSpeed {};
 	float AccelerationTime {};
