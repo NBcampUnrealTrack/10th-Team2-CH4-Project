@@ -21,8 +21,15 @@ protected:
 	// 월드 좌표 기준 낙하 높이. Pawn의 중심 Z가 이 값 이하이면 탈락 요청.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (Units = "cm"))
 	float FallHeight = -500.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall")
+	bool bDetectPlatformDistance = true;
+	// Horizontal distance from pawn center to the nearest remaining platform bounds.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (ClampMin = "1", Units = "cm", EditCondition = "bDetectPlatformDistance"))
+	float MaxPlatformDistance = 1000.f;
 
 private:
+	friend struct FDDFallDetectorTestAccess;
+	bool IsTooFarFromPlatforms(const FVector& Location, const TArray<FBox>& PlatformBounds) const;
 	FTimerHandle FallCheckTimer;
 
 	// 서버에서 플레이어의 낙하를 검사. 생존 여부의 최종 검증은 GameMode 담당.

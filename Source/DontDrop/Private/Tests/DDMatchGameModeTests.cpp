@@ -14,6 +14,7 @@
 
 struct FDDMatchTestAccess
 {
+	static float ReturnDelay(ADDMatchGameMode* Mode) { return Mode->GetWorldTimerManager().GetTimerRemaining(Mode->ReturnLobbyTimer); }
 	static void SetState(ADDMatchGameMode* Mode, ADDGameState* State) { Mode->GameState = State; }
 	static void Flush(ADDMatchGameMode* Mode) { Mode->ProcessPendingEliminations(); }
 	static void ClearReady(ADDMatchGameMode* Mode) { Mode->ReadyPawns.Reset(); }
@@ -222,6 +223,8 @@ bool FDDSoloMatchTest::RunTest(const FString& Parameters)
 		Match.Flush();
 		const FMatchStateData Data = Match.State->GetMatchData();
 		TestTrue(TEXT("Result is final"), Data.Result.bIsFinal);
+		TestTrue(TEXT("Result starts a ten-second lobby return timer"), FMath::IsNearlyEqual(FDDMatchTestAccess::ReturnDelay(Match.Mode), 10.f, .01f));
+		TestTrue(TEXT("Clients receive lobby return deadline"), FMath::IsNearlyEqual(Data.PhaseEndServerTime - Match.State->GetServerWorldTimeSeconds(), 10.f, .01f));
 		TestEqual(TEXT("Last survivor wins"), Data.Result.WinnerPlayerId, 13);
 		TestEqual(TEXT("All participant results retained"), Data.Result.Players.Num(), 4);
 		if (Data.Result.Players.Num() == 4)

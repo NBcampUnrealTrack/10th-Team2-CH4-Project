@@ -7,6 +7,8 @@
 #include "GameFramework/PlayerState.h"
 #include "Map/DDArenaManager.h"
 #include "System/DDGameState.h"
+#include "System/DDGameInstance.h"
+#include "Misc/PackageName.h"
 #include "System/DDMatchTravelSubsystem.h"
 #include "Combat/CombatComponent.h"
 #include "GameFramework/Character.h"
@@ -20,6 +22,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDDMatch, Log, All);
 ADDMatchGameMode::ADDMatchGameMode()
 {
 	GameStateClass = ADDGameState::StaticClass();
+	bUseSeamlessTravel = true;
 }
 
 void ADDMatchGameMode::BeginPlay()
@@ -248,7 +251,9 @@ void ADDMatchGameMode::FinishRound(const FMatchResult& InResult)
 	MatchData.Result = InResult;
 	MatchData.Result.bIsFinal = true;
 	MatchData.Phase = EMatchPhase::Result;
-	MatchData.PhaseEndServerTime = -1.0f;
+	const float Delay = FMath::IsFinite(ResultDisplayDuration) ? FMath::Max(.1f, ResultDisplayDuration) : 10.f;
+	MatchData.PhaseEndServerTime = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds() + Delay;
+	GetWorldTimerManager().SetTimer(ReturnLobbyTimer, this, &ThisClass::ReturnToLobby, Delay, false);
 	GetWorldTimerManager().ClearTimer(EliminationTimer);
 	PendingEliminations.Reset();
 	if (IsValid(Arena)) Arena->StopShrink();
@@ -310,6 +315,7 @@ void ADDMatchGameMode::PublishMatchState()
 
 void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
 	GetWorldTimerManager().ClearTimer(PIEStartTimer);
 	GetWorldTimerManager().ClearTimer(EliminationTimer);
 	Super::EndPlay(EndPlayReason);
@@ -317,8 +323,32 @@ void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 // Team assignment and lobby travel will be integrated separately.
 void ADDMatchGameMode::EvaluateTeamResult() {}
-bool ADDMatchGameMode::RequestReturnToLobby() { return false; }
-void ADDMatchGameMode::ReturnToLobby() {}
+bool ADDMatchGameMode::RequestReturnToLobby()
+{
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Result || bReturningToLobby) return false;
+	const UDDGameInstance* Instance = GetGameInstance<UDDGameInstance>();
+	const FString Lobby = Instance ? Instance->LobbyLevelName.ToString() : TEXT("/Game/Level/L_Lobby");
+	FString Package;
+	if (Lobby.IsEmpty() || Lobby == TEXT("None") || !FPackageName::SearchForPackageOnDisk(Lobby, &Package))
+	{
+		UE_LOG(LogDDMatch, Error, TEXT("Lobby return failed: map not found: %s"), *Lobby);
+		return false;
+	}
+	bReturningToLobby = true;
+	GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
+	const bool bAccepted = GetWorld()->ServerTravel(Package);
+	if (!bAccepted)
+	{
+		bReturningToLobby = false;
+		UE_LOG(LogDDMatch, Error, TEXT("Lobby ServerTravel rejected: %s"), *Package);
+	}
+	return bAccepted;
+}
+
+void ADDMatchGameMode::ReturnToLobby()
+{
+	RequestReturnToLobby();
+}
 
 int32 ADDMatchGameMode::GetRequiredPlayerCount() const
 {
