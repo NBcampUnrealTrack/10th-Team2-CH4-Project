@@ -3,11 +3,8 @@
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
 #include "System/DDGameInstance.h"
-#include "System/DDGameState.h"   
-#include "GameFramework/PlayerState.h"
-#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
-
+#include "GameFramework/PlayerController.h"
 
 #define LOCTEXT_NAMESPACE "DDUISubsystem"
 
@@ -35,8 +32,6 @@ void UDDUISubsystem::Deinitialize()
 	CurrentScreenWidget = nullptr;
 	PopupStack.Empty();
 
-	UnbindGameData();
-
 	Super::Deinitialize();
 }
 
@@ -45,7 +40,7 @@ void UDDUISubsystem::PlayerControllerChanged(APlayerController* NewPlayerControl
 	Super::PlayerControllerChanged(NewPlayerController);
 	UE_LOG(LogTemp, Log, TEXT("[DDUISubsystem::PlayerControllerChanged] PlyaerControllerChanged: %s"), *GetNameSafe(NewPlayerController));
 
-	UnbindGameData();   // 이전 레벨의 GameState 구독 정리
+	// 이전 레벨의 위젯은 레벨과 함께 사라짐 -> 기록만 초기화
 	CurrentScreen = EDDScreen::None;
 	CurrentScreenWidget = nullptr;
 	PopupStack.Empty();
@@ -163,85 +158,6 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 
 void UDDUISubsystem::BindGameData()
 {
-	UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
-	if (!World)
-	{
-		return;
-	}
-
-	if (AGameStateBase* GameState = World->GetGameState())
-	{
-		BindToGameState(GameState);   // 이미 있으면 바로
-	}
-	else
-	{
-		// 클라이언트는 GameState가 PC보다 늦게 복제될 수 있음 → 도착하면 구독
-		GameStateWaitingWorld = World;
-		GameStateSetHandle = World->GameStateSetEvent.AddUObject(this, &UDDUISubsystem::BindToGameState);
-	}
-}
-
-void UDDUISubsystem::BindToGameState(AGameStateBase* GameState)
-{
-	// 기다리던 중이었다면 대기 구독 해제
-	if (GameStateWaitingWorld.IsValid())
-	{
-		GameStateWaitingWorld->GameStateSetEvent.Remove(GameStateSetHandle);
-		GameStateWaitingWorld.Reset();
-	}
-
-	// 메인, 로비 레벨은 ADDGameState가 아님 → 레벨 기준 판단만 사용
-	ADDGameState* DDGameState = Cast<ADDGameState>(GameState);
-	if (DDGameState)
-	{
-		BoundGameState = DDGameState;
-		MatchStateHandle = DDGameState->OnMatchStateChanged.AddUObject(
-			this, &UDDUISubsystem::HandleMatchStateChanged);
-	}
-
-	RefreshScreen();   // 구독 전에 이미 바뀐 단계도 반영
-}
-
-void UDDUISubsystem::UnbindGameData()
-{
-	if (BoundGameState.IsValid())
-	{
-		BoundGameState->OnMatchStateChanged.Remove(MatchStateHandle);
-	}
-	BoundGameState.Reset();
-
-	if (GameStateWaitingWorld.IsValid())
-	{
-		GameStateWaitingWorld->GameStateSetEvent.Remove(GameStateSetHandle);
-	}
-	GameStateWaitingWorld.Reset();
-}
-
-void UDDUISubsystem::HandleMatchStateChanged(const FMatchStateData& MatchData)
-{
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleMatchStateChanged] Phase: %s, Alive: %d"),
-		*UEnum::GetValueAsString(MatchData.Phase), MatchData.AlivePlayerCount);
-	RefreshScreen();
-}
-
-bool UDDUISubsystem::IsLocalPlayerEliminated(const FMatchStateData& MatchData) const
-{
-	const APlayerController* PlayerController = GetOwningPlayerController();
-	const APlayerState* PlayerState = PlayerController ? PlayerController->PlayerState.Get() : nullptr;
-	if (!PlayerState)
-	{
-		return false;
-	}
-
-	const int32 MyPlayerId = PlayerState->GetPlayerId();   // 확인 5번: 서준님 PlayerId와 같은 값이어야 함
-	for (const FPlayerMatchResult& Player : MatchData.Players)
-	{
-		if (Player.PlayerId == MyPlayerId)
-		{
-			return Player.bEliminated;
-		}
-	}
-	return false;
 }
 
 EDDScreen UDDUISubsystem::DecideScreen() const
@@ -271,25 +187,8 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 		}
 	}
 
-	// 3. 게임 단계
-	const ADDGameState* DDGameState = BoundGameState.Get();
-	if (!DDGameState)
-	{
-		return EDDScreen::None;   // GameState 도착 전
-	}
-
-	const FMatchStateData MatchData = DDGameState->GetMatchData();
-	switch (MatchData.Phase)
-	{
-	case EMatchPhase::Result:
-		return EDDScreen::Result;
-
-	case EMatchPhase::Playing:
-		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
-
-	default:
-		return EDDScreen::InGame;   // TODO: 기다리는 중 화면 (확인 6번 후)
-	}
+	// 3. 임시: 메인, 로비가 아니면 게임 화면 (TODO: 게임 단계 · 내 탈락 여부로 결정)
+	return EDDScreen::InGame;
 	//return EDDScreen::None;
 }
 

@@ -52,7 +52,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	// PIE 인원 설정 사용 여부. 임시로 일반 실행도 명단 없이 MinimumPlayers 기준 자동 시작한다.
+	// Editor Play only. Packaged games still require the normal server start request.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Editor Test")
 	bool bAutoStartInPIE = true;
 
