@@ -12,8 +12,9 @@ class DONTDROP_API ADDLobbyGameMode : public AGameModeBase
 public:
     ADDLobbyGameMode();
 
-    void StartGame();   // 서버 전용: 접속한 모두와 게임 맵으로 이동
+    bool StartGame(); // 서버 전용: 접속한 모두와 게임 맵으로 이동
 
 private:
     bool bIsTraveling = false;
+    
 };
