@@ -6,6 +6,9 @@
 #include "GameFramework/PlayerState.h"
 #include "System/DDMatchGameMode.h"
 #include "TimerManager.h"
+#include "EngineUtils.h"
+#include "Map/DDArenaZone.h"
+#include "Components/StaticMeshComponent.h"
 
 ADDFallDetector::ADDFallDetector()
 {
@@ -56,6 +59,19 @@ void ADDFallDetector::CheckFallenPlayers()
 	}
 
 	// 같은 검사에서 떨어진 플레이어를 먼저 모은 뒤 요청한다.
+	TArray<FBox> PlatformBounds;
+	if (bDetectPlatformDistance)
+	{
+		for (TActorIterator<ADDArenaZone> It(World); It; ++It)
+		{
+			if (It->GetZoneData().State == EZoneState::Collapsed) continue;
+			if (const UStaticMeshComponent* Mesh = It->FindComponentByClass<UStaticMeshComponent>())
+			{
+				if (Mesh->GetStaticMesh() && Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+					PlatformBounds.Add(Mesh->Bounds.GetBox());
+			}
+		}
+	}
 	TArray<TWeakObjectPtr<APlayerState>> FallenPlayers;
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -73,7 +89,8 @@ void ADDFallDetector::CheckFallenPlayers()
 			continue;
 		}
 
-		if (Pawn->GetActorLocation().Z <= FallHeight)
+		if (Pawn->GetActorLocation().Z <= FallHeight
+			|| IsTooFarFromPlatforms(Pawn->GetActorLocation(), PlatformBounds))
 		{
 			FallenPlayers.Add(TWeakObjectPtr<APlayerState>(PlayerState));
 		}
@@ -83,6 +100,21 @@ void ADDFallDetector::CheckFallenPlayers()
 	{
 		ReportFall(PlayerState.Get(), RoundId);
 	}
+}
+
+bool ADDFallDetector::IsTooFarFromPlatforms(const FVector& Location, const TArray<FBox>& PlatformBounds) const
+{
+	// Without remaining platforms, retain the height-based fall rule.
+	if (!bDetectPlatformDistance || PlatformBounds.IsEmpty()
+		|| !FMath::IsFinite(MaxPlatformDistance) || MaxPlatformDistance <= 0.f) return false;
+	const double LimitSquared = FMath::Square(static_cast<double>(MaxPlatformDistance));
+	for (const FBox& Bounds : PlatformBounds)
+	{
+		const double DX = FMath::Max3(Bounds.Min.X - Location.X, 0.0, Location.X - Bounds.Max.X);
+		const double DY = FMath::Max3(Bounds.Min.Y - Location.Y, 0.0, Location.Y - Bounds.Max.Y);
+		if (DX * DX + DY * DY < LimitSquared) return false;
+	}
+	return true;
 }
 
 void ADDFallDetector::ReportFall(APlayerState* Target, int32 ExpectedRoundId)
