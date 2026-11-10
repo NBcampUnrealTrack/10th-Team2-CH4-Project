@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
 
@@ -18,10 +18,13 @@ public class DontDrop : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
-		});
+			"Slate",
+			"AdvancedSessions",       // AdvancedFriendsGameInstance
+			"OnlineSubsystem",
+			"OnlineSubsystemUtils"    // FBlueprintSessionResult
+	});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline" });
+        PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

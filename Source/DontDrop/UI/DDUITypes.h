@@ -22,5 +22,14 @@ enum class EDDPopup : uint8
 {
     Notice      UMETA(DisplayName = "알림"),
     NameInput   UMETA(DisplayName = "정보 입력"),
-    Settings    UMETA(DisplayName = "설정")
+    Settings    UMETA(DisplayName = "설정"),
+    SessionList UMETA(DisplayName = "세션 목록")
+};
+
+// 정보 입력 팝업 모드
+UENUM()
+enum class EDDNameInputMode : uint8
+{
+    Create,   // 방 만들기
+    Join      // 참가
 };

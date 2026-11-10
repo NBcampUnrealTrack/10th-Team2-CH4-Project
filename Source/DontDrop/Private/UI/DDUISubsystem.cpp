@@ -2,16 +2,33 @@
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
+#include "System/DDGameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
+
+#define LOCTEXT_NAMESPACE "DDUISubsystem"
 
 void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		CreateSessionHandle = GameInstance->OnCreateSessionComplete.AddUObject(
+			this, &UDDUISubsystem::HandleCreateSessionComplete);
+		JoinSessionHandle = GameInstance->OnJoinSessionComplete.AddUObject(
+			this, &UDDUISubsystem::HandleJoinSessionComplete);
+	}
 }
 
 void UDDUISubsystem::Deinitialize()
 {
+	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
+		GameInstance->OnJoinSessionComplete.Remove(JoinSessionHandle);
+	}
+
 	CurrentScreenWidget = nullptr;
 	PopupStack.Empty();
 
@@ -48,7 +65,7 @@ void UDDUISubsystem::RefreshScreen()
 
 void UDDUISubsystem::ShowConnectingScreen()
 {
-
+	ShowScreen(EDDScreen::Connecting);
 }
 
 void UDDUISubsystem::ShowEquipmentSelect(bool bIsChangeMode)
@@ -103,6 +120,42 @@ void UDDUISubsystem::ShowNotice(const FText& Message)
 	}
 }
 
+void UDDUISubsystem::StartCreateSession(const FString& RoomName)
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		ShowNotice(LOCTEXT("NoGameInstance", "세션을 시작할 수 없어요. 게임 인스턴스 설정을 확인해 주세요"));
+		return;
+	}
+
+	ShowConnectingScreen();
+	GameInstance->RequestCreateSession(RoomName);
+}
+
+void UDDUISubsystem::CancelConnecting()
+{
+	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		GameInstance->CancelPendingRequest();
+	}
+	RefreshScreen();
+}
+
+void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResult)
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		ShowNotice(LOCTEXT("NoGameInstance", "세션을 시작할 수 없어요. 게임 인스턴스 설정을 확인해 주세요"));
+		return;
+	}
+
+	CloseAllPopups();   // 세션 목록 팝업 닫기
+	ShowConnectingScreen();
+	GameInstance->RequestJoinSession(SessionResult);
+}
+
 void UDDUISubsystem::BindGameData()
 {
 }
@@ -125,7 +178,18 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	}
 
 	// 2. 게임 화면 - 구현 예정 -> 내 탈락 여부로 Lobby / InGame / Spectate / Result 결정
-	return EDDScreen::None;
+
+	if (const UDDGameInstance* GameInstance = GetDDGameInstance())
+	{
+		if (CurrentLevelName == GameInstance->LobbyLevelName.ToString())
+		{
+			return EDDScreen::Lobby;
+		}
+	}
+
+	// 3. 임시: 메인, 로비가 아니면 게임 화면 (TODO: 게임 단계 · 내 탈락 여부로 결정)
+	return EDDScreen::InGame;
+	//return EDDScreen::None;
 }
 
 void UDDUISubsystem::ShowScreen(EDDScreen NewScreen)
@@ -174,6 +238,42 @@ UDDBaseWidget* UDDUISubsystem::CreateWidgetFromSettings(TSoftClassPtr<UDDBaseWid
 		Widget->AddToViewport(ZOrder);
 	}
 	return Widget;
+}
+
+void UDDUISubsystem::HandleCreateSessionComplete(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		return;   // BP가 로비 레벨을 엶 → PlayerControllerChanged에서 화면 결정
+	}
+
+	RefreshScreen();   // 메인 화면으로
+	ShowNotice(LOCTEXT("CreateSessionFailed", "방을 만들지 못했어요. 다시 시도해 주세요"));
+}
+
+UDDGameInstance* UDDUISubsystem::GetDDGameInstance() const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return LocalPlayer ? Cast<UDDGameInstance>(LocalPlayer->GetGameInstance()) : nullptr;
+}
+
+void UDDUISubsystem::HandleJoinSessionComplete(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		return;   // 엔진이 호스트에게 이동 → PlayerControllerChanged에서 화면 결정
+	}
+
+	RefreshScreen();
+	ShowNotice(LOCTEXT("JoinSessionFailed", "방에 참가하지 못했어요. 방이 가득 찼거나 닫혔을 수 있어요"));
+}
+
+void UDDUISubsystem::CloseAllPopups()
+{
+	while (!PopupStack.IsEmpty())
+	{
+		CloseTopPopup();
+	}
 }
 
 void UDDUISubsystem::ApplyInputMode()
