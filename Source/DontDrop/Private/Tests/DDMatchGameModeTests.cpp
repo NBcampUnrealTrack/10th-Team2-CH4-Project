@@ -182,11 +182,22 @@ bool FDDReadySpectatorTest::RunTest(const FString& Parameters)
 bool FDDPIEStartTest::RunTest(const FString& Parameters)
 {
 	{
+		FMatchWorld Match(2);
+		FDDMatchTestAccess::SetupAutoStart(Match.Mode, 3);
+		FDDMatchTestAccess::ClearReady(Match.Mode);
+		FDDMatchTestAccess::TryAutoStart(Match.Mode);
+		TestFalse(TEXT("Rosterless normal game still waits for readiness"), Match.Mode->IsRoundInProgress());
+		for (APlayerController* PC : Match.Controllers) Match.Mode->ReportPlayerReady(PC, PC->GetPawn());
+		FDDMatchTestAccess::TryAutoStart(Match.Mode);
+		TestTrue(TEXT("Normal game starts with two ready players and no roster"), Match.Mode->IsRoundInProgress());
+		TestFalse(TEXT("Normal game clears start timer after starting"), FDDMatchTestAccess::HasAutoStartTimer(Match.Mode));
+	}
+	{
 		FMatchWorld Match(1);
 		FDDMatchTestAccess::SetupAutoStart(Match.Mode, 1);
-		TestFalse(TEXT("Normal game has no auto-start timer"), FDDMatchTestAccess::HasAutoStartTimer(Match.Mode));
+		TestTrue(TEXT("Temporary rosterless auto-start schedules a timer in normal games"), FDDMatchTestAccess::HasAutoStartTimer(Match.Mode));
 		FDDMatchTestAccess::TryAutoStart(Match.Mode);
-		TestFalse(TEXT("Normal game cannot auto-start"), Match.Mode->IsRoundInProgress());
+		TestFalse(TEXT("Normal game waits for minimum population"), Match.Mode->IsRoundInProgress());
 		TestFalse(TEXT("Normal game still needs two players"), Match.Mode->RequestStartRound());
 		Match.World->WorldType = EWorldType::PIE;
 		FDDMatchTestAccess::SetupAutoStart(Match.Mode, 1);

@@ -9,7 +9,10 @@
 
 class UDDBaseWidget;
 class UDDGameInstance; 
+class AGameStateBase;
+class ADDGameState;
 struct FBlueprintSessionResult;
+struct FMatchStateData;
 
 UCLASS()
 class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
@@ -43,6 +46,10 @@ private:
 	APlayerController* GetOwningPlayerController() const;  // 내 PC 꺼내기
 
 	void BindGameData();  
+	void BindToGameState(AGameStateBase* GameState);      // GameState를 찾으면 구독
+	void UnbindGameData();                                // 이전 레벨 구독 정리
+	void HandleMatchStateChanged(const FMatchStateData& MatchData);
+	bool IsLocalPlayerEliminated(const FMatchStateData& MatchData) const;
 	// void HandleConnectResult(EFailConnect Result); // 구현 예정
 	EDDScreen DecideScreen() const;
 	void ShowScreen(EDDScreen NewScreen);
@@ -65,6 +72,12 @@ private:
 	void CloseAllPopups();
 
 	FDelegateHandle JoinSessionHandle;
+
+	TWeakObjectPtr<ADDGameState> BoundGameState;
+	FDelegateHandle MatchStateHandle;
+
+	TWeakObjectPtr<UWorld> GameStateWaitingWorld;   // GameState 도착을 기다리는 월드
+	FDelegateHandle GameStateSetHandle;
 
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
