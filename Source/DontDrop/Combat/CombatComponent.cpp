@@ -1,5 +1,6 @@
 #include "CombatComponent.h"
 #include "ArmorComponent.h"
+#include "GuardGeometry.h"
 #include "KnockbackComponent.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -236,6 +237,19 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     }
 }
 
+bool UCombatComponent::IsBlockingAttackFrom(const AActor* Attacker) const
+{
+    const AActor* Defender = GetOwner();
+    if (!bIsBlocking || !IsValid(Defender) || !IsValid(Attacker)) { return false; }
+
+    const UArmorComponent* Armor = Defender->FindComponentByClass<UArmorComponent>();
+    if (!Armor || Armor->ArmorID.IsNone()) { return false; }
+
+    // Keep the data source here so guard tuning can later move out of armor data.
+    return DDCombat::IsWithinGuardArc(Defender->GetActorForwardVector(),
+        Attacker->GetActorLocation() - Defender->GetActorLocation(), Armor->GetArmorData().GuardAngleDegrees);
+}
+
 void UCombatComponent::PerformHitCheck()
 {
     AActor* Attacker = GetOwner();
@@ -279,7 +293,7 @@ void UCombatComponent::PerformHitCheck()
         HitActors.Add(TargetKey);
         UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
         const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
-        const bool bBlocked = TargetCombat->IsBlocking();
+        const bool bBlocked = TargetCombat->IsBlockingAttackFrom(Attacker);
         const float DamageMultiplier = bBlocked ? BlockDamageMultiplier : 1.f;
         const float ArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage * DamageMultiplier;
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())

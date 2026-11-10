@@ -1,5 +1,6 @@
 ﻿#include "UI/DDLobbyWidget.h"
 #include "UI/DDLobbyPlayerSlotWidget.h"
+#include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyGameMode.h"
 #include "Components/Button.h"
@@ -7,6 +8,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "TimerManager.h"
+
+#define LOCTEXT_NAMESPACE "DDLobby"
 
 namespace
 {
@@ -115,9 +118,21 @@ void UDDLobbyWidget::SetupButtonsForRole()
 
 void UDDLobbyWidget::HandleStartClicked()
 {
-    if (ADDLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>())
+    ADDLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>();
+    if (!LobbyGameMode)
     {
-        StartButton->SetIsEnabled(false);   // 중복 클릭 방지
-        LobbyGameMode->StartGame();
+        return;
+    }
+
+    StartButton->SetIsEnabled(false);
+    if (!LobbyGameMode->StartGame())
+    {
+        StartButton->SetIsEnabled(true);
+        if (UDDUISubsystem* UISubsystem = GetUISubsystem())
+        {
+            UISubsystem->ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자가 2명 이상인지 확인해 주세요"));
+        }
     }
 }
+
+#undef LOCTEXT_NAMESPACE

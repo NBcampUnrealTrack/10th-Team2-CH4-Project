@@ -1,5 +1,5 @@
-Name,ArmorType,MaxDurability,HelmetBreakThreshold,LegsBreakThreshold,ChestBreakThreshold,HelmetWeight,LegsWeight,ChestWeight
-Light,Light,300,200,100,0,5,10,15
-Medium,Medium,300,200,100,0,10,20,30
-Heavy,Heavy,300,200,100,0,15,30,45
-Unarmored,Unarmored,0,0,0,0,0,0,0
+Name,ArmorType,MaxDurability,HelmetBreakThreshold,LegsBreakThreshold,ChestBreakThreshold,HelmetWeight,LegsWeight,ChestWeight,GuardAngleDegrees
+Light,Light,300,200,100,0,5,10,15,120
+Medium,Medium,300,200,100,0,10,20,30,120
+Heavy,Heavy,300,200,100,0,15,30,45,120
+Unarmored,Unarmored,0,0,0,0,0,0,0,120
