@@ -11,14 +11,9 @@
 #include "System/DDMatchTravelSubsystem.h"
 #include "TimerManager.h"
 #include "Character/DontDropPlayerController.h"
-#include "Map/DDArenaZone.h"
-#include "UObject/UnrealType.h"
-#include "Components/SceneComponent.h"
 
 struct FDDMatchTestAccess
 {
-	static bool Center(ADDMatchGameMode* Mode, FVector& Out) { return Mode->FindArenaCenter(Out); }
-	static void FinishSpawn(ADDMatchGameMode* Mode, AController* PC, const FRotator& Rotation) { Mode->FinishRestartPlayer(PC, Rotation); }
 	static void SetState(ADDMatchGameMode* Mode, ADDGameState* State) { Mode->GameState = State; }
 	static void Flush(ADDMatchGameMode* Mode) { Mode->ProcessPendingEliminations(); }
 	static void ClearReady(ADDMatchGameMode* Mode) { Mode->ReadyPawns.Reset(); }
@@ -80,39 +75,6 @@ namespace
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSoloMatchTest, "DontDrop.Match.SoloLifecycle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSpawnFacingTest, "DontDrop.Match.SpawnFacingCenter",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FDDSpawnFacingTest::RunTest(const FString& Parameters)
-{
-	FMatchWorld Match(1);
-	ADDArenaZone* Outer = Match.World->SpawnActor<ADDArenaZone>();
-	Outer->SetActorLocation(FVector(-900, -900, 0));
-	ADDArenaZone* Inner = Match.World->SpawnActor<ADDArenaZone>();
-	Inner->SetActorLocation(FVector(200, 400, 0));
-	FindFProperty<FIntProperty>(ADDArenaZone::StaticClass(), TEXT("RingIndex"))->SetPropertyValue_InContainer(Inner, 2);
-	FVector Center;
-	TestTrue(TEXT("Center can be found before arena initialization"), FDDMatchTestAccess::Center(Match.Mode, Center));
-	TestTrue(TEXT("Innermost ring determines center"), Center.Equals(Inner->GetActorLocation()));
-	APlayerController* PC = Match.Controllers[0];
-	APawn* Pawn = PC->GetPawn();
-	USceneComponent* TestRoot = NewObject<USceneComponent>(Pawn);
-	Pawn->SetRootComponent(TestRoot);
-	TestRoot->RegisterComponent();
-	Pawn->SetActorLocation(FVector(200, -600, 250));
-	FDDMatchTestAccess::FinishSpawn(Match.Mode, PC, FRotator::ZeroRotator);
-	TestTrue(TEXT("Pawn faces center horizontally"), Pawn->GetActorRotation().Equals(FRotator(0, 90, 0), .01f));
-	TestTrue(TEXT("Controller camera faces center"), PC->GetControlRotation().Equals(FRotator(0, 90, 0), .01f));
-	Outer->Tags.Add(TEXT("ArenaCenter"));
-	TestTrue(TEXT("Explicit center marker exists"), FDDMatchTestAccess::Center(Match.Mode, Center));
-	TestTrue(TEXT("Explicit marker overrides automatic center"), Center.Equals(Outer->GetActorLocation()));
-	Pawn->SetActorLocation(Outer->GetActorLocation());
-	Pawn->SetActorRotation(FRotator(0, 25, 0));
-	FDDMatchTestAccess::FinishSpawn(Match.Mode, PC, FRotator(0, 25, 0));
-	TestTrue(TEXT("Spawn at center preserves start direction"), PC->GetControlRotation().Equals(FRotator(0, 25, 0), .01f));
-	return true;
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDInitialCameraTest, "DontDrop.Match.InitialPawnCamera",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -182,11 +144,22 @@ bool FDDReadySpectatorTest::RunTest(const FString& Parameters)
 bool FDDPIEStartTest::RunTest(const FString& Parameters)
 {
 	{
+		FMatchWorld Match(2);
+		FDDMatchTestAccess::SetupAutoStart(Match.Mode, 3);
+		FDDMatchTestAccess::ClearReady(Match.Mode);
+		FDDMatchTestAccess::TryAutoStart(Match.Mode);
+		TestFalse(TEXT("Rosterless normal game still waits for readiness"), Match.Mode->IsRoundInProgress());
+		for (APlayerController* PC : Match.Controllers) Match.Mode->ReportPlayerReady(PC, PC->GetPawn());
+		FDDMatchTestAccess::TryAutoStart(Match.Mode);
+		TestTrue(TEXT("Normal game starts with two ready players and no roster"), Match.Mode->IsRoundInProgress());
+		TestFalse(TEXT("Normal game clears start timer after starting"), FDDMatchTestAccess::HasAutoStartTimer(Match.Mode));
+	}
+	{
 		FMatchWorld Match(1);
 		FDDMatchTestAccess::SetupAutoStart(Match.Mode, 1);
-		TestFalse(TEXT("Normal game has no auto-start timer"), FDDMatchTestAccess::HasAutoStartTimer(Match.Mode));
+		TestTrue(TEXT("Temporary rosterless auto-start schedules a timer in normal games"), FDDMatchTestAccess::HasAutoStartTimer(Match.Mode));
 		FDDMatchTestAccess::TryAutoStart(Match.Mode);
-		TestFalse(TEXT("Normal game cannot auto-start"), Match.Mode->IsRoundInProgress());
+		TestFalse(TEXT("Normal game waits for minimum population"), Match.Mode->IsRoundInProgress());
 		TestFalse(TEXT("Normal game still needs two players"), Match.Mode->RequestStartRound());
 		Match.World->WorldType = EWorldType::PIE;
 		FDDMatchTestAccess::SetupAutoStart(Match.Mode, 1);

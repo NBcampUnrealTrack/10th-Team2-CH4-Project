@@ -43,16 +43,10 @@ public:
 	bool IsRoundInProgress() const;
 
 protected:
-	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Spawn")
-	bool bFaceArenaCenterOnSpawn = true;
-	// Optional tagged actor overrides the center calculated from the innermost zones.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Spawn")
-	FName ArenaCenterTag = TEXT("ArenaCenter");
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	// Editor Play only. Packaged games still require the normal server start request.
+	// PIE 인원 설정 사용 여부. 임시로 일반 실행도 명단 없이 MinimumPlayers 기준 자동 시작한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Editor Test")
 	bool bAutoStartInPIE = true;
 
@@ -100,5 +94,4 @@ private:
 	void FinishRound(const FMatchResult& InResult);
 	void ReturnToLobby();
 	void PublishMatchState();
-	bool FindArenaCenter(FVector& OutCenter) const;
 };

@@ -146,10 +146,22 @@ double UCombatComponent::ServerTime() const
 bool UCombatComponent::CanAttack() const
 {
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
-    return Character && Character->HasAuthority() && Character->GetController()
-        && Character->GetCharacterMovement()->MovementMode != MOVE_None
-        && bEquipmentReady && bCombatEnabled && !bEliminated
-        && !bIsBlocking && AttackData.Phase == EAttackState::Idle && ServerTime() >= NextAllowedAttackTime;
+    if (!Character || !Character->GetController()
+        || Character->GetCharacterMovement()->MovementMode == MOVE_None
+        || !bEquipmentReady || !bCombatEnabled || bEliminated
+        || bIsBlocking || AttackData.Phase != EAttackState::Idle)
+    {
+        return false;
+    }
+
+    // The owning client may request an attack using replicated state.
+    if (!Character->HasAuthority())
+    {
+        return Character->IsLocallyControlled();
+    }
+
+    // The exact cooldown is authoritative and is not replicated.
+    return ServerTime() >= NextAllowedAttackTime;
 }
 
 void UCombatComponent::RequestAttack()
@@ -207,7 +219,7 @@ void UCombatComponent::OnRep_BlockState()
 
 void UCombatComponent::StartAttack()
 {
-    if (!CanAttack()) { return; }
+    if (!GetOwner() || !GetOwner()->HasAuthority() || !CanAttack()) { return; }
     ActiveWeapon = EquippedWeapon;
     HitActors.Reset();
     AttackData.AttackID = AttackData.AttackID == MAX_int32 ? 1 : AttackData.AttackID + 1;
