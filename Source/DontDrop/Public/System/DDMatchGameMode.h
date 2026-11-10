@@ -43,6 +43,12 @@ public:
 	bool IsRoundInProgress() const;
 
 protected:
+	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Spawn")
+	bool bFaceArenaCenterOnSpawn = true;
+	// Optional tagged actor overrides the center calculated from the innermost zones.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Spawn")
+	FName ArenaCenterTag = TEXT("ArenaCenter");
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -94,4 +100,5 @@ private:
 	void FinishRound(const FMatchResult& InResult);
 	void ReturnToLobby();
 	void PublishMatchState();
+	bool FindArenaCenter(FVector& OutCenter) const;
 };

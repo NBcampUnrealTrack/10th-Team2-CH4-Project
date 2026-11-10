@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Map/DDArenaManager.h"
+#include "Map/DDArenaZone.h"
 #include "System/DDGameState.h"
 #include "System/DDMatchTravelSubsystem.h"
 #include "Combat/CombatComponent.h"
@@ -84,7 +85,6 @@ bool ADDMatchGameMode::RequestStartRound()
 	{
 		return false;
 	}
-	// Also supports a start request before the placed manager's BeginPlay.
 	if (!IsValid(Arena))
 	{
 		for (TActorIterator<ADDArenaManager> It(GetWorld()); It; ++It)
@@ -109,7 +109,6 @@ bool ADDMatchGameMode::RequestStartRound()
 		if (!IsValid(PS)) return false;
 		if (PS->IsSpectator() || PS->IsOnlyASpectator()) continue;
 		if (!IsExpectedParticipant(PS)) continue;
-		// Do not silently omit a connected participant whose pawn is not ready.
 		if (!IsPlayerReady(PC)) return false;
 		const FString Key = UDDMatchTravelSubsystem::GetParticipantKey(PS);
 		if (!ExpectedParticipantKeys.IsEmpty() && ArrivedKeys.Contains(Key)) return false;
@@ -171,7 +170,6 @@ bool ADDMatchGameMode::RequestElimination(APlayerState* Target, EEliminationReas
 	if (!Index || !AliveParticipants.Contains(*Index)) return false;
 	if (Reason == EEliminationReason::Disconnected)
 	{
-		// Preserve a disconnect even when a fall was already queued.
 		PlayerResults[*Index].bDisconnected = true;
 	}
 	if (PendingEliminations.Contains(*Index)) return false;
@@ -201,14 +199,12 @@ void ADDMatchGameMode::ProcessPendingEliminations()
 	{
 		AliveParticipants.Remove(Index);
 	}
-	// Batch elimination uses competition ranking: two of four eliminated share third.
 	const int32 Rank = AliveParticipants.Num() + 1;
 	for (const int32 Index : Eliminated)
 	{
 		PlayerResults[Index].Rank = Rank;
 		PlayerResults[Index].bEliminated = true;
 	}
-	// Remove all eliminated pawns before selecting spectator targets or evaluating victory.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		APlayerController* PC = It->Get();
@@ -313,7 +309,6 @@ void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-// Team assignment and lobby travel will be integrated separately.
 void ADDMatchGameMode::EvaluateTeamResult() {}
 bool ADDMatchGameMode::RequestReturnToLobby() { return false; }
 void ADDMatchGameMode::ReturnToLobby() {}
@@ -438,4 +433,58 @@ void ADDMatchGameMode::RestartPlayer(AController* NewPlayer)
 	if (MatchData.Phase != EMatchPhase::Lobby) return;
 	Super::RestartPlayer(NewPlayer);
 	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
+}
+
+bool ADDMatchGameMode::FindArenaCenter(FVector& OutCenter) const
+{
+	if (!ArenaCenterTag.IsNone())
+	{
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			if (It->ActorHasTag(ArenaCenterTag))
+			{
+				OutCenter = It->GetActorLocation();
+				return true;
+			}
+		}
+	}
+	int32 InnerRing = INDEX_NONE;
+	int32 Count = 0;
+	FVector Sum = FVector::ZeroVector;
+	for (TActorIterator<ADDArenaZone> It(GetWorld()); It; ++It)
+	{
+		const int32 Ring = It->GetRingIndex();
+		if (Ring > InnerRing)
+		{
+			InnerRing = Ring;
+			Count = 0;
+			Sum = FVector::ZeroVector;
+		}
+		if (Ring == InnerRing)
+		{
+			Sum += It->GetActorLocation();
+			++Count;
+		}
+	}
+	if (Count == 0) return false;
+	OutCenter = Sum / Count;
+	return true;
+}
+
+void ADDMatchGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation)
+{
+	FRotator FacingRotation = StartRotation;
+	FVector Center;
+	if (HasAuthority() && bFaceArenaCenterOnSpawn && IsValid(NewPlayer)
+		&& IsValid(NewPlayer->GetPawn()) && FindArenaCenter(Center))
+	{
+		FVector Direction = Center - NewPlayer->GetPawn()->GetActorLocation();
+		Direction.Z = 0.f;
+		if (!Direction.IsNearlyZero())
+		{
+			FacingRotation = FRotator(0.f, Direction.Rotation().Yaw, 0.f);
+			NewPlayer->GetPawn()->SetActorRotation(FacingRotation);
+		}
+	}
+	Super::FinishRestartPlayer(NewPlayer, FacingRotation);
 }

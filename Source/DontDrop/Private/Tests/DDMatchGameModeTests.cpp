@@ -11,9 +11,14 @@
 #include "System/DDMatchTravelSubsystem.h"
 #include "TimerManager.h"
 #include "Character/DontDropPlayerController.h"
+#include "Map/DDArenaZone.h"
+#include "UObject/UnrealType.h"
+#include "Components/SceneComponent.h"
 
 struct FDDMatchTestAccess
 {
+	static bool Center(ADDMatchGameMode* Mode, FVector& Out) { return Mode->FindArenaCenter(Out); }
+	static void FinishSpawn(ADDMatchGameMode* Mode, AController* PC, const FRotator& Rotation) { Mode->FinishRestartPlayer(PC, Rotation); }
 	static void SetState(ADDMatchGameMode* Mode, ADDGameState* State) { Mode->GameState = State; }
 	static void Flush(ADDMatchGameMode* Mode) { Mode->ProcessPendingEliminations(); }
 	static void ClearReady(ADDMatchGameMode* Mode) { Mode->ReadyPawns.Reset(); }
@@ -75,6 +80,39 @@ namespace
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSoloMatchTest, "DontDrop.Match.SoloLifecycle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSpawnFacingTest, "DontDrop.Match.SpawnFacingCenter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDDSpawnFacingTest::RunTest(const FString& Parameters)
+{
+	FMatchWorld Match(1);
+	ADDArenaZone* Outer = Match.World->SpawnActor<ADDArenaZone>();
+	Outer->SetActorLocation(FVector(-900, -900, 0));
+	ADDArenaZone* Inner = Match.World->SpawnActor<ADDArenaZone>();
+	Inner->SetActorLocation(FVector(200, 400, 0));
+	FindFProperty<FIntProperty>(ADDArenaZone::StaticClass(), TEXT("RingIndex"))->SetPropertyValue_InContainer(Inner, 2);
+	FVector Center;
+	TestTrue(TEXT("Center can be found before arena initialization"), FDDMatchTestAccess::Center(Match.Mode, Center));
+	TestTrue(TEXT("Innermost ring determines center"), Center.Equals(Inner->GetActorLocation()));
+	APlayerController* PC = Match.Controllers[0];
+	APawn* Pawn = PC->GetPawn();
+	USceneComponent* TestRoot = NewObject<USceneComponent>(Pawn);
+	Pawn->SetRootComponent(TestRoot);
+	TestRoot->RegisterComponent();
+	Pawn->SetActorLocation(FVector(200, -600, 250));
+	FDDMatchTestAccess::FinishSpawn(Match.Mode, PC, FRotator::ZeroRotator);
+	TestTrue(TEXT("Pawn faces center horizontally"), Pawn->GetActorRotation().Equals(FRotator(0, 90, 0), .01f));
+	TestTrue(TEXT("Controller camera faces center"), PC->GetControlRotation().Equals(FRotator(0, 90, 0), .01f));
+	Outer->Tags.Add(TEXT("ArenaCenter"));
+	TestTrue(TEXT("Explicit center marker exists"), FDDMatchTestAccess::Center(Match.Mode, Center));
+	TestTrue(TEXT("Explicit marker overrides automatic center"), Center.Equals(Outer->GetActorLocation()));
+	Pawn->SetActorLocation(Outer->GetActorLocation());
+	Pawn->SetActorRotation(FRotator(0, 25, 0));
+	FDDMatchTestAccess::FinishSpawn(Match.Mode, PC, FRotator(0, 25, 0));
+	TestTrue(TEXT("Spawn at center preserves start direction"), PC->GetControlRotation().Equals(FRotator(0, 25, 0), .01f));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDInitialCameraTest, "DontDrop.Match.InitialPawnCamera",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
