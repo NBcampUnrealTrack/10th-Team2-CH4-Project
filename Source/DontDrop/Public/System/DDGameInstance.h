@@ -53,6 +53,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
     FName LobbyLevelName = TEXT("L_Lobby");
 
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
+    FName GameLevelName = TEXT("Lvl_ThirdPerson");
+
 protected:
     // ---------- BP에서 세션 노드로 채울 이벤트 ----------
     UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Create Session"))

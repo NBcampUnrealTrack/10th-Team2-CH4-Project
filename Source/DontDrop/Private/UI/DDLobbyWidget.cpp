@@ -1,15 +1,38 @@
 ﻿#include "UI/DDLobbyWidget.h"
 #include "UI/DDLobbyPlayerSlotWidget.h"
 #include "System/DDGameInstance.h"
+#include "System/DDLobbyGameMode.h"
+#include "Components/Button.h"
 #include "Components/UniformGridPanel.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "TimerManager.h"
 
+namespace
+{
+    void SetVisibleIfValid(UWidget* Widget, bool bVisible)
+    {
+        if (Widget)
+        {
+            Widget->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        }
+    }
+
+    void DisableIfValid(UWidget* Widget)
+    {
+        if (Widget)
+        {
+            Widget->SetIsEnabled(false);
+        }
+    }
+}
+
 void UDDLobbyWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
     CreatePlayerSlots();
+    SetupButtonsForRole();
+    StartButton->OnClicked.AddDynamic(this, &UDDLobbyWidget::HandleStartClicked);
 }
 
 void UDDLobbyWidget::BindData()
@@ -72,5 +95,29 @@ void UDDLobbyWidget::RefreshPlayerSlots()
         {
             PlayerSlots[Index]->SetEmpty();
         }
+    }
+}
+
+void UDDLobbyWidget::SetupButtonsForRole()
+{
+    // GameMode는 서버(호스트)에만 존재 → 있으면 호스트
+    const bool bIsHost = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>() != nullptr;
+
+    SetVisibleIfValid(StartButton, bIsHost);
+    SetVisibleIfValid(WaitingText, !bIsHost);
+
+    // 최소 로비: 준비 / 장비 / 나가기는 아직 없음
+    SetVisibleIfValid(ReadyButton, false);
+    SetVisibleIfValid(ReadyCountText, false);
+    DisableIfValid(ChangeEquipmentButton);
+    DisableIfValid(LeaveButton);
+}
+
+void UDDLobbyWidget::HandleStartClicked()
+{
+    if (ADDLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>())
+    {
+        StartButton->SetIsEnabled(false);   // 중복 클릭 방지
+        LobbyGameMode->StartGame();
     }
 }

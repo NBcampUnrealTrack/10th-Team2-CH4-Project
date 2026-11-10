@@ -6,6 +6,7 @@
 
 class UUniformGridPanel;
 class UDDLobbyPlayerSlotWidget;
+class UButton;
 
 UCLASS(Abstract)
 class DONTDROP_API UDDLobbyWidget : public UDDBaseWidget
@@ -29,6 +30,17 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     float RefreshInterval = 0.5f;
 
+protected:
+    UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> StartButton;
+
+    // 최소 로비에서 숨기거나 막을 부분
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ReadyButton;
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ReadyCountText;
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ChangeEquipmentButton;
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> LeaveButton;
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> WaitingText;   // 참가자용 안내
+
+
 private:
     void CreatePlayerSlots();
     void RefreshPlayerSlots();   // TODO: 로비 GameState를 만들면 이벤트 방식으로 변경
@@ -37,4 +49,9 @@ private:
     TArray<TObjectPtr<UDDLobbyPlayerSlotWidget>> PlayerSlots;
 
     FTimerHandle RefreshTimerHandle;
+
+    void SetupButtonsForRole();   // 호스트 / 참가자에 맞게 버튼 구성
+
+    UFUNCTION()
+    void HandleStartClicked();
 };

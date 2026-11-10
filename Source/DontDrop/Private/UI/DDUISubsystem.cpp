@@ -187,7 +187,9 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 		}
 	}
 
-	return EDDScreen::None;
+	// 3. 임시: 메인, 로비가 아니면 게임 화면 (TODO: 게임 단계 · 내 탈락 여부로 결정)
+	return EDDScreen::InGame;
+	//return EDDScreen::None;
 }
 
 void UDDUISubsystem::ShowScreen(EDDScreen NewScreen)
