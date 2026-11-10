@@ -52,6 +52,10 @@ struct DONTDROP_API FDDArmorRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float HelmetWeight = 10.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float LegsWeight = 20.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float ChestWeight = 30.f;
+    // Full horizontal guard arc centered on actor forward: 120 means +/-60 degrees.
+    // 0 disables blocking hits; 360 blocks from every direction.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Defense", meta=(ClampMin="0.0", ClampMax="360.0", Units="deg"))
+    float GuardAngleDegrees = 120.f;
 };
 
 USTRUCT(BlueprintType)
