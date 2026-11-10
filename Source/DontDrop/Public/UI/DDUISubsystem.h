@@ -1,0 +1,86 @@
+﻿// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/LocalPlayerSubsystem.h"
+#include "UI/DDUITypes.h"
+#include "DDUISubsystem.generated.h"
+
+class UDDBaseWidget;
+class UDDGameInstance; 
+class AGameStateBase;
+class ADDGameState;
+struct FBlueprintSessionResult;
+struct FMatchStateData;
+
+UCLASS()
+class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
+
+	void RefreshScreen();							// 상태로 화면 다시 결정
+	void ShowConnectingScreen();					// 접속 대기 화면 (신호)
+	void ShowEquipmentSelect(bool bIsChangeMode);	// 구현예정
+	void CloseEquipmentSelect();					// 구현예정
+	UDDBaseWidget* ShowPopup(EDDPopup PopupType);	// 팝업 열기
+	void CloseTopPopup();							// 가장 위 팝업 닫기
+	void ShowNotice(const FText& Message);			// 범용 알림
+	void StartCreateSession(const FString& RoomName);   // 접속 대기 화면 + 세션 생성 요청
+	void CancelConnecting();                            // 요청 취소 + 메인 화면
+	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
+
+	
+
+#if !UE_BUILD_SHIPPING
+	void DebugForceScreen(EDDScreen NewScreen);
+#endif
+
+private:
+	void ApplyInputMode();                 // 화면별 입력 모드 · 커서
+	APlayerController* GetOwningPlayerController() const;  // 내 PC 꺼내기
+
+	void BindGameData();  
+	void BindToGameState(AGameStateBase* GameState);      // GameState를 찾으면 구독
+	void UnbindGameData();                                // 이전 레벨 구독 정리
+	void HandleMatchStateChanged(const FMatchStateData& MatchData);
+	bool IsLocalPlayerEliminated(const FMatchStateData& MatchData) const;
+	// void HandleConnectResult(EFailConnect Result); // 구현 예정
+	EDDScreen DecideScreen() const;
+	void ShowScreen(EDDScreen NewScreen);
+	UDDBaseWidget* CreateWidgetFromSettings(TSoftClassPtr<UDDBaseWidget> WidgetClass, int32 ZOrder);
+
+	EDDScreen CurrentScreen = EDDScreen::None;
+
+	UPROPERTY()
+	TObjectPtr<UDDBaseWidget> CurrentScreenWidget;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UDDBaseWidget>> PopupStack;
+
+	void HandleCreateSessionComplete(bool bSuccess);
+	UDDGameInstance* GetDDGameInstance() const;
+
+	FDelegateHandle CreateSessionHandle;
+
+	void HandleJoinSessionComplete(bool bSuccess);
+	void CloseAllPopups();
+
+	FDelegateHandle JoinSessionHandle;
+
+	TWeakObjectPtr<ADDGameState> BoundGameState;
+	FDelegateHandle MatchStateHandle;
+
+	TWeakObjectPtr<UWorld> GameStateWaitingWorld;   // GameState 도착을 기다리는 월드
+	FDelegateHandle GameStateSetHandle;
+
+	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
+	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
+	// EFailConnect PendingFailReason;									// 구현 예정
+
+};

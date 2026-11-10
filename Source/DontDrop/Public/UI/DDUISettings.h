@@ -1,0 +1,54 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "UI/DDUITypes.h"
+#include "DDUISettings.generated.h"
+
+class UDDBaseWidget;
+//class UDDEventBannerWidjet;
+
+
+UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "DD UI"))
+class DONTDROP_API UDDUISettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+	
+public:
+	UDDUISettings();
+
+    // 화면별 WBP
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TMap<EDDScreen, TSoftClassPtr<UDDBaseWidget>> ScreenWidgetClasses;
+
+    // 팝업별 WBP
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TMap<EDDPopup, TSoftClassPtr<UDDBaseWidget>> PopupWidgetClasses;
+
+    // 장비 선택 WBP
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TSoftClassPtr<UDDBaseWidget> EquipmentSelectClass;
+
+    // 알림 배너 WBP (추후 구현 후 주석 해제 예정)
+    // UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    // TSoftClassPtr<UDDEventBannerWidget> EventBannerClass;
+
+    UPROPERTY(Config, EditAnywhere, Category = "ZOrder")
+    int32 HUDZOrder = 0;
+
+    UPROPERTY(Config, EditAnywhere, Category = "ZOrder")
+    int32 ScreenZOrder = 10;
+
+    UPROPERTY(Config, EditAnywhere, Category = "ZOrder")
+    int32 OverlayZOrder = 20;
+
+    UPROPERTY(Config, EditAnywhere, Category = "ZOrder")
+    int32 BannerZOrder = 30;
+
+    UPROPERTY(Config, EditAnywhere, Category = "ZOrder")
+    int32 PopupZOrder = 40;
+
+    // 메인 레벨
+    UPROPERTY(Config, EditAnywhere, Category = "Level")
+    TSoftObjectPtr<UWorld> MainMenuLevel;
+};
