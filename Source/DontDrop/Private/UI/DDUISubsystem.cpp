@@ -6,6 +6,7 @@
 #include "System/DDGameState.h"   
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -22,10 +23,22 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		JoinSessionHandle = GameInstance->OnJoinSessionComplete.AddUObject(
 			this, &UDDUISubsystem::HandleJoinSessionComplete);
 	}
+
+	if (GEngine)
+	{
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UDDUISubsystem::HandleNetworkFailure);
+		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UDDUISubsystem::HandleTravelFailure);
+	}
 }
 
 void UDDUISubsystem::Deinitialize()
 {
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+		GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+	}
+
 	if (UDDGameInstance* GameInstance = GetDDGameInstance())
 	{
 		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
@@ -56,6 +69,9 @@ void UDDUISubsystem::PlayerControllerChanged(APlayerController* NewPlayerControl
 	}
 	BindGameData();
 	RefreshScreen();
+
+	bIsLeaving = false;        // 새 레벨 도착 → 나가기 완료
+	ShowPendingFailReason();   // 메인 화면 위에 실패 사유 알림
 }
 
 void UDDUISubsystem::RefreshScreen()
@@ -169,6 +185,7 @@ void UDDUISubsystem::LeaveSession()
 		return;
 	}
 
+	bIsLeaving = true;   // 스스로 나갈 때 생기는 연결 종료는 에러로 보지 않음
 	CloseAllPopups();
 	GameInstance->RequestLeaveSession();
 }
@@ -415,6 +432,111 @@ void UDDUISubsystem::ApplyInputMode()
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PlayerController->SetInputMode(InputMode);
 		PlayerController->SetShowMouseCursor(true);
+	}
+}
+
+bool UDDUISubsystem::IsMyWorld(const UWorld* World) const
+{
+	// GEngine 이벤트는 모든 월드의 에러가 옴 → PIE에서 다른 창의 에러는 무시
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return !World || !LocalPlayer || World == LocalPlayer->GetWorld();
+}
+
+void UDDUISubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	if (bIsLeaving || !IsMyWorld(World))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[UISubsystem::HandleNetworkFailure] %s / %s"),
+		ENetworkFailure::ToString(FailureType), *ErrorString);
+
+	EDDConnectFailReason Reason = EDDConnectFailReason::Unknown;
+	switch (FailureType)
+	{
+	case ENetworkFailure::ConnectionLost:
+	case ENetworkFailure::ConnectionTimeout:
+		Reason = EDDConnectFailReason::ConnectionLost;
+		break;
+
+	case ENetworkFailure::NetChecksumMismatch:
+	case ENetworkFailure::NetGuidMismatch:
+	case ENetworkFailure::OutdatedClient:
+	case ENetworkFailure::OutdatedServer:
+		Reason = EDDConnectFailReason::VersionMismatch;
+		break;
+
+	case ENetworkFailure::NetDriverListenFailure:
+		Reason = EDDConnectFailReason::ListenFailed;
+		break;
+
+	case ENetworkFailure::PendingConnectionFailure:
+	case ENetworkFailure::FailureReceived:
+	case ENetworkFailure::NetDriverCreateFailure:
+	case ENetworkFailure::NetDriverAlreadyExists:
+		Reason = EDDConnectFailReason::ConnectFailed;
+		break;
+
+	default:
+		break;
+	}
+
+	SetPendingFailReason(Reason);
+}
+
+void UDDUISubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+	if (bIsLeaving || !IsMyWorld(World))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[UISubsystem::HandleTravelFailure] %s / %s"),
+		ETravelFailure::ToString(FailureType), *ErrorString);
+
+	SetPendingFailReason(FailureType == ETravelFailure::PackageVersion
+		? EDDConnectFailReason::VersionMismatch
+		: EDDConnectFailReason::TravelFailed);
+}
+
+void UDDUISubsystem::SetPendingFailReason(EDDConnectFailReason Reason)
+{
+	// 첫 에러가 진짜 원인 → 뒤따라오는 에러로 덮어쓰지 않음
+	if (PendingFailReason == EDDConnectFailReason::None)
+	{
+		PendingFailReason = Reason;
+	}
+}
+
+void UDDUISubsystem::ShowPendingFailReason()
+{
+	if (PendingFailReason == EDDConnectFailReason::None)
+	{
+		return;
+	}
+
+	const FText Message = GetFailReasonText(PendingFailReason);
+	PendingFailReason = EDDConnectFailReason::None;   // 읽고 지우기
+	ShowNotice(Message);
+}
+
+FText UDDUISubsystem::GetFailReasonText(EDDConnectFailReason Reason)
+{
+	switch (Reason)
+	{
+	case EDDConnectFailReason::ConnectionLost:
+		return LOCTEXT("FailConnectionLost", "호스트와의 연결이 끊어졌어요");
+	case EDDConnectFailReason::VersionMismatch:
+		return LOCTEXT("FailVersion", "게임 버전이 달라요. 최신 빌드로 업데이트해 주세요");
+	case EDDConnectFailReason::ListenFailed:
+		return LOCTEXT("FailListen", "방을 열지 못했어요. 다시 시도해 주세요");
+	case EDDConnectFailReason::ConnectFailed:
+		return LOCTEXT("FailConnect", "방이 가득 찼거나 닫혔을 수 있어요");
+	case EDDConnectFailReason::TravelFailed:
+		return LOCTEXT("FailTravel", "이동 중 문제가 생겼어요. 다시 시도해 주세요");
+	default:
+		return LOCTEXT("FailUnknown", "연결에 문제가 생겼어요");
 	}
 }
 
