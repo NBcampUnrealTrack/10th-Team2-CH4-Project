@@ -11,6 +11,7 @@ enum class EDDScreen : uint8
     Main        UMETA(DisplayName = "메인"),
     Connecting  UMETA(DisplayName = "접속 대기"),
     Lobby       UMETA(DisplayName = "로비"),
+    Waiting     UMETA(DisplayName = "도착 대기"),
     InGame      UMETA(DisplayName = "인게임 HUD"),
     Spectate    UMETA(DisplayName = "관전"),
     Result      UMETA(DisplayName = "결과")

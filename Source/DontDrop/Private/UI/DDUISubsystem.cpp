@@ -287,8 +287,9 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	case EMatchPhase::Playing:
 		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
 
+	case EMatchPhase::Lobby:
 	default:
-		return EDDScreen::InGame;   // TODO: 기다리는 중 화면 (확인 6번 후)
+		return EDDScreen::Waiting; 
 	}
 	//return EDDScreen::None;
 }
@@ -385,7 +386,9 @@ void UDDUISubsystem::ApplyInputMode()
 		return;
 	}
 
-	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame || CurrentScreen == EDDScreen::Spectate);
+	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame
+		|| CurrentScreen == EDDScreen::Spectate
+		|| CurrentScreen == EDDScreen::Waiting);
 	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
 
 	// 팝업이 하나라도 있으면 무조건 UI 입력모드
