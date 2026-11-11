@@ -36,6 +36,7 @@ void UDDLobbyWidget::NativeOnInitialized()
     CreatePlayerSlots();
     SetupButtonsForRole();
     StartButton->OnClicked.AddDynamic(this, &UDDLobbyWidget::HandleStartClicked);
+    LeaveButton->OnClicked.AddDynamic(this, &UDDLobbyWidget::HandleLeaveClicked);
 }
 
 void UDDLobbyWidget::BindData()
@@ -109,11 +110,11 @@ void UDDLobbyWidget::SetupButtonsForRole()
     SetVisibleIfValid(StartButton, bIsHost);
     SetVisibleIfValid(WaitingText, !bIsHost);
 
-    // 최소 로비: 준비 / 장비 / 나가기는 아직 없음
+    // 최소 로비: 준비 / 장비는 아직 없음
     SetVisibleIfValid(ReadyButton, false);
     SetVisibleIfValid(ReadyCountText, false);
     DisableIfValid(ChangeEquipmentButton);
-    DisableIfValid(LeaveButton);
+    //DisableIfValid(LeaveButton);
 }
 
 void UDDLobbyWidget::HandleStartClicked()
@@ -132,6 +133,15 @@ void UDDLobbyWidget::HandleStartClicked()
         {
             UISubsystem->ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자가 2명 이상인지 확인해 주세요"));
         }
+    }
+}
+
+void UDDLobbyWidget::HandleLeaveClicked()
+{
+    LeaveButton->SetIsEnabled(false);   // 중복 클릭 방지
+    if (UDDUISubsystem* UISubsystem = GetUISubsystem())
+    {
+        UISubsystem->LeaveSession();
     }
 }
 

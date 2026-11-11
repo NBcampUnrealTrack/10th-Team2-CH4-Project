@@ -161,6 +161,18 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 	GameInstance->RequestJoinSession(SessionResult);
 }
 
+void UDDUISubsystem::LeaveSession()
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		return;
+	}
+
+	CloseAllPopups();
+	GameInstance->RequestLeaveSession();
+}
+
 void UDDUISubsystem::BindGameData()
 {
 	UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
