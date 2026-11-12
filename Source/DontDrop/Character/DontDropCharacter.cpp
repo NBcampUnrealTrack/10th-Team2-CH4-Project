@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DontDropCharacter.h"
+#include "DDCharacterPlayerState.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -66,10 +67,11 @@ void ADontDropCharacter::BeginPlay()
 
 	ApplyCharacterData();
 
+	RefreshAppearanceFromPlayerState();
+
 	// BP 또는 C++에서 붙여둔 방어구 컴포넌트를 찾습니다.
 	if (UArmorComponent* Armor = FindComponentByClass<UArmorComponent>())
 	{
-		// 같은 함수가 중복으로 구독되지 않도록 연결합니다.
 		Armor->OnArmorStateChanged.AddUniqueDynamic(
 			this,
 			&ADontDropCharacter::HandleArmorStateChanged
@@ -84,67 +86,215 @@ void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 	ApplyArmorWeightToMovement(State.CurrentWeight);
 }
 
-void ADontDropCharacter::ApplyDefaultAppearance()
+void ADontDropCharacter::PossessedBy(AController* NewController)
 {
-	const FCharacterAppearanceRow* Row =
-		DefaultAppearanceRow.GetRow<FCharacterAppearanceRow>(
-			TEXT("ApplyDefaultAppearance"));
+	Super::PossessedBy(NewController);
+	if (HasActorBegunPlay())
+	{
+		RefreshAppearanceFromPlayerState();
+	}
+}
 
+void ADontDropCharacter::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+	if (HasActorBegunPlay())
+	{
+		RefreshAppearanceFromPlayerState();
+	}
+}
+
+void ADontDropCharacter::RefreshAppearanceFromPlayerState()
+{
+	ADDCharacterPlayerState* State = GetPlayerState<ADDCharacterPlayerState>();
+	const TArray<FCharacterAppearanceSelection> EmptySelections;
+	const TArray<FCharacterAppearanceSelection>& Selections =
+		State ? State->GetAppearanceSelections() : EmptySelections;
+
+	TArray<FCharacterAppearanceSelection> AppliedSelections;
+	if (UpdateAppearanceMeshes(Selections, false, AppliedSelections) && State && HasAuthority())
+	{
+		State->StoreAppearanceSelections(MoveTemp(AppliedSelections));
+	}
+}
+
+void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections)
+{
+	if (!HasAuthority())
+	{
+		if (IsLocallyControlled())
+		{
+			ServerApplyAppearanceSelections(Selections);
+		}
+		return;
+	}
+
+	ADDCharacterPlayerState* State = GetPlayerState<ADDCharacterPlayerState>();
+	TArray<FCharacterAppearanceSelection> AppliedSelections;
+	if (UpdateAppearanceMeshes(Selections, true, AppliedSelections) && State)
+	{
+		State->StoreAppearanceSelections(MoveTemp(AppliedSelections));
+	}
+}
+
+void ADontDropCharacter::ServerApplyAppearanceSelections_Implementation(
+	const TArray<FCharacterAppearanceSelection>& Selections)
+{
+	ApplyAppearanceSelections(Selections);
+}
+
+bool ADontDropCharacter::UpdateAppearanceMeshes(
+	const TArray<FCharacterAppearanceSelection>& Selections,
+	bool bValidateRequestedSelections,
+	TArray<FCharacterAppearanceSelection>& AppliedSelections)
+{
+	const UDataTable* AppearanceTable = DefaultAppearanceRow.DataTable;
 	USkeletalMeshComponent* BodyComponent = GetMesh();
-	if (!Row || !BodyComponent)
+	const USkeletalMesh* BodyMesh = BodyComponent ? BodyComponent->GetSkeletalMeshAsset() : nullptr;
+	if (!AppearanceTable || AppearanceTable->GetRowStruct() != FCharacterAppearanceRow::StaticStruct()
+		|| !BodyMesh || !BodyMesh->GetSkeleton())
 	{
-		return;
+		return false;
 	}
 
-	// Body 항목이 있으면 기준 메시부터 적용
-	static const FName BodyPartId(TEXT("Body"));
-	for (const FCharacterMeshPart& Part : Row->MeshParts)
+	const TArray<FName> RowNames = AppearanceTable->GetRowNames();
+	if (bValidateRequestedSelections && Selections.Num() > RowNames.Num())
 	{
-		if (Part.PartId == BodyPartId)
+		return false;
+	}
+
+	TMap<FName, int32> RequestedIndices;
+	for (const FCharacterAppearanceSelection& Selection : Selections)
+	{
+		if (bValidateRequestedSelections &&
+			(!AppearanceTable->GetRowMap().Contains(Selection.RowName) || RequestedIndices.Contains(Selection.RowName)))
 		{
-			if (USkeletalMesh* BodyMesh = Part.SkeletalMesh.LoadSynchronous())
+			return false;
+		}
+		RequestedIndices.Add(Selection.RowName, Selection.PartIndex);
+	}
+
+	// 모든 요청을 확인한 뒤 메시를 교체합니다.
+	TMap<FName, TArray<USkeletalMesh*>> ResolvedMeshes;
+	for (const FName RowName : RowNames)
+	{
+		const FCharacterAppearanceRow* Row = AppearanceTable->FindRow<FCharacterAppearanceRow>(
+			RowName, TEXT("ApplyAppearanceSelections"));
+		const int32* RequestedIndex = RequestedIndices.Find(RowName);
+		if (Row && !Row->bCustomizable)
+		{
+			if (bValidateRequestedSelections && RequestedIndex)
 			{
-				BodyComponent->SetSkeletalMesh(BodyMesh);
+				return false;
 			}
-			break;
+			RequestedIndex = nullptr;
 		}
-	}
+		int32 PartIndex = RequestedIndex ? *RequestedIndex : 0;
 
-	const USkeletalMesh* BodyMesh = BodyComponent->GetSkeletalMeshAsset();
-	if (!BodyMesh || !BodyMesh->GetSkeleton())
-	{
-		return;
-	}
-
-	// 얼굴, 머리카락, 의상 등이 몸통 자세를 따라가게 연결
-	for (const FCharacterMeshPart& Part : Row->MeshParts)
-	{
-		if (Part.PartId.IsNone() || Part.PartId == BodyPartId)
+		if (Row && !Row->MeshParts.IsValidIndex(PartIndex) && !bValidateRequestedSelections)
 		{
+			PartIndex = 0;
+		}
+
+		TArray<USkeletalMesh*> PartMeshes;
+		if (Row && Row->MeshParts.IsValidIndex(PartIndex))
+		{
+			const FCharacterMeshPart& Part = Row->MeshParts[PartIndex];
+			USkeletalMesh* MainMesh = Part.SkeletalMesh.LoadSynchronous();
+			if (MainMesh && MainMesh->GetSkeleton() == BodyMesh->GetSkeleton())
+			{
+				PartMeshes.Add(MainMesh);
+				for (const TSoftObjectPtr<USkeletalMesh>& MeshAsset : Part.AdditionalMeshes)
+				{
+					USkeletalMesh* AdditionalMesh = MeshAsset.LoadSynchronous();
+					if (!AdditionalMesh || AdditionalMesh->GetSkeleton() != BodyMesh->GetSkeleton())
+					{
+						PartMeshes.Reset();
+						break;
+					}
+					PartMeshes.Add(AdditionalMesh);
+				}
+			}
+		}
+
+		if (PartMeshes.IsEmpty())
+		{
+			if (bValidateRequestedSelections && RequestedIndex)
+			{
+				UE_LOG(LogDontDrop, Warning, TEXT("외형 파츠를 적용할 수 없습니다: %s [%d]"), *RowName.ToString(), PartIndex);
+				return false;
+			}
 			continue;
 		}
 
-		USkeletalMesh* PartMesh = Part.SkeletalMesh.LoadSynchronous();
-		if (!PartMesh || PartMesh->GetSkeleton() != BodyMesh->GetSkeleton())
+		ResolvedMeshes.Add(RowName, MoveTemp(PartMeshes));
+		if (Row->bCustomizable)
 		{
-			continue;
+			FCharacterAppearanceSelection& Applied = AppliedSelections.AddDefaulted_GetRef();
+			Applied.RowName = RowName;
+			Applied.PartIndex = PartIndex;
 		}
-
-		TObjectPtr<USkeletalMeshComponent>& PartComponent =
-			AppearancePartComponents.FindOrAdd(Part.PartId);
-
-		if (!IsValid(PartComponent.Get()))
-		{
-			PartComponent = NewObject<USkeletalMeshComponent>(this);
-			PartComponent->SetupAttachment(BodyComponent);
-			PartComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			PartComponent->SetGenerateOverlapEvents(false);
-			PartComponent->RegisterComponent();
-		}
-
-		PartComponent->SetSkeletalMesh(PartMesh);
-		PartComponent->SetLeaderPoseComponent(BodyComponent, true);
 	}
+
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return true;
+	}
+
+	for (auto It = AppearancePartComponents.CreateIterator(); It; ++It)
+	{
+		if (!ResolvedMeshes.Contains(It.Key()))
+		{
+			for (USkeletalMeshComponent* Component : It.Value().Meshes)
+			{
+				if (IsValid(Component))
+				{
+					Component->DestroyComponent();
+				}
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	for (const TPair<FName, TArray<USkeletalMesh*>>& Entry : ResolvedMeshes)
+	{
+		const TArray<USkeletalMesh*>& Meshes = Entry.Value;
+		TArray<TObjectPtr<USkeletalMeshComponent>>& Components =
+			AppearancePartComponents.FindOrAdd(Entry.Key).Meshes;
+
+		// 이전 후보보다 메시가 적으면 남는 컴포넌트를 제거합니다.
+		while (Components.Num() > Meshes.Num())
+		{
+			USkeletalMeshComponent* ExtraComponent = Components.Pop(EAllowShrinking::No);
+			if (IsValid(ExtraComponent))
+			{
+				ExtraComponent->DestroyComponent();
+			}
+		}
+
+		Components.SetNum(Meshes.Num());
+		for (int32 MeshIndex = 0; MeshIndex < Meshes.Num(); ++MeshIndex)
+		{
+			TObjectPtr<USkeletalMeshComponent>& PartComponent = Components[MeshIndex];
+			if (!IsValid(PartComponent.Get()))
+			{
+				PartComponent = NewObject<USkeletalMeshComponent>(this);
+				PartComponent->SetupAttachment(BodyComponent);
+				PartComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				PartComponent->SetGenerateOverlapEvents(false);
+				PartComponent->RegisterComponent();
+			}
+
+			USkeletalMesh* PartMesh = Meshes[MeshIndex];
+			if (PartComponent->GetSkeletalMeshAsset() != PartMesh)
+			{
+				PartComponent->SetSkeletalMesh(PartMesh);
+				PartComponent->SetLeaderPoseComponent(BodyComponent, true);
+			}
+		}
+	}
+
+	return true;
 }
 
 void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)

@@ -16,6 +16,22 @@ struct FCharacterAppearanceRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     FText DisplayName;
 
+    // 끄면 첫 번째 메시를 고정으로 적용합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    bool bCustomizable = true;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     TArray<FCharacterMeshPart> MeshParts;
+};
+
+USTRUCT(BlueprintType)
+struct FCharacterAppearanceSelection
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+	FName RowName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+	int32 PartIndex = 0;
 };

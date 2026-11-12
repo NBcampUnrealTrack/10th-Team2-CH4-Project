@@ -1,4 +1,5 @@
-﻿#include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyGameMode.h"
+#include "Character/DDCharacterPlayerState.h"
 #include "System/DDGameInstance.h"
 #include "System/DDMatchTravelSubsystem.h" 
 #include "GameFramework/GameStateBase.h"
@@ -6,6 +7,7 @@
 
 ADDLobbyGameMode::ADDLobbyGameMode()
 {
+	PlayerStateClass = ADDCharacterPlayerState::StaticClass();
     bUseSeamlessTravel = true;
     DefaultPawnClass = nullptr;   // 로비에서는 캐릭터가 필요 없음. 로비 방식 변경 시 변경
 }

@@ -24,6 +24,15 @@ class UKnockbackComponent;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
+USTRUCT()
+struct FCharacterAppearanceComponents
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USkeletalMeshComponent>> Meshes;
+};
+
 /**
  *  A simple player-controllable third person character
  *  Implements a controllable orbiting camera
@@ -43,7 +52,6 @@ class ADontDropCharacter : public ACharacter
 	
 protected:
 	virtual void FellOutOfWorld(const UDamageType& DamageType) override;
-
 
 	// 플레이어 스탯용 데이터 테이블
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
@@ -68,7 +76,7 @@ protected:
 	UKnockbackComponent* KnockbackComponent = nullptr;
 
 	UPROPERTY(Transient)
-	TMap<FName, TObjectPtr<USkeletalMeshComponent>> AppearancePartComponents;
+	TMap<FName, FCharacterAppearanceComponents> AppearancePartComponents;
 
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
@@ -88,6 +96,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* BlockAction;
 private:
+	friend class ADDCharacterPlayerState;
+
+	void RefreshAppearanceFromPlayerState();
+	bool UpdateAppearanceMeshes(
+		const TArray<FCharacterAppearanceSelection>& Selections,
+		bool bValidateRequestedSelections,
+		TArray<FCharacterAppearanceSelection>& AppliedSelections);
+
+	UFUNCTION(Server, Reliable)
+	void ServerApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+
 	// ApplyCharacterData에서 테이블 값 또는 구조체 기본값을 저장합니다.
 	float BaseMaxWalkSpeed {};
 	float BaseMaxAcceleration {};
@@ -126,12 +145,18 @@ public:
 	/** Constructor */
 	ADontDropCharacter();	
 
+	UFUNCTION(BlueprintCallable, Category = "Appearance")
+	void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+
+
 protected:
 
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	virtual void BeginPlay() override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void OnRep_PlayerState() override;
 
 protected:
 	// 방어구 상태가 변경되면 이동 속도를 갱신합니다.
@@ -139,9 +164,6 @@ protected:
 	void HandleArmorStateChanged(const FArmorSnapshot& State);
 
 protected:
-	// 캐릭터의 기본 외형 적용
-	void ApplyDefaultAppearance();
-
 	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
 
@@ -163,7 +185,6 @@ protected:
 
 	void StopBlock();
 
-	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
 	UFUNCTION(BlueprintImplementableEvent, Category = "Input")
 	void BPAttack();
 public:

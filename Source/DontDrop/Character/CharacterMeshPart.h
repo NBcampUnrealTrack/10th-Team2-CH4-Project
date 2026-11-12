@@ -20,4 +20,8 @@ struct FCharacterMeshPart
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
+    // 같은 후보를 선택할 때 함께 붙이는 메시
+    UPROPERTY(EditAnywhere, BlueprintReadWrite)
+    TArray<TSoftObjectPtr<USkeletalMesh>> AdditionalMeshes;
+
 };
