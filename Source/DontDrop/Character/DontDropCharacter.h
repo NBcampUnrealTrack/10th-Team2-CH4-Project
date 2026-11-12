@@ -8,6 +8,7 @@
 
 #include "Character/PlayerDataRow.h"
 #include "Character/PlayerMovementTuningRow.h"
+#include "Character/CharacterAppearanceRow.h"
 
 #include "Combat/ArmorComponent.h"
 
@@ -52,8 +53,12 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
 	FDataTableRowHandle PlayerMovementTuning;
 
+	// 캐릭터의 맨몸
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
+	FDataTableRowHandle DefaultAppearanceRow;
+
 	// 전투 컴포넌트
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	UCombatComponent* CombatComponent = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
@@ -131,6 +136,8 @@ protected:
 	void HandleArmorStateChanged(const FArmorSnapshot& State);
 
 protected:
+	// 캐릭터의 기본 외형 적용
+	void ApplyDefaultAppearance();
 
 	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
