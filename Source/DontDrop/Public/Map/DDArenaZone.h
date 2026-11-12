@@ -7,6 +7,7 @@
 
 class UStaticMeshComponent;
 class UMaterialInterface;
+class UPrimitiveComponent;
 
 UCLASS()
 class DONTDROP_API ADDArenaZone : public AActor
@@ -44,6 +45,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OriginalMaterials;
 	bool bAppearanceCached = false;
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, ECollisionEnabled::Type> SavedCollisionModes;
 	UFUNCTION()
 	void OnRep_ZoneData();
 	void ApplyZoneState();

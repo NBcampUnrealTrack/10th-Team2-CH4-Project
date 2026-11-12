@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Map/DDHexArenaBuilder.h"
+#include "Map/DDSquareHexArenaBuilder.h"
 #include "Map/DDArenaZone.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDHexArenaTest, "DontDrop.Arena.HexPlacement",
@@ -53,6 +54,24 @@ bool FDDHexArenaTest::RunTest(const FString& Parameters)
 	for (TActorIterator<ADDArenaZone> It(World); It; ++It) if (It->GetOwner() == Builder) ++Count;
 	TestEqual(TEXT("Clear removes generated platforms"), Count, 0);
 	TestTrue(TEXT("Hand-placed platform survives regeneration and clear"), IsValid(HandPlaced));
+	ADDSquareHexArenaBuilder* Square = World->SpawnActor<ADDSquareHexArenaBuilder>();
+	Square->RingCount = 2;
+	Square->GeneratePlatforms();
+	TMap<int32, int32> Rows;
+	Count = 0;
+	for (TActorIterator<ADDArenaZone> It(World); It; ++It)
+	{
+		if (It->GetOwner() != Square) continue;
+		++Count;
+		const FVector Position = It->GetActorLocation();
+		const int32 Row = FMath::RoundToInt(Position.Y / 100.f);
+		++Rows.FindOrAdd(Row);
+		TestTrue(TEXT("Square platforms retain grid row spacing"), FMath::IsNearlyEqual(Position.Y, Row * 100., .01));
+	}
+	TestEqual(TEXT("Square hex silhouette contains nineteen platforms"), Count, 19);
+	for (int32 Row = -2; Row <= 2; ++Row)
+		TestEqual(TEXT("Square row widths form 3-4-5-4-3 hex silhouette"), Rows.FindRef(Row), 5 - FMath::Abs(Row));
+	Square->ClearGeneratedPlatforms();
 	World->DestroyWorld(false);
 	GEngine->DestroyWorldContext(World);
 	return true;
