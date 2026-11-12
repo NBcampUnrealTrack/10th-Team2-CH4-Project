@@ -6,6 +6,7 @@
 #include "System/DDGameState.h"   
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
+#include "UObject/UObjectGlobals.h" 
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -29,10 +30,15 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UDDUISubsystem::HandleNetworkFailure);
 		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UDDUISubsystem::HandleTravelFailure);
 	}
+
+	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(
+		this, &UDDUISubsystem::HandlePostLoadMap);
 }
 
 void UDDUISubsystem::Deinitialize()
 {
+	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
+
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
@@ -56,22 +62,11 @@ void UDDUISubsystem::Deinitialize()
 void UDDUISubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
-	UE_LOG(LogTemp, Log, TEXT("[DDUISubsystem::PlayerControllerChanged] PlyaerControllerChanged: %s"), *GetNameSafe(NewPlayerController));
 
-	UnbindGameData();   // 이전 레벨의 GameState 구독 정리
-	CurrentScreen = EDDScreen::None;
-	CurrentScreenWidget = nullptr;
-	PopupStack.Empty();
-
-	if (!NewPlayerController)
+	if (NewPlayerController)
 	{
-		return;	// 
+		HandleArrivedAtWorld(NewPlayerController->GetWorld());
 	}
-	BindGameData();
-	RefreshScreen();
-
-	bIsLeaving = false;        // 새 레벨 도착 → 나가기 완료
-	ShowPendingFailReason();   // 메인 화면 위에 실패 사유 알림
 }
 
 void UDDUISubsystem::RefreshScreen()
@@ -545,6 +540,50 @@ APlayerController* UDDUISubsystem::GetOwningPlayerController() const
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	return LocalPlayer ? LocalPlayer->GetPlayerController(LocalPlayer->GetWorld()) : nullptr;
 }
+
+void UDDUISubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
+{
+	if (LoadedWorld && IsMyWorld(LoadedWorld))   // PIE: 다른 창의 맵 로드는 무시
+	{
+		HandleArrivedAtWorld(LoadedWorld);
+	}
+}
+
+void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
+{
+	if (!World || World == LastArrivedWorld.Get())
+	{
+		return;   // 같은 레벨 중복 처리 방지
+	}
+	LastArrivedWorld = World;
+
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s"), *World->GetMapName());
+
+	// 이전 레벨의 화면과 팝업을 직접 닫기
+	if (CurrentScreenWidget)
+	{
+		CurrentScreenWidget->RemoveFromParent();
+	}
+	for (UDDBaseWidget* Popup : PopupStack)
+	{
+		if (Popup)
+		{
+			Popup->RemoveFromParent();
+		}
+	}
+
+	UnbindGameData();
+	CurrentScreen = EDDScreen::None;
+	CurrentScreenWidget = nullptr;
+	PopupStack.Empty();
+
+	BindGameData();
+	RefreshScreen();
+
+	bIsLeaving = false;
+	ShowPendingFailReason();
+}
+
 
 #if !UE_BUILD_SHIPPING
 void UDDUISubsystem::DebugForceScreen(EDDScreen NewScreen)

@@ -56,6 +56,8 @@ private:
 
 	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
+	void HandlePostLoadMap(UWorld* LoadedWorld);
+	void HandleArrivedAtWorld(UWorld* World);
 	bool IsMyWorld(const UWorld* World) const;
 	void SetPendingFailReason(EDDConnectFailReason Reason);
 	void ShowPendingFailReason();
@@ -95,6 +97,9 @@ private:
 
 	FDelegateHandle NetworkFailureHandle;
 	FDelegateHandle TravelFailureHandle;
+
+	TWeakObjectPtr<UWorld> LastArrivedWorld;
+	FDelegateHandle PostLoadMapHandle;
 
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
