@@ -21,4 +21,3 @@ struct FCharacterMeshPart
     TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
 };
-

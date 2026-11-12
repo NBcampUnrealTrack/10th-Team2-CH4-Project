@@ -84,6 +84,69 @@ void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 	ApplyArmorWeightToMovement(State.CurrentWeight);
 }
 
+void ADontDropCharacter::ApplyDefaultAppearance()
+{
+	const FCharacterAppearanceRow* Row =
+		DefaultAppearanceRow.GetRow<FCharacterAppearanceRow>(
+			TEXT("ApplyDefaultAppearance"));
+
+	USkeletalMeshComponent* BodyComponent = GetMesh();
+	if (!Row || !BodyComponent)
+	{
+		return;
+	}
+
+	// Body 항목이 있으면 기준 메시부터 적용
+	static const FName BodyPartId(TEXT("Body"));
+	for (const FCharacterMeshPart& Part : Row->MeshParts)
+	{
+		if (Part.PartId == BodyPartId)
+		{
+			if (USkeletalMesh* BodyMesh = Part.SkeletalMesh.LoadSynchronous())
+			{
+				BodyComponent->SetSkeletalMesh(BodyMesh);
+			}
+			break;
+		}
+	}
+
+	const USkeletalMesh* BodyMesh = BodyComponent->GetSkeletalMeshAsset();
+	if (!BodyMesh || !BodyMesh->GetSkeleton())
+	{
+		return;
+	}
+
+	// 얼굴, 머리카락, 의상 등이 몸통 자세를 따라가게 연결
+	for (const FCharacterMeshPart& Part : Row->MeshParts)
+	{
+		if (Part.PartId.IsNone() || Part.PartId == BodyPartId)
+		{
+			continue;
+		}
+
+		USkeletalMesh* PartMesh = Part.SkeletalMesh.LoadSynchronous();
+		if (!PartMesh || PartMesh->GetSkeleton() != BodyMesh->GetSkeleton())
+		{
+			continue;
+		}
+
+		TObjectPtr<USkeletalMeshComponent>& PartComponent =
+			AppearancePartComponents.FindOrAdd(Part.PartId);
+
+		if (!IsValid(PartComponent.Get()))
+		{
+			PartComponent = NewObject<USkeletalMeshComponent>(this);
+			PartComponent->SetupAttachment(BodyComponent);
+			PartComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			PartComponent->SetGenerateOverlapEvents(false);
+			PartComponent->RegisterComponent();
+		}
+
+		PartComponent->SetSkeletalMesh(PartMesh);
+		PartComponent->SetLeaderPoseComponent(BodyComponent, true);
+	}
+}
+
 void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 {
 	if (ArmorWeight < 0.0f)

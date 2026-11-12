@@ -67,6 +67,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UKnockbackComponent* KnockbackComponent = nullptr;
 
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<USkeletalMeshComponent>> AppearancePartComponents;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* JumpAction;
