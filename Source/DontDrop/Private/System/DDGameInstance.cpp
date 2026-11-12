@@ -52,3 +52,9 @@ void UDDGameInstance::ReportJoinSessionResult(bool bSuccess)
     }
     OnJoinSessionComplete.Broadcast(bSuccess);
 }
+
+void UDDGameInstance::RequestLeaveSession()
+{
+    bRequestCancelled = true;   // 진행 중이던 생성 / 참가 결과는 무시
+    BP_RequestLeaveSession();
+}

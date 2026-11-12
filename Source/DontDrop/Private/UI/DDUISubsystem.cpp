@@ -6,6 +6,8 @@
 #include "System/DDGameState.h"   
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
+#include "UObject/UObjectGlobals.h" 
+#include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -22,10 +24,27 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		JoinSessionHandle = GameInstance->OnJoinSessionComplete.AddUObject(
 			this, &UDDUISubsystem::HandleJoinSessionComplete);
 	}
+
+	if (GEngine)
+	{
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UDDUISubsystem::HandleNetworkFailure);
+		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UDDUISubsystem::HandleTravelFailure);
+	}
+
+	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(
+		this, &UDDUISubsystem::HandlePostLoadMap);
 }
 
 void UDDUISubsystem::Deinitialize()
 {
+	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
+
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+		GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+	}
+
 	if (UDDGameInstance* GameInstance = GetDDGameInstance())
 	{
 		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
@@ -43,19 +62,11 @@ void UDDUISubsystem::Deinitialize()
 void UDDUISubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
-	UE_LOG(LogTemp, Log, TEXT("[DDUISubsystem::PlayerControllerChanged] PlyaerControllerChanged: %s"), *GetNameSafe(NewPlayerController));
 
-	UnbindGameData();   // 이전 레벨의 GameState 구독 정리
-	CurrentScreen = EDDScreen::None;
-	CurrentScreenWidget = nullptr;
-	PopupStack.Empty();
-
-	if (!NewPlayerController)
+	if (NewPlayerController)
 	{
-		return;	// 
+		HandleArrivedAtWorld(NewPlayerController->GetWorld());
 	}
-	BindGameData();
-	RefreshScreen();
 }
 
 void UDDUISubsystem::RefreshScreen()
@@ -159,6 +170,19 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 	CloseAllPopups();   // 세션 목록 팝업 닫기
 	ShowConnectingScreen();
 	GameInstance->RequestJoinSession(SessionResult);
+}
+
+void UDDUISubsystem::LeaveSession()
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		return;
+	}
+
+	bIsLeaving = true;   // 스스로 나갈 때 생기는 연결 종료는 에러로 보지 않음
+	CloseAllPopups();
+	GameInstance->RequestLeaveSession();
 }
 
 void UDDUISubsystem::BindGameData()
@@ -287,8 +311,9 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	case EMatchPhase::Playing:
 		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
 
+	case EMatchPhase::Lobby:
 	default:
-		return EDDScreen::InGame;   // TODO: 기다리는 중 화면 (확인 6번 후)
+		return EDDScreen::Waiting; 
 	}
 	//return EDDScreen::None;
 }
@@ -385,7 +410,9 @@ void UDDUISubsystem::ApplyInputMode()
 		return;
 	}
 
-	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame || CurrentScreen == EDDScreen::Spectate);
+	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame
+		|| CurrentScreen == EDDScreen::Spectate
+		|| CurrentScreen == EDDScreen::Waiting);
 	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
 
 	// 팝업이 하나라도 있으면 무조건 UI 입력모드
@@ -403,11 +430,160 @@ void UDDUISubsystem::ApplyInputMode()
 	}
 }
 
+bool UDDUISubsystem::IsMyWorld(const UWorld* World) const
+{
+	// GEngine 이벤트는 모든 월드의 에러가 옴 → PIE에서 다른 창의 에러는 무시
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return !World || !LocalPlayer || World == LocalPlayer->GetWorld();
+}
+
+void UDDUISubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	if (bIsLeaving || !IsMyWorld(World))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[UISubsystem::HandleNetworkFailure] %s / %s"),
+		ENetworkFailure::ToString(FailureType), *ErrorString);
+
+	EDDConnectFailReason Reason = EDDConnectFailReason::Unknown;
+	switch (FailureType)
+	{
+	case ENetworkFailure::ConnectionLost:
+	case ENetworkFailure::ConnectionTimeout:
+		Reason = EDDConnectFailReason::ConnectionLost;
+		break;
+
+	case ENetworkFailure::NetChecksumMismatch:
+	case ENetworkFailure::NetGuidMismatch:
+	case ENetworkFailure::OutdatedClient:
+	case ENetworkFailure::OutdatedServer:
+		Reason = EDDConnectFailReason::VersionMismatch;
+		break;
+
+	case ENetworkFailure::NetDriverListenFailure:
+		Reason = EDDConnectFailReason::ListenFailed;
+		break;
+
+	case ENetworkFailure::PendingConnectionFailure:
+	case ENetworkFailure::FailureReceived:
+	case ENetworkFailure::NetDriverCreateFailure:
+	case ENetworkFailure::NetDriverAlreadyExists:
+		Reason = EDDConnectFailReason::ConnectFailed;
+		break;
+
+	default:
+		break;
+	}
+
+	SetPendingFailReason(Reason);
+}
+
+void UDDUISubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+	if (bIsLeaving || !IsMyWorld(World))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[UISubsystem::HandleTravelFailure] %s / %s"),
+		ETravelFailure::ToString(FailureType), *ErrorString);
+
+	SetPendingFailReason(FailureType == ETravelFailure::PackageVersion
+		? EDDConnectFailReason::VersionMismatch
+		: EDDConnectFailReason::TravelFailed);
+}
+
+void UDDUISubsystem::SetPendingFailReason(EDDConnectFailReason Reason)
+{
+	// 첫 에러가 진짜 원인 → 뒤따라오는 에러로 덮어쓰지 않음
+	if (PendingFailReason == EDDConnectFailReason::None)
+	{
+		PendingFailReason = Reason;
+	}
+}
+
+void UDDUISubsystem::ShowPendingFailReason()
+{
+	if (PendingFailReason == EDDConnectFailReason::None)
+	{
+		return;
+	}
+
+	const FText Message = GetFailReasonText(PendingFailReason);
+	PendingFailReason = EDDConnectFailReason::None;   // 읽고 지우기
+	ShowNotice(Message);
+}
+
+FText UDDUISubsystem::GetFailReasonText(EDDConnectFailReason Reason)
+{
+	switch (Reason)
+	{
+	case EDDConnectFailReason::ConnectionLost:
+		return LOCTEXT("FailConnectionLost", "호스트와의 연결이 끊어졌어요");
+	case EDDConnectFailReason::VersionMismatch:
+		return LOCTEXT("FailVersion", "게임 버전이 달라요. 최신 빌드로 업데이트해 주세요");
+	case EDDConnectFailReason::ListenFailed:
+		return LOCTEXT("FailListen", "방을 열지 못했어요. 다시 시도해 주세요");
+	case EDDConnectFailReason::ConnectFailed:
+		return LOCTEXT("FailConnect", "방이 가득 찼거나 닫혔을 수 있어요");
+	case EDDConnectFailReason::TravelFailed:
+		return LOCTEXT("FailTravel", "이동 중 문제가 생겼어요. 다시 시도해 주세요");
+	default:
+		return LOCTEXT("FailUnknown", "연결에 문제가 생겼어요");
+	}
+}
+
 APlayerController* UDDUISubsystem::GetOwningPlayerController() const
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	return LocalPlayer ? LocalPlayer->GetPlayerController(LocalPlayer->GetWorld()) : nullptr;
 }
+
+void UDDUISubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
+{
+	if (LoadedWorld && IsMyWorld(LoadedWorld))   // PIE: 다른 창의 맵 로드는 무시
+	{
+		HandleArrivedAtWorld(LoadedWorld);
+	}
+}
+
+void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
+{
+	if (!World || World == LastArrivedWorld.Get())
+	{
+		return;   // 같은 레벨 중복 처리 방지
+	}
+	LastArrivedWorld = World;
+
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s"), *World->GetMapName());
+
+	// 이전 레벨의 화면과 팝업을 직접 닫기
+	if (CurrentScreenWidget)
+	{
+		CurrentScreenWidget->RemoveFromParent();
+	}
+	for (UDDBaseWidget* Popup : PopupStack)
+	{
+		if (Popup)
+		{
+			Popup->RemoveFromParent();
+		}
+	}
+
+	UnbindGameData();
+	CurrentScreen = EDDScreen::None;
+	CurrentScreenWidget = nullptr;
+	PopupStack.Empty();
+
+	BindGameData();
+	RefreshScreen();
+
+	bIsLeaving = false;
+	ShowPendingFailReason();
+}
+
 
 #if !UE_BUILD_SHIPPING
 void UDDUISubsystem::DebugForceScreen(EDDScreen NewScreen)

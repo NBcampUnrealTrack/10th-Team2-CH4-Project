@@ -11,6 +11,7 @@ enum class EDDScreen : uint8
     Main        UMETA(DisplayName = "메인"),
     Connecting  UMETA(DisplayName = "접속 대기"),
     Lobby       UMETA(DisplayName = "로비"),
+    Waiting     UMETA(DisplayName = "도착 대기"),
     InGame      UMETA(DisplayName = "인게임 HUD"),
     Spectate    UMETA(DisplayName = "관전"),
     Result      UMETA(DisplayName = "결과")
@@ -32,4 +33,17 @@ enum class EDDNameInputMode : uint8
 {
     Create,   // 방 만들기
     Join      // 참가
+};
+
+// 접속 / 연결 실패 사유 (메인으로 돌아온 뒤 알림에 사용)
+UENUM()
+enum class EDDConnectFailReason : uint8
+{
+    None,
+    ConnectionLost,    // 호스트와 연결 끊김
+    VersionMismatch,   // 빌드 / 버전이 다름
+    ListenFailed,      // 방을 열지 못함 (호스트)
+    ConnectFailed,     // 접속 실패, 거부
+    TravelFailed,      // 레벨 이동 실패
+    Unknown
 };

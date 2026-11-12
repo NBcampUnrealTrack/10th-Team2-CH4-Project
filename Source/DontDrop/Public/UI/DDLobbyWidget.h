@@ -37,7 +37,7 @@ protected:
     UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ReadyButton;
     UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ReadyCountText;
     UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> ChangeEquipmentButton;
-    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> LeaveButton;
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UButton> LeaveButton;
     UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UWidget> WaitingText;   // 참가자용 안내
 
 
@@ -54,4 +54,7 @@ private:
 
     UFUNCTION()
     void HandleStartClicked();
+
+    UFUNCTION()
+    void HandleLeaveClicked();
 };
