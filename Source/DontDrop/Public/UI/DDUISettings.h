@@ -6,6 +6,8 @@
 #include "DDUISettings.generated.h"
 
 class UDDBaseWidget;
+class UInputMappingContext;
+class UInputAction;
 //class UDDEventBannerWidjet;
 
 
@@ -51,4 +53,21 @@ public:
     // 메인 레벨
     UPROPERTY(Config, EditAnywhere, Category = "Level")
     TSoftObjectPtr<UWorld> MainMenuLevel;
+
+    // UI 전용 입력
+    UPROPERTY(Config, EditAnywhere, Category = "Input")
+    TSoftObjectPtr<UInputMappingContext> UIMappingContext;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Input")
+    int32 UIMappingPriority = 1;   // 팀 IMC(0)보다 높게
+
+    UPROPERTY(Config, EditAnywhere, Category = "Input")
+    TSoftObjectPtr<UInputAction> MenuAction;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Input")
+    TSoftObjectPtr<UInputAction> EquipmentAction;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Input")
+    TSoftObjectPtr<UInputAction> ReadyAction;
+
 };

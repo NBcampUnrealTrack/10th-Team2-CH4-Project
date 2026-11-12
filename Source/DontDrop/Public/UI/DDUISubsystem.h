@@ -101,6 +101,13 @@ private:
 	TWeakObjectPtr<UWorld> LastArrivedWorld;
 	FDelegateHandle PostLoadMapHandle;
 
+	void BindUIInput(APlayerController* PlayerController);
+	void HandleMenuInput();
+	void HandleEquipmentInput();
+	void HandleReadyInput();
+
+	TWeakObjectPtr<UInputComponent> BoundInputComponent;
+
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
 };

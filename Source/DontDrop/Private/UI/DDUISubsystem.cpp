@@ -8,6 +8,10 @@
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectGlobals.h" 
 #include "Engine/Engine.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -582,6 +586,85 @@ void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
 
 	bIsLeaving = false;
 	ShowPendingFailReason();
+
+	BindUIInput(GetOwningPlayerController());
+}
+
+void UDDUISubsystem::BindUIInput(APlayerController* PlayerController)
+{
+	if (!PlayerController || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	const UDDUISettings* Settings = GetDefault<UDDUISettings>();
+
+	// 1. UI 입력 설정(IMC) 등록
+	if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
+		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		UInputMappingContext* Context = Settings->UIMappingContext.LoadSynchronous();
+		if (Context && !InputSubsystem->HasMappingContext(Context))
+		{
+			InputSubsystem->AddMappingContext(Context, Settings->UIMappingPriority);
+		}
+	}
+
+	// 2. 입력 액션 연결
+	UEnhancedInputComponent* InputComponent = Cast<UEnhancedInputComponent>(PlayerController->InputComponent);
+	if (!InputComponent)
+	{
+		// 클라이언트는 InputComponent가 한 박자 늦게 만들어질 수 있음 → 다음 틱에 다시
+		TWeakObjectPtr<APlayerController> WeakController = PlayerController;
+		PlayerController->GetWorldTimerManager().SetTimerForNextTick([this, WeakController]()
+		{
+			BindUIInput(WeakController.Get());
+		});
+		return;
+	}
+
+	if (InputComponent == BoundInputComponent.Get())
+	{
+		return;   // 같은 InputComponent에 두 번 연결하지 않음
+	}
+	BoundInputComponent = InputComponent;
+
+	if (UInputAction* Action = Settings->MenuAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleMenuInput);
+	}
+	if (UInputAction* Action = Settings->EquipmentAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleEquipmentInput);
+	}
+	if (UInputAction* Action = Settings->ReadyAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleReadyInput);
+	}
+}
+
+// 화면에 따라 반응할지 결정 (지금은 로그만, 2-2부터 기능 연결)
+void UDDUISubsystem::HandleMenuInput()
+{
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleMenuInput] Screen: %s"), *UEnum::GetValueAsString(CurrentScreen));
+}
+
+void UDDUISubsystem::HandleEquipmentInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby)
+	{
+		return;   // 장비는 로비에서만
+	}
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleEquipmentInput]"));
+}
+
+void UDDUISubsystem::HandleReadyInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby)
+	{
+		return;   // 준비는 로비에서만
+	}
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleReadyInput]"));
 }
 
 
