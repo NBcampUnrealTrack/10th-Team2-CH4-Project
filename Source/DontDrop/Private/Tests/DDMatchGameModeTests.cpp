@@ -11,6 +11,10 @@
 #include "System/DDMatchTravelSubsystem.h"
 #include "TimerManager.h"
 #include "Character/DontDropPlayerController.h"
+#include "System/DDLobbyGameMode.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerStart.h"
+#include "UObject/UnrealType.h"
 
 struct FDDMatchTestAccess
 {
@@ -79,6 +83,43 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSoloMatchTest, "DontDrop.Match.SoloLifecycle
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDInitialCameraTest, "DontDrop.Match.InitialPawnCamera",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDLobbyResetTest, "DontDrop.Match.LobbySpectatorReset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDDLobbyResetTest::RunTest(const FString& Parameters)
+{
+	FMatchWorld Match(0);
+	UClass* PCClass = LoadClass<ADontDropPlayerController>(nullptr,
+		TEXT("/Game/Characters/Blueprint/BP_DontDropPlayerController.BP_DontDropPlayerController_C"));
+	if (!TestNotNull(TEXT("Project controller class exists"), PCClass)) return false;
+	ADDLobbyGameMode* Lobby = Match.World->SpawnActor<ADDLobbyGameMode>();
+	TestNotNull(TEXT("Lobby has a character class configured"), Lobby->GetDefaultPawnClassForController(nullptr));
+	// Use a plain pawn in this rules test, independent of equipment/animation assets.
+	FindFProperty<FClassProperty>(ADDLobbyGameMode::StaticClass(), TEXT("LobbyCharacterClass"))->SetObjectPropertyValue_InContainer(Lobby, APawn::StaticClass());
+	Match.World->SpawnActor<APlayerStart>();
+	ACameraActor* Camera = Match.World->SpawnActor<ACameraActor>();
+	Camera->Tags.Add(TEXT("LobbyCamera"));
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		ADontDropPlayerController* PC = Match.World->SpawnActor<ADontDropPlayerController>(PCClass);
+		if (!PC->PlayerState) PC->PlayerState = Match.World->SpawnActor<APlayerState>();
+		PC->PlayerState->SetPlayerId(10 + Index);
+		PC->PlayerState->SetPlayerName(FString::Printf(TEXT("Returning%d"), Index));
+		PC->StartSpectatingOnly();
+		PC->bAutoManageActiveCameraTarget = false;
+		TestTrue(TEXT("Fixture starts as eliminated spectator"), PC->PlayerState->IsOnlyASpectator());
+		Lobby->HandleStartingNewPlayer_Implementation(PC);
+		TestFalse(TEXT("Returning player is eligible for lobby roster"), PC->PlayerState->IsOnlyASpectator());
+		TestFalse(TEXT("Spectator flag cleared"), PC->PlayerState->IsSpectator());
+		TestTrue(TEXT("Free spectator state ended"), PC->IsInState(NAME_Playing));
+		TestNull(TEXT("No free-flying spectator pawn remains"), PC->GetSpectatorPawn());
+		TestNotNull(TEXT("Lobby spawns a controlled pawn"), static_cast<APawn*>(PC->GetPawn()));
+		TestEqual(TEXT("Lobby follows own pawn rather than fixed camera"), PC->GetViewTarget(), static_cast<AActor*>(PC->GetPawn()));
+		Match.Mode->ReportPlayerReady(PC, PC->GetPawn());
+	}
+	TestTrue(TEXT("Previously eliminated players can start the next match"), Match.Mode->RequestStartRound());
+	return true;
+}
 
 bool FDDInitialCameraTest::RunTest(const FString& Parameters)
 {

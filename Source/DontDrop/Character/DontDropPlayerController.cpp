@@ -15,6 +15,26 @@
 #include "InputCoreTypes.h"
 #include "Net/UnrealNetwork.h"
 
+void ADontDropPlayerController::ClientEnterLobby_Implementation()
+{
+	MatchSpectateTarget = nullptr;
+	ReportedReadyPawn.Reset();
+	ChangeState(NAME_Playing); 
+	if (bMatchInputLocked)
+	{
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+		bMatchInputLocked = false;
+	}
+	bAutoManageActiveCameraTarget = true;
+	bAwaitingLobbyPawnCamera = true;
+	if (GetPawn())
+	{
+		SetViewTarget(GetPawn());
+		bAwaitingLobbyPawnCamera = false;
+	}
+}
+
 void ADontDropPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -65,6 +85,12 @@ void ADontDropPlayerController::SetupInputComponent()
 
 void ADontDropPlayerController::PollArenaState()
 {
+	// The owning client's pawn may replicate after the lobby-entry RPC.
+	if (bAwaitingLobbyPawnCamera && GetPawn())
+	{
+		SetViewTarget(GetPawn());
+		bAwaitingLobbyPawnCamera = false;
+	}
 	ADDGameState* State = GetWorld()->GetGameState<ADDGameState>();
 	if (!State || !PlayerState) return;
 	const FMatchStateData Data = State->GetMatchData();
@@ -97,6 +123,7 @@ void ADontDropPlayerController::PollArenaState()
 
 void ADontDropPlayerController::StartMatchPolling()
 {
+	bAwaitingLobbyPawnCamera = false;
 	ReportedReadyPawn.Reset();
 	if (bMatchInputLocked)
 	{

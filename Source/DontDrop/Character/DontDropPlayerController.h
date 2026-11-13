@@ -19,6 +19,8 @@ class ADontDropPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	UFUNCTION(Client, Reliable)
+	void ClientEnterLobby();
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	void SetMatchSpectateTarget(APawn* Target);
 	virtual void PostSeamlessTravel() override;
@@ -51,6 +53,7 @@ private:
 	FTimerHandle MatchPollTimer;
 	TWeakObjectPtr<APawn> ReportedReadyPawn;
 	bool bMatchInputLocked = false;
+	bool bAwaitingLobbyPawnCamera = false;
 	void PollArenaState();
 	void StartMatchPolling();
 	UFUNCTION(Server, Reliable)

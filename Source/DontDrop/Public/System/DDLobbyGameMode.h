@@ -11,10 +11,14 @@ class DONTDROP_API ADDLobbyGameMode : public AGameModeBase
 
 public:
     ADDLobbyGameMode();
+	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
+	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 
     bool StartGame(); // 서버 전용: 접속한 모두와 게임 맵으로 이동
 
 private:
+	UPROPERTY(EditDefaultsOnly, Category = "Lobby")
+	TSubclassOf<APawn> LobbyCharacterClass;
     bool bIsTraveling = false;
     
 };

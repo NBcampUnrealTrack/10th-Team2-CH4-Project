@@ -3,11 +3,35 @@
 #include "System/DDMatchTravelSubsystem.h" 
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
+#include "Character/DontDropPlayerController.h"
+#include "UObject/ConstructorHelpers.h"
+
+void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
+{
+	if (!IsValid(NewPlayer) || !NewPlayer->PlayerState) return;
+	NewPlayer->PlayerState->SetIsOnlyASpectator(false);
+	NewPlayer->PlayerState->SetIsSpectator(false);
+	NewPlayer->PlayerState->ForceNetUpdate();
+	NewPlayer->ChangeState(NAME_Playing);
+	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+	if (ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(NewPlayer))
+	{
+		PC->SetMatchSpectateTarget(nullptr);
+		PC->ClientEnterLobby();
+	}
+	else NewPlayer->ClientGotoState(NAME_Playing);
+}
 
 ADDLobbyGameMode::ADDLobbyGameMode()
 {
     bUseSeamlessTravel = true;
-    DefaultPawnClass = nullptr;   // 로비에서는 캐릭터가 필요 없음. 로비 방식 변경 시 변경
+	static ConstructorHelpers::FClassFinder<APawn> Character(TEXT("/Game/Characters/Blueprint/BP_DontDropCharacter"));
+	if (Character.Succeeded()) LobbyCharacterClass = Character.Class;
+}
+
+UClass* ADDLobbyGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
+{
+	return LobbyCharacterClass ? LobbyCharacterClass.Get() : Super::GetDefaultPawnClassForController_Implementation(InController);
 }
 
 bool ADDLobbyGameMode::StartGame()
@@ -18,9 +42,9 @@ bool ADDLobbyGameMode::StartGame()
     }
 
     const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
-    UDDMatchTravelSubsystem* TravelSubsystem = GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>();
+    UDDMatchTravelSubsystem* TravelSubsystem = GameInstance ? GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>() : nullptr;
 
-    if (!GameInstance)
+    if (!HasAuthority() || !GameInstance || !TravelSubsystem || !GameState)
     {
         return false;
     }
@@ -41,6 +65,12 @@ bool ADDLobbyGameMode::StartGame()
     bIsTraveling = true;
     const FString TravelURL = FString::Printf(TEXT("%s?listen"), *GameInstance->GameLevelName.ToString());
     UE_LOG(LogTemp, Log, TEXT("[DDLobbyGameMode::StartGame] ServerTravel: %s"), *TravelURL);
-    GetWorld()->ServerTravel(TravelURL);
+    if (!GetWorld()->ServerTravel(TravelURL))
+    {
+        bIsTraveling = false;
+        TravelSubsystem->ClearPendingMatch();
+        UE_LOG(LogTemp, Error, TEXT("Lobby ServerTravel rejected: %s"), *TravelURL);
+        return false;
+    }
     return true;
 }
