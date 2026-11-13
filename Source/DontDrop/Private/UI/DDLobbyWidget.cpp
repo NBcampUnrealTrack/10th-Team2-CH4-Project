@@ -58,11 +58,25 @@ void UDDLobbyWidget::RefreshLobby()
     const APlayerController* PlayerController = GetOwningPlayer();
     const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
     const bool bMyReady = MyPlayerState && MyPlayerState->IsLobbyReady();
+    const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>();
+    const float CountdownEndTime = LobbyGameState ? LobbyGameState->GetStartCountdownEndTime() : -1.f;
 
-    ActionHintText->SetText(FText::Format(
-        bMyReady ? LOCTEXT("CancelReady", "[F] 준비 취소 ({0} / {1})") : LOCTEXT("SetReady", "[F] 준비 ({0} / {1})"),
-        FText::AsNumber(ReadyCount),
-        FText::AsNumber(Entries.Num())));
+    if (CountdownEndTime >= 0.f)
+    {
+        // 카운트다운 중
+        const int32 RemainingSeconds = FMath::Max(0,
+            FMath::CeilToInt(CountdownEndTime - LobbyGameState->GetServerWorldTimeSeconds()));
+        ActionHintText->SetText(FText::Format(
+            LOCTEXT("Countdown", "{0}초 후 시작 · [F] 준비 취소"), FText::AsNumber(RemainingSeconds)));
+    }
+    else
+    {
+        // 기존: "[F] 준비 (n / m)" / "[F] 준비 취소 (n / m)"
+        ActionHintText->SetText(FText::Format(
+            bMyReady ? LOCTEXT("CancelReady", "[F] 준비 취소 ({0} / {1})") : LOCTEXT("SetReady", "[F] 준비 ({0} / {1})"),
+            FText::AsNumber(ReadyCount),
+            FText::AsNumber(Entries.Num())));
+    }
 }
 
 #undef LOCTEXT_NAMESPACE

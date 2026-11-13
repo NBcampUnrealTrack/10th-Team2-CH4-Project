@@ -14,4 +14,13 @@ void ADDLobbyGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ADDLobbyGameState, HostPlayerState);
+    DOREPLIFETIME(ADDLobbyGameState, StartCountdownEndServerTime);
+}
+
+void ADDLobbyGameState::SetStartCountdownEndTime(float InEndServerTime)
+{
+    if (HasAuthority())
+    {
+        StartCountdownEndServerTime = InEndServerTime;
+    }
 }

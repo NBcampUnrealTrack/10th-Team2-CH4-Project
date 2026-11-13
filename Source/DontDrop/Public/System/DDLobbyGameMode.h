@@ -20,8 +20,18 @@ protected:
 
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     int32 MinParticipantsToStart = 2;   // 서준님 PrepareMatchFromLobby 최소 인원과 맞춤
+    
+    virtual void Logout(AController* Exiting) override;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Lobby")
+    float StartCountdownSeconds = 3.f;
 
 private:
     bool bIsTraveling = false;
-    
+
+    void StartCountdown();
+    void CancelCountdown();
+    void HandleCountdownFinished();
+
+    FTimerHandle StartCountdownTimerHandle;
 };

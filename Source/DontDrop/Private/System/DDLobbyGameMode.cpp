@@ -5,6 +5,7 @@
 #include "System/DDLobbyPlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "TimerManager.h"
 
 ADDLobbyGameMode::ADDLobbyGameMode()
 {
@@ -26,6 +27,8 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
     }
 
     Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+
+    HandleLobbyReadyChanged(); 
 }
 
 bool ADDLobbyGameMode::StartGame()
@@ -84,14 +87,66 @@ void ADDLobbyGameMode::HandleLobbyReadyChanged()
         }
     }
 
-    UE_LOG(LogTemp, Log, TEXT("[DDLobbyGameMode::HandleLobbyReadyChanged] Ready %d / %d"), ReadyCount, TotalCount);
-
-    // TODO: 바로 시작 대신 카운트다운
-    if (TotalCount >= MinParticipantsToStart && ReadyCount == TotalCount)
+    const bool bAllReady = (TotalCount >= MinParticipantsToStart && ReadyCount == TotalCount);
+    if (bAllReady)
     {
-        if (!StartGame())
+        StartCountdown();
+    }
+    else
+    {
+        CancelCountdown();
+    }
+}
+
+void ADDLobbyGameMode::Logout(AController* Exiting)
+{
+    Super::Logout(Exiting);
+
+    // 나간 플레이어의 PlayerState가 목록에서 빠진 뒤에 다시 판단
+    GetWorldTimerManager().SetTimerForNextTick(this, &ADDLobbyGameMode::HandleLobbyReadyChanged);
+}
+
+void ADDLobbyGameMode::StartCountdown()
+{
+    if (GetWorldTimerManager().IsTimerActive(StartCountdownTimerHandle))
+    {
+        return;   // 이미 진행 중
+    }
+
+    if (ADDLobbyGameState* LobbyGameState = GetGameState<ADDLobbyGameState>())
+    {
+        LobbyGameState->SetStartCountdownEndTime(LobbyGameState->GetServerWorldTimeSeconds() + StartCountdownSeconds);
+    }
+    GetWorldTimerManager().SetTimer(StartCountdownTimerHandle, this,
+        &ADDLobbyGameMode::HandleCountdownFinished, StartCountdownSeconds, false);
+
+    UE_LOG(LogTemp, Log, TEXT("[DDLobbyGameMode::StartCountdown] %.1f sec"), StartCountdownSeconds);
+}
+
+void ADDLobbyGameMode::CancelCountdown()
+{
+    if (!GetWorldTimerManager().IsTimerActive(StartCountdownTimerHandle))
+    {
+        return;
+    }
+
+    GetWorldTimerManager().ClearTimer(StartCountdownTimerHandle);
+    if (ADDLobbyGameState* LobbyGameState = GetGameState<ADDLobbyGameState>())
+    {
+        LobbyGameState->SetStartCountdownEndTime(-1.f);
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("[DDLobbyGameMode::CancelCountdown]"));
+}
+
+void ADDLobbyGameMode::HandleCountdownFinished()
+{
+    if (!StartGame())
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[DDLobbyGameMode::HandleCountdownFinished] StartGame failed"));
+        if (ADDLobbyGameState* LobbyGameState = GetGameState<ADDLobbyGameState>())
         {
-            UE_LOG(LogTemp, Warning, TEXT("[DDLobbyGameMode::HandleLobbyReadyChanged] StartGame failed"));
+            LobbyGameState->SetStartCountdownEndTime(-1.f);
         }
     }
 }

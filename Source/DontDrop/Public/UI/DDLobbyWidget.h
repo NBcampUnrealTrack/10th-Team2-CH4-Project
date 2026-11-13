@@ -20,7 +20,7 @@ protected:
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> ActionHintText;   // 하단 안내
 
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
-    float RefreshInterval = 0.5f;
+    float RefreshInterval = 0.2f;
 
 private:
     void RefreshLobby();   // TODO: 로비 GameState 알림 방식으로 변경
