@@ -38,6 +38,7 @@ public:
 	void CancelConnecting();                            // 요청 취소 + 메인 화면
 	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
 	void LeaveSession();							 // 로비 or 게임에서 메인으로 나가기
+	EDDScreen GetCurrentScreen() const { return CurrentScreen; }
 	
 
 #if !UE_BUILD_SHIPPING

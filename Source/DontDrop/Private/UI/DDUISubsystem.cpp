@@ -419,14 +419,24 @@ void UDDUISubsystem::ApplyInputMode()
 		|| CurrentScreen == EDDScreen::Waiting);
 	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
 
-	// 팝업이 하나라도 있으면 무조건 UI 입력모드
-	if (bUseGameInput)
+	if (bIsGameScreen && PopupStack.IsEmpty())
 	{
+		// 게임 화면: 게임 입력만
 		PlayerController->SetInputMode(FInputModeGameOnly());
 		PlayerController->SetShowMouseCursor(false);
 	}
+	else if (bIsGameScreen)
+	{
+		// 게임 화면 + 팝업: 캐릭터 조작 유지 + 커서로 팝업 클릭 (UX 1번)
+		FInputModeGameAndUI InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		PlayerController->SetInputMode(InputMode);
+		PlayerController->SetShowMouseCursor(true);
+	}
 	else
 	{
+		// 메뉴 화면: UI 입력만
 		FInputModeUIOnly InputMode;
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PlayerController->SetInputMode(InputMode);
@@ -646,7 +656,23 @@ void UDDUISubsystem::BindUIInput(APlayerController* PlayerController)
 // 화면에 따라 반응할지 결정 (지금은 로그만, 2-2부터 기능 연결)
 void UDDUISubsystem::HandleMenuInput()
 {
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleMenuInput] Screen: %s"), *UEnum::GetValueAsString(CurrentScreen));
+	// 1. 팝업이 열려 있으면 ESC = 가장 위 팝업 닫기
+	if (!PopupStack.IsEmpty())
+	{
+		CloseTopPopup();
+		return;
+	}
+
+	// 2. 설정을 열 수 있는 화면에서만
+	const bool bCanOpenSettings = (CurrentScreen == EDDScreen::Lobby
+		|| CurrentScreen == EDDScreen::Waiting
+		|| CurrentScreen == EDDScreen::InGame
+		|| CurrentScreen == EDDScreen::Spectate);
+
+	if (bCanOpenSettings)
+	{
+		ShowPopup(EDDPopup::Settings);
+	}
 }
 
 void UDDUISubsystem::HandleEquipmentInput()
