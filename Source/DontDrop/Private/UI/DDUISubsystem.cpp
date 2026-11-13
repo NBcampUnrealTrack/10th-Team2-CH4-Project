@@ -4,6 +4,7 @@
 #include "UI/DDNoticePopupWidget.h" 
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
+#include "System/DDLobbyGameMode.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectGlobals.h" 
@@ -414,7 +415,8 @@ void UDDUISubsystem::ApplyInputMode()
 		return;
 	}
 
-	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame
+	const bool bIsGameScreen = (CurrentScreen == EDDScreen::Lobby
+		|| CurrentScreen == EDDScreen::InGame
 		|| CurrentScreen == EDDScreen::Spectate
 		|| CurrentScreen == EDDScreen::Waiting);
 	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
@@ -684,13 +686,26 @@ void UDDUISubsystem::HandleEquipmentInput()
 	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleEquipmentInput]"));
 }
 
+// F 키: 임시로 호스트 게임 시작
 void UDDUISubsystem::HandleReadyInput()
 {
-	if (CurrentScreen != EDDScreen::Lobby)
+	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
 	{
-		return;   // 준비는 로비에서만
+		return;   // 로비에서, 팝업이 없을 때만
 	}
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleReadyInput]"));
+
+	// TODO (3단계): 준비 / 준비 취소로 교체
+	UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
+	if (!LobbyGameMode)
+	{
+		return;   // 참가자는 아직 할 일 없음
+	}
+
+	if (!LobbyGameMode->StartGame())
+	{
+		ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
+	}
 }
 
 
