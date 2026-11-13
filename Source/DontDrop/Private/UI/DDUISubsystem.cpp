@@ -5,6 +5,7 @@
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyPlayerState.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectGlobals.h" 
@@ -694,18 +695,25 @@ void UDDUISubsystem::HandleReadyInput()
 		return;   // 로비에서, 팝업이 없을 때만
 	}
 
-	// TODO (3단계): 준비 / 준비 취소로 교체
-	UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
-	ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
-	if (!LobbyGameMode)
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+	if (LobbyPlayerState)
 	{
-		return;   // 참가자는 아직 할 일 없음
+		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
 	}
 
-	if (!LobbyGameMode->StartGame())
-	{
-		ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
-	}
+	// TODO (3단계): 준비 / 준비 취소로 교체
+	//UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	//ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
+	//if (!LobbyGameMode)
+	//{
+	//	return;   // 참가자는 아직 할 일 없음
+	//}
+
+	//if (!LobbyGameMode->StartGame())
+	//{
+	//	ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
+	//}
 }
 
 

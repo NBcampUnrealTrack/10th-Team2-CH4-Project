@@ -1,10 +1,8 @@
-﻿// DDLobbyWidget.cpp
-#include "UI/DDLobbyWidget.h"
+﻿#include "UI/DDLobbyWidget.h"
 #include "UI/DDPlayerListWidget.h"
-#include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyGameState.h"
+#include "System/DDLobbyPlayerState.h"
 #include "Components/TextBlock.h"
-#include "GameFramework/GameStateBase.h"
-#include "GameFramework/PlayerState.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "DDLobby"
@@ -29,25 +27,42 @@ void UDDLobbyWidget::UnbindData()
 
 void UDDLobbyWidget::RefreshLobby()
 {
-    // 플레이어 목록 (Todo: 호스트, 준비 표시)
     TArray<FDDPlayerListEntry> Entries;
-    if (const AGameStateBase* GameState = GetWorld()->GetGameState())
+    int32 ReadyCount = 0;
+
+    if (const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>())
     {
-        for (const APlayerState* PlayerState : GameState->PlayerArray)
+        const APlayerState* HostPlayerState = LobbyGameState->GetHostPlayerState();
+        for (const APlayerState* PlayerState : LobbyGameState->PlayerArray)
         {
-            if (PlayerState)
+            const ADDLobbyPlayerState* LobbyPlayerState = Cast<ADDLobbyPlayerState>(PlayerState);
+            if (!LobbyPlayerState)
             {
-                Entries.AddDefaulted_GetRef().PlayerName = PlayerState->GetPlayerName();
+                continue;
+            }
+
+            FDDPlayerListEntry& Entry = Entries.AddDefaulted_GetRef();
+            Entry.PlayerName = LobbyPlayerState->GetPlayerName();
+            Entry.bIsHost = (LobbyPlayerState == HostPlayerState);
+
+            if (LobbyPlayerState->IsLobbyReady())
+            {
+                Entry.StatusText = LOCTEXT("Ready", "준비 완료");
+                ++ReadyCount;
             }
         }
     }
     PlayerList->SetEntries(Entries);
 
-    // 하단 안내 (임시: 호스트는 F로 시작)
-    const bool bIsHost = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>() != nullptr;
-    ActionHintText->SetText(bIsHost
-        ? LOCTEXT("HostStart", "[F] 게임 시작")
-        : LOCTEXT("WaitHost", "호스트가 시작하기를 기다리는 중"));
+    // 하단 안내: 내 준비 상태 + 전체 준비 인원
+    const APlayerController* PlayerController = GetOwningPlayer();
+    const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+    const bool bMyReady = MyPlayerState && MyPlayerState->IsLobbyReady();
+
+    ActionHintText->SetText(FText::Format(
+        bMyReady ? LOCTEXT("CancelReady", "[F] 준비 취소 ({0} / {1})") : LOCTEXT("SetReady", "[F] 준비 ({0} / {1})"),
+        FText::AsNumber(ReadyCount),
+        FText::AsNumber(Entries.Num())));
 }
 
 #undef LOCTEXT_NAMESPACE
