@@ -572,6 +572,12 @@ void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
 	{
 		return;   // 같은 레벨 중복 처리 방지
 	}
+
+	if (!GetOwningPlayerController())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s: no PlayerController yet"), *World->GetMapName());
+		return;
+	}
 	LastArrivedWorld = World;
 
 	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s"), *World->GetMapName());
