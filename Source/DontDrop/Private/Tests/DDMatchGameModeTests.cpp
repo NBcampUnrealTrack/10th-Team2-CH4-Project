@@ -18,6 +18,7 @@
 
 struct FDDMatchTestAccess
 {
+	static void PollController(ADontDropPlayerController* PC) { PC->PollArenaState(); }
 	static float ReturnDelay(ADDMatchGameMode* Mode) { return Mode->GetWorldTimerManager().GetTimerRemaining(Mode->ReturnLobbyTimer); }
 	static void SetState(ADDMatchGameMode* Mode, ADDGameState* State) { Mode->GameState = State; }
 	static void Flush(ADDMatchGameMode* Mode) { Mode->ProcessPendingEliminations(); }
@@ -108,6 +109,8 @@ bool FDDLobbyResetTest::RunTest(const FString& Parameters)
 		PC->StartSpectatingOnly();
 		PC->bAutoManageActiveCameraTarget = false;
 		TestTrue(TEXT("Fixture starts as eliminated spectator"), PC->PlayerState->IsOnlyASpectator());
+		PC->SetIgnoreMoveInput(true);
+		PC->SetIgnoreMoveInput(true);
 		Lobby->HandleStartingNewPlayer_Implementation(PC);
 		TestFalse(TEXT("Returning player is eligible for lobby roster"), PC->PlayerState->IsOnlyASpectator());
 		TestFalse(TEXT("Spectator flag cleared"), PC->PlayerState->IsSpectator());
@@ -115,6 +118,19 @@ bool FDDLobbyResetTest::RunTest(const FString& Parameters)
 		TestNull(TEXT("No free-flying spectator pawn remains"), PC->GetSpectatorPawn());
 		TestNotNull(TEXT("Lobby spawns a controlled pawn"), static_cast<APawn*>(PC->GetPawn()));
 		TestEqual(TEXT("Lobby follows own pawn rather than fixed camera"), PC->GetViewTarget(), static_cast<AActor*>(PC->GetPawn()));
+		TestFalse(TEXT("Lobby clears stacked movement locks"), PC->IsMoveInputIgnored());
+		FDDMatchTestAccess::PollController(PC);
+		TestFalse(TEXT("Arena polling cannot re-lock lobby input"), PC->IsMoveInputIgnored());
+		APawn* OldLobbyPawn = PC->GetPawn();
+		PC->UnPossess();
+		PC->ClientEnterLobby();
+		PC->SetIgnoreMoveInput(true);
+		APawn* LatePawn = Match.World->SpawnActor<APawn>();
+		PC->Possess(LatePawn);
+		PC->AcknowledgePossession(LatePawn);
+		TestFalse(TEXT("Late pawn acknowledgement restores movement"), PC->IsMoveInputIgnored());
+		TestEqual(TEXT("Late pawn becomes view target"), PC->GetViewTarget(), static_cast<AActor*>(LatePawn));
+		OldLobbyPawn->Destroy();
 		Match.Mode->ReportPlayerReady(PC, PC->GetPawn());
 	}
 	TestTrue(TEXT("Previously eliminated players can start the next match"), Match.Mode->RequestStartRound());

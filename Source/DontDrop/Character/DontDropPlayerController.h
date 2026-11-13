@@ -25,6 +25,7 @@ public:
 	void SetMatchSpectateTarget(APawn* Target);
 	virtual void PostSeamlessTravel() override;
 	virtual void ReceivedPlayer() override;
+	virtual void AcknowledgePossession(APawn* P) override;
 	// Call after additional local BP initialization when automatic readiness is disabled.
 	UFUNCTION(BlueprintCallable, Category = "Match")
 	void NotifyArenaReady();
@@ -46,6 +47,7 @@ protected:
 	virtual void SetupInputComponent() override;
 
 private:
+	friend struct FDDMatchTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_MatchSpectateTarget)
 	TObjectPtr<APawn> MatchSpectateTarget;
 	UFUNCTION()
@@ -54,6 +56,9 @@ private:
 	TWeakObjectPtr<APawn> ReportedReadyPawn;
 	bool bMatchInputLocked = false;
 	bool bAwaitingLobbyPawnCamera = false;
+	TWeakObjectPtr<UWorld> LobbyWorld;
+	TWeakObjectPtr<APawn> InitializedLobbyPawn;
+	void FinishLobbyPossession();
 	void PollArenaState();
 	void StartMatchPolling();
 	UFUNCTION(Server, Reliable)

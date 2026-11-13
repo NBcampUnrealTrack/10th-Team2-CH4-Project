@@ -14,9 +14,12 @@
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Net/UnrealNetwork.h"
+#include "System/DDLobbyGameMode.h"
 
 void ADontDropPlayerController::ClientEnterLobby_Implementation()
 {
+	LobbyWorld = GetWorld();
+	InitializedLobbyPawn.Reset();
 	MatchSpectateTarget = nullptr;
 	ReportedReadyPawn.Reset();
 	ChangeState(NAME_Playing); 
@@ -28,11 +31,26 @@ void ADontDropPlayerController::ClientEnterLobby_Implementation()
 	}
 	bAutoManageActiveCameraTarget = true;
 	bAwaitingLobbyPawnCamera = true;
-	if (GetPawn())
-	{
-		SetViewTarget(GetPawn());
-		bAwaitingLobbyPawnCamera = false;
-	}
+	FinishLobbyPossession();
+}
+
+void ADontDropPlayerController::FinishLobbyPossession()
+{
+	APawn* LobbyPawn = GetPawn();
+	if (!IsValid(LobbyPawn) || LobbyPawn->GetController() != this || InitializedLobbyPawn.Get() == LobbyPawn) return;
+	ResetIgnoreInputFlags();
+	bMatchInputLocked = false;
+	ChangeState(NAME_Playing);
+	bAutoManageActiveCameraTarget = true;
+	SetViewTarget(LobbyPawn);
+	bAwaitingLobbyPawnCamera = false;
+	InitializedLobbyPawn = LobbyPawn;
+}
+
+void ADontDropPlayerController::AcknowledgePossession(APawn* P)
+{
+	Super::AcknowledgePossession(P);
+	if (LobbyWorld.Get() == GetWorld()) FinishLobbyPossession();
 }
 
 void ADontDropPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -85,12 +103,16 @@ void ADontDropPlayerController::SetupInputComponent()
 
 void ADontDropPlayerController::PollArenaState()
 {
-	// The owning client's pawn may replicate after the lobby-entry RPC.
-	if (bAwaitingLobbyPawnCamera && GetPawn())
+	const AGameStateBase* WorldState = GetWorld()->GetGameState();
+	if (LobbyWorld.Get() == GetWorld()
+		|| (WorldState && WorldState->GetDefaultGameMode<ADDLobbyGameMode>()))
 	{
-		SetViewTarget(GetPawn());
-		bAwaitingLobbyPawnCamera = false;
+		LobbyWorld = GetWorld();
+		FinishLobbyPossession();
+		return; // Never apply arena waiting/result input locks in the lobby.
 	}
+	// Wait for the replicated mode class before applying arena rules on remote clients.
+	if (!WorldState || !WorldState->GetDefaultGameMode<ADDMatchGameMode>()) return;
 	ADDGameState* State = GetWorld()->GetGameState<ADDGameState>();
 	if (!State || !PlayerState) return;
 	const FMatchStateData Data = State->GetMatchData();
@@ -123,6 +145,7 @@ void ADontDropPlayerController::PollArenaState()
 
 void ADontDropPlayerController::StartMatchPolling()
 {
+	if (LobbyWorld.Get() != GetWorld()) InitializedLobbyPawn.Reset();
 	bAwaitingLobbyPawnCamera = false;
 	ReportedReadyPawn.Reset();
 	if (bMatchInputLocked)
