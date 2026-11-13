@@ -124,8 +124,8 @@ void ADontDropPlayerController::PollArenaState()
 	const bool bLockInput = !bAlive;
 	if (bLockInput != bMatchInputLocked)
 	{
-		SetIgnoreMoveInput(bLockInput);
-		SetIgnoreLookInput(bLockInput);
+		//SetIgnoreMoveInput(bLockInput);
+		//SetIgnoreLookInput(bLockInput);
 		bMatchInputLocked = bLockInput;
 	}
 	if (Data.Phase == EMatchPhase::Lobby && bAutomaticallyReportArenaReady) NotifyArenaReady();
