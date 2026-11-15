@@ -10,10 +10,6 @@ TSubclassOf<APlayerController> ADDLobbyGameMode::GetPlayerControllerClassToSpawn
 {
 	// Eliminated players return as lobby participants. The engine otherwise selects
 	// ReplaySpectatorPlayerControllerClass before HandleStartingNewPlayer clears their flag.
-	UE_LOG(LogTemp, Display, TEXT("[DDLobbyTravel] Previous=%s SpectatorOnly=%d SelectedClass=%s"),
-		*GetNameSafe(PreviousPlayerController),
-		PreviousPlayerController && PreviousPlayerController->PlayerState && PreviousPlayerController->PlayerState->IsOnlyASpectator(),
-		*GetNameSafe(PlayerControllerClass.Get()));
 	return PlayerControllerClass;
 }
 

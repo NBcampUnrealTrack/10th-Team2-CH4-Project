@@ -19,8 +19,6 @@ class ADontDropPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(Exec)
-	void DDInputState();
 	UFUNCTION(Client, Reliable)
 	void ClientEnterLobby();
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -49,9 +47,6 @@ protected:
 	virtual void SetupInputComponent() override;
 
 private:
-	void LogInputState(bool bShowOnScreen);
-	UFUNCTION(Server, Reliable)
-	void ServerLogInputState();
 	friend struct FDDMatchTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_MatchSpectateTarget)
 	TObjectPtr<APawn> MatchSpectateTarget;
@@ -60,7 +55,6 @@ private:
 	FTimerHandle MatchPollTimer;
 	TWeakObjectPtr<APawn> ReportedReadyPawn;
 	bool bMatchInputLocked = false;
-	bool bAwaitingLobbyPawnCamera = false;
 	TWeakObjectPtr<UWorld> LobbyWorld;
 	TWeakObjectPtr<APawn> InitializedLobbyPawn;
 	void FinishLobbyPossession();
