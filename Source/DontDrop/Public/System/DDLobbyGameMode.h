@@ -11,6 +11,7 @@ class DONTDROP_API ADDLobbyGameMode : public AGameModeBase
 
 public:
     ADDLobbyGameMode();
+	virtual TSubclassOf<APlayerController> GetPlayerControllerClassToSpawnForSeamlessTravel(APlayerController* PreviousPlayerController) override;
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 

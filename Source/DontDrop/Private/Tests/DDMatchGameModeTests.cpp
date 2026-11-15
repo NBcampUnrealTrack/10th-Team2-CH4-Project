@@ -94,6 +94,8 @@ bool FDDLobbyResetTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Characters/Blueprint/BP_DontDropPlayerController.BP_DontDropPlayerController_C"));
 	if (!TestNotNull(TEXT("Project controller class exists"), PCClass)) return false;
 	ADDLobbyGameMode* Lobby = Match.World->SpawnActor<ADDLobbyGameMode>();
+	Lobby->PlayerControllerClass = PCClass;
+	Lobby->ReplaySpectatorPlayerControllerClass = APlayerController::StaticClass();
 	TestNotNull(TEXT("Lobby has a character class configured"), Lobby->GetDefaultPawnClassForController(nullptr));
 	// Use a plain pawn in this rules test, independent of equipment/animation assets.
 	FindFProperty<FClassProperty>(ADDLobbyGameMode::StaticClass(), TEXT("LobbyCharacterClass"))->SetObjectPropertyValue_InContainer(Lobby, APawn::StaticClass());
@@ -109,11 +111,15 @@ bool FDDLobbyResetTest::RunTest(const FString& Parameters)
 		PC->StartSpectatingOnly();
 		PC->bAutoManageActiveCameraTarget = false;
 		TestTrue(TEXT("Fixture starts as eliminated spectator"), PC->PlayerState->IsOnlyASpectator());
+		TestEqual(TEXT("Eliminated player gets the configured lobby controller before flags reset"),
+			Lobby->GetPlayerControllerClassToSpawnForSeamlessTravel(PC).Get(), PCClass);
 		PC->SetIgnoreMoveInput(true);
 		PC->SetIgnoreMoveInput(true);
 		Lobby->HandleStartingNewPlayer_Implementation(PC);
 		TestFalse(TEXT("Returning player is eligible for lobby roster"), PC->PlayerState->IsOnlyASpectator());
 		TestFalse(TEXT("Spectator flag cleared"), PC->PlayerState->IsSpectator());
+		TestEqual(TEXT("Survivors and returning spectators use the same lobby controller class"),
+			Lobby->GetPlayerControllerClassToSpawnForSeamlessTravel(PC).Get(), PCClass);
 		TestTrue(TEXT("Free spectator state ended"), PC->IsInState(NAME_Playing));
 		TestNull(TEXT("No free-flying spectator pawn remains"), PC->GetSpectatorPawn());
 		TestNotNull(TEXT("Lobby spawns a controlled pawn"), static_cast<APawn*>(PC->GetPawn()));

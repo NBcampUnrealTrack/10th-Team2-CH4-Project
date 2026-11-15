@@ -6,6 +6,17 @@
 #include "Character/DontDropPlayerController.h"
 #include "UObject/ConstructorHelpers.h"
 
+TSubclassOf<APlayerController> ADDLobbyGameMode::GetPlayerControllerClassToSpawnForSeamlessTravel(APlayerController* PreviousPlayerController)
+{
+	// Eliminated players return as lobby participants. The engine otherwise selects
+	// ReplaySpectatorPlayerControllerClass before HandleStartingNewPlayer clears their flag.
+	UE_LOG(LogTemp, Display, TEXT("[DDLobbyTravel] Previous=%s SpectatorOnly=%d SelectedClass=%s"),
+		*GetNameSafe(PreviousPlayerController),
+		PreviousPlayerController && PreviousPlayerController->PlayerState && PreviousPlayerController->PlayerState->IsOnlyASpectator(),
+		*GetNameSafe(PlayerControllerClass.Get()));
+	return PlayerControllerClass;
+}
+
 void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {
 	if (!IsValid(NewPlayer) || !NewPlayer->PlayerState) return;
