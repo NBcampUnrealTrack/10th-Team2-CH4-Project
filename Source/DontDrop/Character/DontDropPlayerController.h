@@ -19,6 +19,8 @@ class ADontDropPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	UFUNCTION(Exec)
+	void DDInputState();
 	UFUNCTION(Client, Reliable)
 	void ClientEnterLobby();
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -47,6 +49,9 @@ protected:
 	virtual void SetupInputComponent() override;
 
 private:
+	void LogInputState(bool bShowOnScreen);
+	UFUNCTION(Server, Reliable)
+	void ServerLogInputState();
 	friend struct FDDMatchTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_MatchSpectateTarget)
 	TObjectPtr<APawn> MatchSpectateTarget;

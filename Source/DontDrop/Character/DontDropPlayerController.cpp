@@ -15,6 +15,48 @@
 #include "InputCoreTypes.h"
 #include "Net/UnrealNetwork.h"
 #include "System/DDLobbyGameMode.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+
+void ADontDropPlayerController::DDInputState()
+{
+	LogInputState(true);
+	if (!HasAuthority()) ServerLogInputState();
+}
+
+void ADontDropPlayerController::ServerLogInputState_Implementation()
+{
+	LogInputState(false);
+}
+
+void ADontDropPlayerController::LogInputState(bool bShowOnScreen)
+{
+	APawn* Controlled = GetPawn();
+	const ACharacter* ControlledCharacter = Cast<ACharacter>(Controlled);
+	const UCharacterMovementComponent* Movement = ControlledCharacter ? ControlledCharacter->GetCharacterMovement() : nullptr;
+	const ULocalPlayer* Local = GetLocalPlayer();
+	UGameViewportClient* Viewport = Local ? Local->ViewportClient : nullptr;
+	const FString Details = FString::Printf(
+		TEXT("[DDInputState] Side=%s Map=%s PC=%s State=%s Pawn=%s PawnController=%s Ack=%s LocalPawn=%d Role=%d MoveIgnored=%d LookIgnored=%d MatchLock=%d Mode=%d Speed=%.1f MoveActive=%d ViewportIgnored=%d SpectatorOnly=%d PawnInput=%s"),
+		HasAuthority() ? TEXT("Server") : TEXT("Client"), *GetWorld()->GetName(), *GetClass()->GetName(), *GetStateName().ToString(),
+		*GetNameSafe(Controlled), *GetNameSafe(Controlled ? Controlled->GetController() : nullptr), *GetNameSafe(AcknowledgedPawn),
+		Controlled && Controlled->IsLocallyControlled(), Controlled ? int32(Controlled->GetLocalRole()) : -1,
+		IsMoveInputIgnored(), IsLookInputIgnored(), bMatchInputLocked,
+		Movement ? int32(Movement->MovementMode) : -1, Movement ? Movement->MaxWalkSpeed : -1.f,
+		Movement && Movement->IsActive(), Viewport && Viewport->IgnoreInput(), PlayerState && PlayerState->IsOnlyASpectator(),
+		*GetNameSafe(Controlled ? Controlled->InputComponent : nullptr));
+	UE_LOG(LogTemp, Display, TEXT("%s"), *Details);
+	if (bShowOnScreen && GEngine) GEngine->AddOnScreenDebugMessage(-1, 30.f, FColor::Yellow, Details);
+	if (const UEnhancedInputLocalPlayerSubsystem* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(Local))
+	{
+		for (const UInputMappingContext* Context : DefaultMappingContexts)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[DDInputState] Mapping=%s Applied=%d"), *GetNameSafe(Context), Context && Input->HasMappingContext(Context));
+		}
+	}
+}
 
 void ADontDropPlayerController::ClientEnterLobby_Implementation()
 {
