@@ -22,3 +22,6 @@ Saved/
 # Visual Studio cache
 .vs/
 *.ipch
+
+# Assets shared separately from Git
+/Content/Asset/
