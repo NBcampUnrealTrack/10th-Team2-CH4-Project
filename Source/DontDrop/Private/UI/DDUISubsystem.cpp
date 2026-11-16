@@ -694,19 +694,16 @@ void UDDUISubsystem::HandleEquipmentInput()
 		return;
 	}
 
-	// TODO (2단계): 장비 오버레이 열기로 교체
+	// 준비 중에는 변경 불가
 	const APlayerController* PlayerController = GetOwningPlayerController();
-	ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
-	if (!LobbyPlayerState)
+	const ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+	if (LobbyPlayerState && LobbyPlayerState->IsLobbyReady())
 	{
+		ShowNotice(LOCTEXT("EquipmentLocked", "준비를 취소해야 장비를 바꿀 수 있어요"));
 		return;
 	}
 
-	static const TArray<FName> TestArmors = { TEXT("Light"), TEXT("Medium"), TEXT("Heavy") };
-	const int32 CurrentIndex = TestArmors.IndexOfByKey(LobbyPlayerState->GetArmorId());
-	const FName NextArmor = TestArmors[(CurrentIndex + 1) % TestArmors.Num()];
-
-	LobbyPlayerState->ServerSelectEquipment(LobbyPlayerState->GetWeaponId(), NextArmor);
+	ShowPopup(EDDPopup::Equipment);
 }
 
 // F 키: 임시로 호스트 게임 시작
