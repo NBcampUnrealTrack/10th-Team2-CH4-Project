@@ -47,3 +47,12 @@ enum class EDDConnectFailReason : uint8
     TravelFailed,      // 레벨 이동 실패
     Unknown
 };
+
+// 공용 플레이어 목록의 한 줄 (로비, HUD, 관전 공통)
+struct FDDPlayerListEntry
+{
+    FString PlayerName;
+    bool bIsHost = false;
+    FText StatusText;        // "준비 완료", "탈락", "연결 끊김" 등 (비어 있으면 숨김)
+    bool bDimmed = false;    // 탈락, 연결 끊김은 흐리게
+};

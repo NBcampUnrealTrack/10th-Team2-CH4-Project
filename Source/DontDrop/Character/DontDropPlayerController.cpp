@@ -14,6 +14,42 @@
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Net/UnrealNetwork.h"
+#include "System/DDLobbyGameMode.h"
+
+void ADontDropPlayerController::ClientEnterLobby_Implementation()
+{
+	LobbyWorld = GetWorld();
+	InitializedLobbyPawn.Reset();
+	MatchSpectateTarget = nullptr;
+	ReportedReadyPawn.Reset();
+	ChangeState(NAME_Playing); 
+	if (bMatchInputLocked)
+	{
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+		bMatchInputLocked = false;
+	}
+	bAutoManageActiveCameraTarget = true;
+	FinishLobbyPossession();
+}
+
+void ADontDropPlayerController::FinishLobbyPossession()
+{
+	APawn* LobbyPawn = GetPawn();
+	if (!IsValid(LobbyPawn) || LobbyPawn->GetController() != this || InitializedLobbyPawn.Get() == LobbyPawn) return;
+	ResetIgnoreInputFlags();
+	bMatchInputLocked = false;
+	ChangeState(NAME_Playing);
+	bAutoManageActiveCameraTarget = true;
+	SetViewTarget(LobbyPawn);
+	InitializedLobbyPawn = LobbyPawn;
+}
+
+void ADontDropPlayerController::AcknowledgePossession(APawn* P)
+{
+	Super::AcknowledgePossession(P);
+	if (LobbyWorld.Get() == GetWorld()) FinishLobbyPossession();
+}
 
 void ADontDropPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -65,6 +101,16 @@ void ADontDropPlayerController::SetupInputComponent()
 
 void ADontDropPlayerController::PollArenaState()
 {
+	const AGameStateBase* WorldState = GetWorld()->GetGameState();
+	if (LobbyWorld.Get() == GetWorld()
+		|| (WorldState && WorldState->GetDefaultGameMode<ADDLobbyGameMode>()))
+	{
+		LobbyWorld = GetWorld();
+		FinishLobbyPossession();
+		return; // Never apply arena waiting/result input locks in the lobby.
+	}
+	// Wait for the replicated mode class before applying arena rules on remote clients.
+	if (!WorldState || !WorldState->GetDefaultGameMode<ADDMatchGameMode>()) return;
 	ADDGameState* State = GetWorld()->GetGameState<ADDGameState>();
 	if (!State || !PlayerState) return;
 	const FMatchStateData Data = State->GetMatchData();
@@ -76,8 +122,8 @@ void ADontDropPlayerController::PollArenaState()
 	const bool bLockInput = !bAlive;
 	if (bLockInput != bMatchInputLocked)
 	{
-		SetIgnoreMoveInput(bLockInput);
-		SetIgnoreLookInput(bLockInput);
+		//SetIgnoreMoveInput(bLockInput);
+		//SetIgnoreLookInput(bLockInput);
 		bMatchInputLocked = bLockInput;
 	}
 	if (Data.Phase == EMatchPhase::Lobby && bAutomaticallyReportArenaReady) NotifyArenaReady();
@@ -97,6 +143,7 @@ void ADontDropPlayerController::PollArenaState()
 
 void ADontDropPlayerController::StartMatchPolling()
 {
+	if (LobbyWorld.Get() != GetWorld()) InitializedLobbyPawn.Reset();
 	ReportedReadyPawn.Reset();
 	if (bMatchInputLocked)
 	{

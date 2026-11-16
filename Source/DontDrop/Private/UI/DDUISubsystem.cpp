@@ -4,10 +4,16 @@
 #include "UI/DDNoticePopupWidget.h" 
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
+#include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyPlayerState.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectGlobals.h" 
 #include "Engine/Engine.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -410,19 +416,30 @@ void UDDUISubsystem::ApplyInputMode()
 		return;
 	}
 
-	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame
+	const bool bIsGameScreen = (CurrentScreen == EDDScreen::Lobby
+		|| CurrentScreen == EDDScreen::InGame
 		|| CurrentScreen == EDDScreen::Spectate
 		|| CurrentScreen == EDDScreen::Waiting);
 	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
 
-	// 팝업이 하나라도 있으면 무조건 UI 입력모드
-	if (bUseGameInput)
+	if (bIsGameScreen && PopupStack.IsEmpty())
 	{
+		// 게임 화면: 게임 입력만
 		PlayerController->SetInputMode(FInputModeGameOnly());
 		PlayerController->SetShowMouseCursor(false);
 	}
+	else if (bIsGameScreen)
+	{
+		// 게임 화면 + 팝업: 캐릭터 조작 유지 + 커서로 팝업 클릭 (UX 1번)
+		FInputModeGameAndUI InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		PlayerController->SetInputMode(InputMode);
+		PlayerController->SetShowMouseCursor(true);
+	}
 	else
 	{
+		// 메뉴 화면: UI 입력만
 		FInputModeUIOnly InputMode;
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PlayerController->SetInputMode(InputMode);
@@ -551,13 +568,22 @@ void UDDUISubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
 
 void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
 {
-	if (!World || World == LastArrivedWorld.Get())
+	APlayerController* PlayerController = GetOwningPlayerController();
+	if (!World || !PlayerController)
 	{
-		return;   // 같은 레벨 중복 처리 방지
+		return;   // PlayerController가 없으면 PlayerControllerChanged 때 다시
+	}
+
+	// 같은 레벨이라도 PlayerController가 바뀌었으면 다시 처리 (Seamless Travel 교체 대비)
+	if (World == LastArrivedWorld.Get() && PlayerController == LastArrivedController.Get())
+	{
+		return;
 	}
 	LastArrivedWorld = World;
+	LastArrivedController = PlayerController;
 
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s"), *World->GetMapName());
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s / %s"),
+		*World->GetMapName(), *GetNameSafe(PlayerController));
 
 	// 이전 레벨의 화면과 팝업을 직접 닫기
 	if (CurrentScreenWidget)
@@ -582,6 +608,121 @@ void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
 
 	bIsLeaving = false;
 	ShowPendingFailReason();
+
+	BindUIInput(GetOwningPlayerController());
+}
+
+void UDDUISubsystem::BindUIInput(APlayerController* PlayerController)
+{
+	if (!PlayerController || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	const UDDUISettings* Settings = GetDefault<UDDUISettings>();
+
+	// 1. UI 입력 설정(IMC) 등록
+	if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
+		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		UInputMappingContext* Context = Settings->UIMappingContext.LoadSynchronous();
+		if (Context && !InputSubsystem->HasMappingContext(Context))
+		{
+			InputSubsystem->AddMappingContext(Context, Settings->UIMappingPriority);
+		}
+	}
+
+	// 2. 입력 액션 연결
+	UEnhancedInputComponent* InputComponent = Cast<UEnhancedInputComponent>(PlayerController->InputComponent);
+	if (!InputComponent)
+	{
+		// 클라이언트는 InputComponent가 한 박자 늦게 만들어질 수 있음 → 다음 틱에 다시
+		TWeakObjectPtr<APlayerController> WeakController = PlayerController;
+		PlayerController->GetWorldTimerManager().SetTimerForNextTick([this, WeakController]()
+		{
+			BindUIInput(WeakController.Get());
+		});
+		return;
+	}
+
+	if (InputComponent == BoundInputComponent.Get())
+	{
+		return;   // 같은 InputComponent에 두 번 연결하지 않음
+	}
+	BoundInputComponent = InputComponent;
+
+	if (UInputAction* Action = Settings->MenuAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleMenuInput);
+	}
+	if (UInputAction* Action = Settings->EquipmentAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleEquipmentInput);
+	}
+	if (UInputAction* Action = Settings->ReadyAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleReadyInput);
+	}
+}
+
+// 화면에 따라 반응할지 결정 (지금은 로그만, 2-2부터 기능 연결)
+void UDDUISubsystem::HandleMenuInput()
+{
+	// 1. 팝업이 열려 있으면 ESC = 가장 위 팝업 닫기
+	if (!PopupStack.IsEmpty())
+	{
+		CloseTopPopup();
+		return;
+	}
+
+	// 2. 설정을 열 수 있는 화면에서만
+	const bool bCanOpenSettings = (CurrentScreen == EDDScreen::Lobby
+		|| CurrentScreen == EDDScreen::Waiting
+		|| CurrentScreen == EDDScreen::InGame
+		|| CurrentScreen == EDDScreen::Spectate);
+
+	if (bCanOpenSettings)
+	{
+		ShowPopup(EDDPopup::Settings);
+	}
+}
+
+void UDDUISubsystem::HandleEquipmentInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby)
+	{
+		return;   // 장비는 로비에서만
+	}
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleEquipmentInput]"));
+}
+
+// F 키: 임시로 호스트 게임 시작
+void UDDUISubsystem::HandleReadyInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
+	{
+		return;   // 로비에서, 팝업이 없을 때만
+	}
+
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+	if (LobbyPlayerState)
+	{
+		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
+	}
+
+	// TODO (3단계): 준비 / 준비 취소로 교체
+	//UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	//ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
+	//if (!LobbyGameMode)
+	//{
+	//	return;   // 참가자는 아직 할 일 없음
+	//}
+
+	//if (!LobbyGameMode->StartGame())
+	//{
+	//	ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
+	//}
 }
 
 

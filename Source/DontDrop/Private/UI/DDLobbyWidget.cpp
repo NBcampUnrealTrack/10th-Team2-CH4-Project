@@ -1,51 +1,19 @@
 ﻿#include "UI/DDLobbyWidget.h"
-#include "UI/DDLobbyPlayerSlotWidget.h"
-#include "UI/DDUISubsystem.h"
-#include "System/DDGameInstance.h"
-#include "System/DDLobbyGameMode.h"
-#include "Components/Button.h"
-#include "Components/UniformGridPanel.h"
-#include "GameFramework/GameStateBase.h"
-#include "GameFramework/PlayerState.h"
+#include "UI/DDPlayerListWidget.h"
+#include "System/DDLobbyGameState.h"
+#include "System/DDLobbyPlayerState.h"
+#include "Components/TextBlock.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "DDLobby"
-
-namespace
-{
-    void SetVisibleIfValid(UWidget* Widget, bool bVisible)
-    {
-        if (Widget)
-        {
-            Widget->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-        }
-    }
-
-    void DisableIfValid(UWidget* Widget)
-    {
-        if (Widget)
-        {
-            Widget->SetIsEnabled(false);
-        }
-    }
-}
-
-void UDDLobbyWidget::NativeOnInitialized()
-{
-    Super::NativeOnInitialized();
-    CreatePlayerSlots();
-    SetupButtonsForRole();
-    StartButton->OnClicked.AddDynamic(this, &UDDLobbyWidget::HandleStartClicked);
-    LeaveButton->OnClicked.AddDynamic(this, &UDDLobbyWidget::HandleLeaveClicked);
-}
 
 void UDDLobbyWidget::BindData()
 {
     Super::BindData();
 
-    RefreshPlayerSlots();   // 지금 상태로 한 번
+    RefreshLobby();
     GetWorld()->GetTimerManager().SetTimer(
-        RefreshTimerHandle, this, &UDDLobbyWidget::RefreshPlayerSlots, RefreshInterval, true);
+        RefreshTimerHandle, this, &UDDLobbyWidget::RefreshLobby, RefreshInterval, true);
 }
 
 void UDDLobbyWidget::UnbindData()
@@ -57,91 +25,57 @@ void UDDLobbyWidget::UnbindData()
     Super::UnbindData();
 }
 
-void UDDLobbyWidget::CreatePlayerSlots()
+void UDDLobbyWidget::RefreshLobby()
 {
-    PlayerListPanel->ClearChildren();   // 디자이너 미리보기 슬롯 제거
-    PlayerSlots.Empty();
+    TArray<FDDPlayerListEntry> Entries;
+    int32 ReadyCount = 0;
 
-    const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
-    const int32 MaxSlots = GameInstance ? GameInstance->MaxPlayers : 8;
-
-    for (int32 Index = 0; Index < MaxSlots; ++Index)
+    if (const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>())
     {
-        UDDLobbyPlayerSlotWidget* PlayerSlot = CreateWidget<UDDLobbyPlayerSlotWidget>(this, PlayerSlotClass);
-        if (!PlayerSlot)
+        const APlayerState* HostPlayerState = LobbyGameState->GetHostPlayerState();
+        for (const APlayerState* PlayerState : LobbyGameState->PlayerArray)
         {
-            UE_LOG(LogTemp, Warning, TEXT("[LobbyWidget::CreatePlayerSlots] PlayerSlotClass not set"));
-            return;
-        }
+            const ADDLobbyPlayerState* LobbyPlayerState = Cast<ADDLobbyPlayerState>(PlayerState);
+            if (!LobbyPlayerState)
+            {
+                continue;
+            }
 
-        PlayerListPanel->AddChildToUniformGrid(PlayerSlot, Index / SlotColumns, Index % SlotColumns);
-        PlayerSlot->SetEmpty();
-        PlayerSlots.Add(PlayerSlot);
-    }
-}
+            FDDPlayerListEntry& Entry = Entries.AddDefaulted_GetRef();
+            Entry.PlayerName = LobbyPlayerState->GetPlayerName();
+            Entry.bIsHost = (LobbyPlayerState == HostPlayerState);
 
-void UDDLobbyWidget::RefreshPlayerSlots()
-{
-    const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
-    const int32 PlayerCount = GameState ? GameState->PlayerArray.Num() : 0;
-
-    //UE_LOG(LogTemp, Log, TEXT("[LobbyWidget::Refresh] %s NetMode:%d Players:%d"),
-    //    *GetName(), static_cast<int32>(GetWorld()->GetNetMode()), PlayerCount);
-
-    for (int32 Index = 0; Index < PlayerSlots.Num(); ++Index)
-    {
-        const APlayerState* PlayerState = (Index < PlayerCount) ? GameState->PlayerArray[Index].Get() : nullptr;
-        if (PlayerState)
-        {
-            PlayerSlots[Index]->SetPlayer(PlayerState->GetPlayerName());
-        }
-        else
-        {
-            PlayerSlots[Index]->SetEmpty();
+            if (LobbyPlayerState->IsLobbyReady())
+            {
+                Entry.StatusText = LOCTEXT("Ready", "준비 완료");
+                ++ReadyCount;
+            }
         }
     }
-}
+    PlayerList->SetEntries(Entries);
 
-void UDDLobbyWidget::SetupButtonsForRole()
-{
-    // GameMode는 서버(호스트)에만 존재 → 있으면 호스트
-    const bool bIsHost = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>() != nullptr;
+    // 하단 안내: 내 준비 상태 + 전체 준비 인원
+    const APlayerController* PlayerController = GetOwningPlayer();
+    const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+    const bool bMyReady = MyPlayerState && MyPlayerState->IsLobbyReady();
+    const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>();
+    const float CountdownEndTime = LobbyGameState ? LobbyGameState->GetStartCountdownEndTime() : -1.f;
 
-    SetVisibleIfValid(StartButton, bIsHost);
-    SetVisibleIfValid(WaitingText, !bIsHost);
-
-    // 최소 로비: 준비 / 장비는 아직 없음
-    SetVisibleIfValid(ReadyButton, false);
-    SetVisibleIfValid(ReadyCountText, false);
-    DisableIfValid(ChangeEquipmentButton);
-    //DisableIfValid(LeaveButton);
-}
-
-void UDDLobbyWidget::HandleStartClicked()
-{
-    ADDLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>();
-    if (!LobbyGameMode)
+    if (CountdownEndTime >= 0.f)
     {
-        return;
+        // 카운트다운 중
+        const int32 RemainingSeconds = FMath::Max(0,
+            FMath::CeilToInt(CountdownEndTime - LobbyGameState->GetServerWorldTimeSeconds()));
+        ActionHintText->SetText(FText::Format(
+            LOCTEXT("Countdown", "{0}초 후 시작 · [F] 준비 취소"), FText::AsNumber(RemainingSeconds)));
     }
-
-    StartButton->SetIsEnabled(false);
-    if (!LobbyGameMode->StartGame())
+    else
     {
-        StartButton->SetIsEnabled(true);
-        if (UDDUISubsystem* UISubsystem = GetUISubsystem())
-        {
-            UISubsystem->ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자가 2명 이상인지 확인해 주세요"));
-        }
-    }
-}
-
-void UDDLobbyWidget::HandleLeaveClicked()
-{
-    LeaveButton->SetIsEnabled(false);   // 중복 클릭 방지
-    if (UDDUISubsystem* UISubsystem = GetUISubsystem())
-    {
-        UISubsystem->LeaveSession();
+        // 기존: "[F] 준비 (n / m)" / "[F] 준비 취소 (n / m)"
+        ActionHintText->SetText(FText::Format(
+            bMyReady ? LOCTEXT("CancelReady", "[F] 준비 취소 ({0} / {1})") : LOCTEXT("SetReady", "[F] 준비 ({0} / {1})"),
+            FText::AsNumber(ReadyCount),
+            FText::AsNumber(Entries.Num())));
     }
 }
 

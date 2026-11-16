@@ -11,9 +11,14 @@
 #include "System/DDMatchTravelSubsystem.h"
 #include "TimerManager.h"
 #include "Character/DontDropPlayerController.h"
+#include "System/DDLobbyGameMode.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerStart.h"
+#include "UObject/UnrealType.h"
 
 struct FDDMatchTestAccess
 {
+	static void PollController(ADontDropPlayerController* PC) { PC->PollArenaState(); }
 	static float ReturnDelay(ADDMatchGameMode* Mode) { return Mode->GetWorldTimerManager().GetTimerRemaining(Mode->ReturnLobbyTimer); }
 	static void SetState(ADDMatchGameMode* Mode, ADDGameState* State) { Mode->GameState = State; }
 	static void Flush(ADDMatchGameMode* Mode) { Mode->ProcessPendingEliminations(); }
@@ -79,6 +84,64 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDSoloMatchTest, "DontDrop.Match.SoloLifecycle
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDInitialCameraTest, "DontDrop.Match.InitialPawnCamera",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDDLobbyResetTest, "DontDrop.Match.LobbySpectatorReset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDDLobbyResetTest::RunTest(const FString& Parameters)
+{
+	FMatchWorld Match(0);
+	UClass* PCClass = LoadClass<ADontDropPlayerController>(nullptr,
+		TEXT("/Game/Characters/Blueprint/BP_DontDropPlayerController.BP_DontDropPlayerController_C"));
+	if (!TestNotNull(TEXT("Project controller class exists"), PCClass)) return false;
+	ADDLobbyGameMode* Lobby = Match.World->SpawnActor<ADDLobbyGameMode>();
+	Lobby->PlayerControllerClass = PCClass;
+	Lobby->ReplaySpectatorPlayerControllerClass = APlayerController::StaticClass();
+	TestNotNull(TEXT("Lobby has a character class configured"), Lobby->GetDefaultPawnClassForController(nullptr));
+	// Use a plain pawn in this rules test, independent of equipment/animation assets.
+	FindFProperty<FClassProperty>(ADDLobbyGameMode::StaticClass(), TEXT("LobbyCharacterClass"))->SetObjectPropertyValue_InContainer(Lobby, APawn::StaticClass());
+	Match.World->SpawnActor<APlayerStart>();
+	ACameraActor* Camera = Match.World->SpawnActor<ACameraActor>();
+	Camera->Tags.Add(TEXT("LobbyCamera"));
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		ADontDropPlayerController* PC = Match.World->SpawnActor<ADontDropPlayerController>(PCClass);
+		if (!PC->PlayerState) PC->PlayerState = Match.World->SpawnActor<APlayerState>();
+		PC->PlayerState->SetPlayerId(10 + Index);
+		PC->PlayerState->SetPlayerName(FString::Printf(TEXT("Returning%d"), Index));
+		PC->StartSpectatingOnly();
+		PC->bAutoManageActiveCameraTarget = false;
+		TestTrue(TEXT("Fixture starts as eliminated spectator"), PC->PlayerState->IsOnlyASpectator());
+		TestEqual(TEXT("Eliminated player gets the configured lobby controller before flags reset"),
+			Lobby->GetPlayerControllerClassToSpawnForSeamlessTravel(PC).Get(), PCClass);
+		PC->SetIgnoreMoveInput(true);
+		PC->SetIgnoreMoveInput(true);
+		Lobby->HandleStartingNewPlayer_Implementation(PC);
+		TestFalse(TEXT("Returning player is eligible for lobby roster"), PC->PlayerState->IsOnlyASpectator());
+		TestFalse(TEXT("Spectator flag cleared"), PC->PlayerState->IsSpectator());
+		TestEqual(TEXT("Survivors and returning spectators use the same lobby controller class"),
+			Lobby->GetPlayerControllerClassToSpawnForSeamlessTravel(PC).Get(), PCClass);
+		TestTrue(TEXT("Free spectator state ended"), PC->IsInState(NAME_Playing));
+		TestNull(TEXT("No free-flying spectator pawn remains"), PC->GetSpectatorPawn());
+		TestNotNull(TEXT("Lobby spawns a controlled pawn"), static_cast<APawn*>(PC->GetPawn()));
+		TestEqual(TEXT("Lobby follows own pawn rather than fixed camera"), PC->GetViewTarget(), static_cast<AActor*>(PC->GetPawn()));
+		TestFalse(TEXT("Lobby clears stacked movement locks"), PC->IsMoveInputIgnored());
+		FDDMatchTestAccess::PollController(PC);
+		TestFalse(TEXT("Arena polling cannot re-lock lobby input"), PC->IsMoveInputIgnored());
+		APawn* OldLobbyPawn = PC->GetPawn();
+		PC->UnPossess();
+		PC->ClientEnterLobby();
+		PC->SetIgnoreMoveInput(true);
+		APawn* LatePawn = Match.World->SpawnActor<APawn>();
+		PC->Possess(LatePawn);
+		PC->AcknowledgePossession(LatePawn);
+		TestFalse(TEXT("Late pawn acknowledgement restores movement"), PC->IsMoveInputIgnored());
+		TestEqual(TEXT("Late pawn becomes view target"), PC->GetViewTarget(), static_cast<AActor*>(LatePawn));
+		OldLobbyPawn->Destroy();
+		Match.Mode->ReportPlayerReady(PC, PC->GetPawn());
+	}
+	TestTrue(TEXT("Previously eliminated players can start the next match"), Match.Mode->RequestStartRound());
+	return true;
+}
 
 bool FDDInitialCameraTest::RunTest(const FString& Parameters)
 {
