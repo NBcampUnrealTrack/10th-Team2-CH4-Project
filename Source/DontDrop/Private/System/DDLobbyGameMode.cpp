@@ -18,37 +18,12 @@ TSubclassOf<APlayerController> ADDLobbyGameMode::GetPlayerControllerClassToSpawn
 
 void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
 {
-	if (!IsValid(NewPlayer) || !NewPlayer->PlayerState) return;
-	NewPlayer->PlayerState->SetIsOnlyASpectator(false);
-	NewPlayer->PlayerState->SetIsSpectator(false);
-	NewPlayer->PlayerState->ForceNetUpdate();
-	NewPlayer->ChangeState(NAME_Playing);
-	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
-	if (ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(NewPlayer))
-	{
-		PC->SetMatchSpectateTarget(nullptr);
-		PC->ClientEnterLobby();
-	}
-	else NewPlayer->ClientGotoState(NAME_Playing);
-}
+    if (!IsValid(NewPlayer) || !NewPlayer->PlayerState) return;
+    NewPlayer->PlayerState->SetIsOnlyASpectator(false);
+    NewPlayer->PlayerState->SetIsSpectator(false);
+    NewPlayer->PlayerState->ForceNetUpdate();
+    NewPlayer->ChangeState(NAME_Playing);
 
-ADDLobbyGameMode::ADDLobbyGameMode()
-{
-    bUseSeamlessTravel = true;
-	static ConstructorHelpers::FClassFinder<APawn> Character(TEXT("/Game/Characters/Blueprint/BP_DontDropCharacter"));
-	if (Character.Succeeded()) LobbyCharacterClass = Character.Class;
-}
-
-UClass* ADDLobbyGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
-{
-	return LobbyCharacterClass ? LobbyCharacterClass.Get() : Super::GetDefaultPawnClassForController_Implementation(InController);
-    DefaultPawnClass = nullptr;   // 로비에서는 캐릭터가 필요 없음. 로비 방식 변경 시 변경
-    GameStateClass = ADDLobbyGameState::StaticClass();
-    PlayerStateClass = ADDLobbyPlayerState::StaticClass(); 
-}
-
-void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
-{
     // 리슨 서버에서 로컬 컨트롤러 = 호스트 (처음 접속, 경기 후 복귀 모두 여기를 지남)
     if (NewPlayer && NewPlayer->IsLocalController())
     {
@@ -60,8 +35,34 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 
     Super::HandleStartingNewPlayer_Implementation(NewPlayer);
 
+    if (ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(NewPlayer))
+    {
+        PC->SetMatchSpectateTarget(nullptr);
+        PC->ClientEnterLobby();
+    }
+    else NewPlayer->ClientGotoState(NAME_Playing);
+
     HandleLobbyReadyChanged(); 
 }
+
+
+
+ADDLobbyGameMode::ADDLobbyGameMode()
+{
+    bUseSeamlessTravel = true;
+	static ConstructorHelpers::FClassFinder<APawn> Character(TEXT("/Game/Characters/Blueprint/BP_DontDropCharacter"));
+	if (Character.Succeeded()) LobbyCharacterClass = Character.Class;
+}
+
+UClass* ADDLobbyGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
+{
+    DefaultPawnClass = nullptr;   // 로비에서는 캐릭터가 필요 없음. 로비 방식 변경 시 변경
+    GameStateClass = ADDLobbyGameState::StaticClass();
+    PlayerStateClass = ADDLobbyPlayerState::StaticClass(); 
+
+    return LobbyCharacterClass ? LobbyCharacterClass.Get() : Super::GetDefaultPawnClassForController_Implementation(InController);
+}
+
 
 bool ADDLobbyGameMode::StartGame()
 {

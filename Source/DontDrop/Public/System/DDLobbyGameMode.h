@@ -19,7 +19,7 @@ public:
     void HandleLobbyReadyChanged();   // 준비 상태가 바뀌면 호출 (서버)
 
 protected:
-    virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
+    //virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     int32 MinParticipantsToStart = 2;   // 서준님 PrepareMatchFromLobby 최소 인원과 맞춤
