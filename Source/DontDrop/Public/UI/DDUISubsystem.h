@@ -5,11 +5,17 @@
 #include "CoreMinimal.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "UI/DDUITypes.h"
+#include "Engine/EngineBaseTypes.h" 
 #include "DDUISubsystem.generated.h"
 
 class UDDBaseWidget;
 class UDDGameInstance; 
+class AGameStateBase;
+class ADDGameState;
+class UNetDriver;
 struct FBlueprintSessionResult;
+struct FMatchStateData;
+
 
 UCLASS()
 class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
@@ -31,7 +37,8 @@ public:
 	void StartCreateSession(const FString& RoomName);   // 접속 대기 화면 + 세션 생성 요청
 	void CancelConnecting();                            // 요청 취소 + 메인 화면
 	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
-
+	void LeaveSession();							 // 로비 or 게임에서 메인으로 나가기
+	EDDScreen GetCurrentScreen() const { return CurrentScreen; }
 	
 
 #if !UE_BUILD_SHIPPING
@@ -43,6 +50,20 @@ private:
 	APlayerController* GetOwningPlayerController() const;  // 내 PC 꺼내기
 
 	void BindGameData();  
+	void BindToGameState(AGameStateBase* GameState);      // GameState를 찾으면 구독
+	void UnbindGameData();                                // 이전 레벨 구독 정리
+	void HandleMatchStateChanged(const FMatchStateData& MatchData);
+	bool IsLocalPlayerEliminated(const FMatchStateData& MatchData) const;
+
+	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
+	void HandlePostLoadMap(UWorld* LoadedWorld);
+	void HandleArrivedAtWorld(UWorld* World);
+	bool IsMyWorld(const UWorld* World) const;
+	void SetPendingFailReason(EDDConnectFailReason Reason);
+	void ShowPendingFailReason();
+	static FText GetFailReasonText(EDDConnectFailReason Reason);
+	
 	// void HandleConnectResult(EFailConnect Result); // 구현 예정
 	EDDScreen DecideScreen() const;
 	void ShowScreen(EDDScreen NewScreen);
@@ -66,8 +87,30 @@ private:
 
 	FDelegateHandle JoinSessionHandle;
 
+	TWeakObjectPtr<ADDGameState> BoundGameState;
+	FDelegateHandle MatchStateHandle;
+
+	TWeakObjectPtr<UWorld> GameStateWaitingWorld;   // GameState 도착을 기다리는 월드
+	FDelegateHandle GameStateSetHandle;
+
+	EDDConnectFailReason PendingFailReason = EDDConnectFailReason::None;
+	bool bIsLeaving = false;   // 스스로 나가는 중에는 에러 알림 안 함
+
+	FDelegateHandle NetworkFailureHandle;
+	FDelegateHandle TravelFailureHandle;
+
+	TWeakObjectPtr<UWorld> LastArrivedWorld;
+	FDelegateHandle PostLoadMapHandle;
+
+	void BindUIInput(APlayerController* PlayerController);
+	void HandleMenuInput();
+	void HandleEquipmentInput();
+	void HandleReadyInput();
+
+	TWeakObjectPtr<UInputComponent> BoundInputComponent;
+
+	TWeakObjectPtr<APlayerController> LastArrivedController;
+
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
-	// EFailConnect PendingFailReason;									// 구현 예정
-
 };

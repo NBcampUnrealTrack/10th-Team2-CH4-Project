@@ -35,10 +35,13 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Lobby|Equipment")
     FDDLobbyWeaponSelectionResult OnLobbyWeaponSelectionResult;
     virtual void SeamlessTravelTo(APlayerController* NewPC) override;
+	UFUNCTION(Client, Reliable)
+	void ClientEnterLobby();
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	void SetMatchSpectateTarget(APawn* Target);
 	virtual void PostSeamlessTravel() override;
 	virtual void ReceivedPlayer() override;
+	virtual void AcknowledgePossession(APawn* P) override;
 	// Call after additional local BP initialization when automatic readiness is disabled.
 	UFUNCTION(BlueprintCallable, Category = "Match")
 	void NotifyArenaReady();
@@ -75,6 +78,7 @@ private:
     UFUNCTION(Client, Reliable)
     void ClientLobbyWeaponSelectionResult(FName RequestedWeaponID, EDDLobbyWeaponResult Result);
     void ApplySelectedLobbyWeaponToPawn();
+	friend struct FDDMatchTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_MatchSpectateTarget)
 	TObjectPtr<APawn> MatchSpectateTarget;
 	UFUNCTION()
@@ -82,6 +86,9 @@ private:
 	FTimerHandle MatchPollTimer;
 	TWeakObjectPtr<APawn> ReportedReadyPawn;
 	bool bMatchInputLocked = false;
+	TWeakObjectPtr<UWorld> LobbyWorld;
+	TWeakObjectPtr<APawn> InitializedLobbyPawn;
+	void FinishLobbyPossession();
 	void PollArenaState();
 	void StartMatchPolling();
 	UFUNCTION(Server, Reliable)
