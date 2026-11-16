@@ -18,7 +18,24 @@ public:
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+    FName GetWeaponId() const { return WeaponId; }
+    FName GetArmorId() const { return ArmorId; }
+
+    UFUNCTION(Server, Reliable)
+    void ServerSelectEquipment(FName InWeaponId, FName InArmorId);
+
+    void ApplyEquipmentToPawn();   // 서버 전용: 지금 캐릭터에 장비 적용 (규동님 함수 전달 후 완성)
+
+
 protected:
     UPROPERTY(Replicated)
     bool bLobbyReady = false;   // 매치의 "도착 준비(bReady)"와 구분하기 위해 이름을 다르게
+
+    virtual void BeginPlay() override;
+
+    UPROPERTY(Replicated)
+    FName WeaponId;
+
+    UPROPERTY(Replicated)
+    FName ArmorId;
 };

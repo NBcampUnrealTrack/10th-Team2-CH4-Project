@@ -1,4 +1,6 @@
 ﻿#include "System/DDGameInstance.h"
+#include "Combat/DDCombatTypes.h"
+#include "Engine/DataTable.h"
 
 void UDDGameInstance::RequestCreateSession(const FString& RoomName)
 {
@@ -57,4 +59,17 @@ void UDDGameInstance::RequestLeaveSession()
 {
     bRequestCancelled = true;   // 진행 중이던 생성 / 참가 결과는 무시
     BP_RequestLeaveSession();
+}
+
+
+const FDDWeaponRow* UDDGameInstance::FindWeaponRow(FName WeaponId) const
+{
+    const UDataTable* Table = WeaponTable.LoadSynchronous();
+    return Table ? Table->FindRow<FDDWeaponRow>(WeaponId, TEXT("FindWeaponRow"), false) : nullptr;
+}
+
+const FDDArmorRow* UDDGameInstance::FindArmorRow(FName ArmorId) const
+{
+    const UDataTable* Table = ArmorTable.LoadSynchronous();
+    return Table ? Table->FindRow<FDDArmorRow>(ArmorId, TEXT("FindArmorRow"), false) : nullptr;
 }

@@ -35,6 +35,11 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 
     Super::HandleStartingNewPlayer_Implementation(NewPlayer);
 
+    if (ADDLobbyPlayerState* LobbyPlayerState = NewPlayer->GetPlayerState<ADDLobbyPlayerState>())
+    {
+        LobbyPlayerState->ApplyEquipmentToPawn();   // 새 캐릭터에 현재 장비 적용
+    }
+
     if (ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(NewPlayer))
     {
         PC->SetMatchSpectateTarget(nullptr);

@@ -9,6 +9,10 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDCreateSessionComplete, bool /*bSuccess*
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDDFindSessionsComplete, bool /*bSuccess*/, const TArray<FBlueprintSessionResult>& /*Results*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDJoinSessionComplete, bool /*bSuccess*/);
 
+struct FDDWeaponRow;
+struct FDDArmorRow;
+class UDataTable;
+
 UCLASS()
 class DONTDROP_API UDDGameInstance : public UAdvancedFriendsGameInstance
 {
@@ -61,6 +65,23 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
     FName MainMenuLevelName = TEXT("L_MainMenu"); 
+
+public:
+    // ---------- 장비 (규동님 데이터 테이블) ----------
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    TSoftObjectPtr<UDataTable> WeaponTable;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    TSoftObjectPtr<UDataTable> ArmorTable;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    FName DefaultWeaponId = TEXT("Bat");
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    FName DefaultArmorId = TEXT("Medium");
+
+    const FDDWeaponRow* FindWeaponRow(FName WeaponId) const;   // 없으면 nullptr
+    const FDDArmorRow* FindArmorRow(FName ArmorId) const;
 
 protected:
     // ---------- BP에서 세션 노드로 채울 이벤트 ----------
