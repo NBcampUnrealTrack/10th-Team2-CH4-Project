@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
 
@@ -11,6 +11,8 @@ public class DontDrop : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"Niagara",
+            "ProceduralMeshComponent",
 			"Engine",
 			"InputCore",
 			"EnhancedInput",

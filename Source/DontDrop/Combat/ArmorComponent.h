@@ -67,5 +67,6 @@ private:
     FDDArmorRow EquippedArmor;
     void PublishArmorState();
     const FDDArmorRow* FindArmorRow(FName RowID) const;
+public:
     static bool ValidateArmor(const FDDArmorRow& Row);
 };
