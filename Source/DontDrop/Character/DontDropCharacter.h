@@ -146,6 +146,7 @@ protected:
 	void Look(const FInputActionValue& Value);
 
 	void Attack();
+    void StopAttack();
 
 	void StartBlock();
 

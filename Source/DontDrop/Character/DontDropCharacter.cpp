@@ -219,6 +219,8 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Look);
 		// 공격
 		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Attack);
+        EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Completed, this, &ADontDropCharacter::StopAttack);
+        EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Canceled, this, &ADontDropCharacter::StopAttack);
 
 		// 가드
 		EnhancedInputComponent->BindAction(BlockAction, ETriggerEvent::Started, this, &ADontDropCharacter::StartBlock);
@@ -294,6 +296,11 @@ void ADontDropCharacter::Attack()
 	BPAttack();
 
 	CombatComponent->RequestAttack();
+}
+
+void ADontDropCharacter::StopAttack()
+{
+    if (CombatComponent) { CombatComponent->RequestStopAttack(); }
 }
 
 void ADontDropCharacter::StartBlock()
