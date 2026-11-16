@@ -5,6 +5,7 @@
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyPlayerState.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectGlobals.h" 
@@ -567,13 +568,22 @@ void UDDUISubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
 
 void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
 {
-	if (!World || World == LastArrivedWorld.Get())
+	APlayerController* PlayerController = GetOwningPlayerController();
+	if (!World || !PlayerController)
 	{
-		return;   // 같은 레벨 중복 처리 방지
+		return;   // PlayerController가 없으면 PlayerControllerChanged 때 다시
+	}
+
+	// 같은 레벨이라도 PlayerController가 바뀌었으면 다시 처리 (Seamless Travel 교체 대비)
+	if (World == LastArrivedWorld.Get() && PlayerController == LastArrivedController.Get())
+	{
+		return;
 	}
 	LastArrivedWorld = World;
+	LastArrivedController = PlayerController;
 
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s"), *World->GetMapName());
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s / %s"),
+		*World->GetMapName(), *GetNameSafe(PlayerController));
 
 	// 이전 레벨의 화면과 팝업을 직접 닫기
 	if (CurrentScreenWidget)
@@ -694,18 +704,25 @@ void UDDUISubsystem::HandleReadyInput()
 		return;   // 로비에서, 팝업이 없을 때만
 	}
 
-	// TODO (3단계): 준비 / 준비 취소로 교체
-	UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
-	ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
-	if (!LobbyGameMode)
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+	if (LobbyPlayerState)
 	{
-		return;   // 참가자는 아직 할 일 없음
+		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
 	}
 
-	if (!LobbyGameMode->StartGame())
-	{
-		ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
-	}
+	// TODO (3단계): 준비 / 준비 취소로 교체
+	//UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	//ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
+	//if (!LobbyGameMode)
+	//{
+	//	return;   // 참가자는 아직 할 일 없음
+	//}
+
+	//if (!LobbyGameMode->StartGame())
+	//{
+	//	ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
+	//}
 }
 
 
