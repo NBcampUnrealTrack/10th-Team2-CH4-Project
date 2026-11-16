@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "Animation/AnimMontage.h"
+#include "Engine/Texture2D.h"
 #include "Curves/CurveFloat.h"
 #include "DDCombatTypes.generated.h"
 
@@ -56,6 +57,10 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
 {
     GENERATED_BODY()
 
+    // UI button label and image; gameplay identifiers remain the DataTable row names.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") FText DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") TObjectPtr<UTexture2D> Icon = nullptr;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") EDDWeaponType WeaponType = EDDWeaponType::Light;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Windup = 0.15f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float ActiveTime = 0.12f;
@@ -83,6 +88,9 @@ USTRUCT(BlueprintType)
 struct DONTDROP_API FDDArmorRow : public FTableRowBase
 {
     GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") FText DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") TObjectPtr<UTexture2D> Icon = nullptr;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") EDDArmorType ArmorType = EDDArmorType::Medium;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float MaxDurability = 300.f;

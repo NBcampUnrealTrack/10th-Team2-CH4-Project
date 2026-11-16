@@ -1,4 +1,5 @@
 #include "CombatComponent.h"
+#include "Character/DontDropPlayerController.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -136,7 +137,13 @@ void UCombatComponent::BeginPlay()
 {
     Super::BeginPlay();
     CreateDefaultTablesIfMissing();
-    if (GetOwner()->HasAuthority()) { InitializeWeapon(DefaultWeaponID); }
+    if (GetOwner()->HasAuthority())
+    {
+        const APawn* Pawn = Cast<APawn>(GetOwner());
+        const ADontDropPlayerController* PC = Pawn ? Cast<ADontDropPlayerController>(Pawn->GetController()) : nullptr;
+        const FName Selected = PC ? PC->GetSelectedLobbyWeaponID() : NAME_None;
+        if (Selected.IsNone() || !InitializeWeapon(Selected)) InitializeWeapon(DefaultWeaponID);
+    }
     OnRep_WeaponID();
 }
 
@@ -260,7 +267,12 @@ bool UCombatComponent::InitializeWeapon(FName NewWeaponID)
 
 bool UCombatComponent::InitializeCombatEquipment(FName NewWeaponID, FName ArmorID)
 {
-    UArmorComponent* Armor = GetOwner()->FindComponentByClass<UArmorComponent>();
+    return InitializeEquipment(NewWeaponID, ArmorID);
+}
+
+bool UCombatComponent::InitializeEquipment(FName NewWeaponID, FName ArmorID)
+{
+    UArmorComponent* Armor = GetOwner() ? GetOwner()->FindComponentByClass<UArmorComponent>() : nullptr;
     if (!CanInitializeWeapon(NewWeaponID) || !Armor || !Armor->CanInitializeArmor(ArmorID)) { return false; }
     return InitializeWeapon(NewWeaponID) && Armor->InitializeArmor(ArmorID);
 }

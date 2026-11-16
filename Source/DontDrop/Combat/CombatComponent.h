@@ -68,7 +68,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanReceiveKnockback() const { return CanMaintainAttack(); }
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDWeaponRow GetWeaponData() const { return EquippedWeapon; }
 
-    // Legacy entry points delegate to their new owning components.
+    // Actual server equipment initialization; validates both slots before applying either.
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeEquipment(FName WeaponID, FName ArmorID);
+    // Kept for existing Blueprint nodes; new character interface calls InitializeEquipment.
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeCombatEquipment(FName NewWeaponID, FName ArmorID);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDArmorRow GetEquippedArmor() const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") float GetInitialArmorWeight() const;
@@ -122,5 +124,7 @@ private:
     void PlayAttackEffect(int32 ExpectedAttackID);
     FTimerHandle AttackEffectTimer;
     int32 LastVisualAttackID = INDEX_NONE;
+public:
+    // Shared by lobby validation and actual server equipment initialization.
     static bool ValidateWeapon(const FDDWeaponRow& Row);
 };

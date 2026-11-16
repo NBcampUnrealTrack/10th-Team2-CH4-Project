@@ -35,6 +35,14 @@ struct FPlayerMovementTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
 	float WeightGravityIncreaseFactor = 0.f;
 
+	// 가드 중 이동속도 비율 (0~1)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float BlockMoveSpeedMultiplier = 0.1f;
+
+	// 가드 중 가속도 비율 (0~1)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float BlockAccelerationMultiplier = 0.1f;
+
 	// 무게로 속도가 줄어도 유지할 최소 이동속도 (cm/s)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MinSpeed = 150;

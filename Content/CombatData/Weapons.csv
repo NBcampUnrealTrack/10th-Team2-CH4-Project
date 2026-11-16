@@ -1,4 +1,4 @@
-"Name","WeaponType","Windup","ActiveTime","Recovery","AttackInterval","Range","Radius","TraceHeight","HorizontalKnockback","VerticalKnockback","BaseKnockbackMultiplier","AttackMontage","AttackArcDegrees","TrailWidth","TrailLineCount","TrailLineWidth","TrailLifetime","TrailColor"
-"Bat","Light","0.15","0.12","0.35","0.65","140","45","35","1000","250","1.0","None","90","18","4","2","0.18","(R=1.0,G=1.0,B=1.0,A=1.0)"
-"WoodHammer","Heavy","0.4","0.18","0.65","1.3","160","55","35","2000","400","1.0","None","120","48","6","4","0.24","(R=1.0,G=1.0,B=1.0,A=1.0)"
-"ToyHammer","Spin","0.03","0.12","0.05","0.2","150","55","35","200","50","1.0","None","90","36","6","2.5","0.18","(R=1.0,G=1.0,B=1.0,A=1.0)"
+﻿"Name","WeaponType","Windup","ActiveTime","Recovery","AttackInterval","Range","Radius","TraceHeight","HorizontalKnockback","VerticalKnockback","BaseKnockbackMultiplier","AttackMontage","AttackArcDegrees","TrailWidth","TrailLineCount","TrailLineWidth","TrailLifetime","TrailColor","DisplayName","Icon"
+"Bat","Light","0.15","0.12","0.35","0.65","140","45","35","1000","250","1.0","None","90","18","4","2","0.18","(R=1.0,G=1.0,B=1.0,A=1.0)","날렵한 망치","None"
+"WoodHammer","Heavy","0.4","0.18","0.65","1.3","160","55","35","2000","400","1.0","None","120","48","6","4","0.24","(R=1.0,G=1.0,B=1.0,A=1.0)","묵직한 망치","None"
+"ToyHammer","Spin","0.03","0.12","0.05","0.2","150","55","35","200","50","1.0","None","90","36","6","2.5","0.18","(R=1.0,G=1.0,B=1.0,A=1.0)","회전 망치","None"
