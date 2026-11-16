@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 
 #include "CombatCharacter.h"
@@ -186,7 +186,7 @@ void ACombatCharacter::ComboAttack()
 	{
 		const float MontageLength = AnimInstance->Montage_Play(ComboAttackMontage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, true);
 
-		// subscribe to montage completed and interrupted events
+		// subscribe to montage complehkrted and interrupted events
 		if (MontageLength > 0.0f)
 		{
 			// set the end delegate for the montage

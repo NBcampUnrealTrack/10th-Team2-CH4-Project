@@ -1,7 +1,8 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "Character/DDLobbyEquipmentTypes.h"
 #include "DDLobbyGameMode.generated.h"
 
 UCLASS()
@@ -23,11 +24,23 @@ protected:
 
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     int32 MinParticipantsToStart = 2;   // 서준님 PrepareMatchFromLobby 최소 인원과 맞춤
-    
+
     virtual void Logout(AController* Exiting) override;
 
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     float StartCountdownSeconds = 3.f;
+
+public:
+    // Server-side entry point. Client UI must use its owning PlayerController request.
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Lobby|Equipment")
+    EDDLobbyWeaponResult TryApplyLobbyWeaponSelection(class ADontDropPlayerController* Player, FName NewWeaponID);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Equipment")
+    TObjectPtr<class UDataTable> LobbyWeaponTable;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lobby|Equipment")
+    TObjectPtr<class UDataTable> LobbyArmorTable;
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Lobby|Equipment")
+    EDDLobbyWeaponResult TryInitializeEquipment(class ADontDropPlayerController* Player, FName WeaponID, FName ArmorID);
 
 private:
 	UPROPERTY(EditDefaultsOnly, Category = "Lobby")
