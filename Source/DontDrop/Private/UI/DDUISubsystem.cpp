@@ -568,19 +568,22 @@ void UDDUISubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
 
 void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
 {
-	if (!World || World == LastArrivedWorld.Get())
+	APlayerController* PlayerController = GetOwningPlayerController();
+	if (!World || !PlayerController)
 	{
-		return;   // 같은 레벨 중복 처리 방지
+		return;   // PlayerController가 없으면 PlayerControllerChanged 때 다시
 	}
 
-	if (!GetOwningPlayerController())
+	// 같은 레벨이라도 PlayerController가 바뀌었으면 다시 처리 (Seamless Travel 교체 대비)
+	if (World == LastArrivedWorld.Get() && PlayerController == LastArrivedController.Get())
 	{
-		UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s: no PlayerController yet"), *World->GetMapName());
 		return;
 	}
 	LastArrivedWorld = World;
+	LastArrivedController = PlayerController;
 
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s"), *World->GetMapName());
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s / %s"),
+		*World->GetMapName(), *GetNameSafe(PlayerController));
 
 	// 이전 레벨의 화면과 팝업을 직접 닫기
 	if (CurrentScreenWidget)

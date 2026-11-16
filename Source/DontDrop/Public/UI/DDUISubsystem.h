@@ -109,6 +109,8 @@ private:
 
 	TWeakObjectPtr<UInputComponent> BoundInputComponent;
 
+	TWeakObjectPtr<APlayerController> LastArrivedController;
+
 	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
 };
