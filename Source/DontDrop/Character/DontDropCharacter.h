@@ -22,6 +22,7 @@ struct FInputActionValue;
 struct FInputActionInstance;
 class UCombatComponent;
 class UKnockbackComponent;
+class APlayerState;
 class UAnimSequence;
 struct FDDAttackState;
 
@@ -165,6 +166,9 @@ public:
 
 	/** Constructor */
 	ADontDropCharacter();
+    // Server getter only; the CombatComponent owns all hit-history data.
+    UFUNCTION(BlueprintPure, Category="Combat|Hit")
+    bool GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const;
     virtual bool InitializeCombatEquipment_Implementation(FName WeaponID, FName ArmorID) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UFUNCTION(BlueprintCallable, Category="Appearance")
