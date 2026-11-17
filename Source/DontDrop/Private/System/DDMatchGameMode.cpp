@@ -214,11 +214,12 @@ bool ADDMatchGameMode::RequestElimination(APlayerState* Target, EEliminationReas
 	if (!Index || !AliveParticipants.Contains(*Index)) return false;
 	if (Reason == EEliminationReason::Disconnected)
 	{
-		// Preserve a disconnect even when a fall was already queued.
 		PlayerResults[*Index].bDisconnected = true;
+		PlayerResults[*Index].KillerPlayerId = INDEX_NONE;
 	}
 	if (PendingEliminations.Contains(*Index)) return false;
 
+	PlayerResults[*Index].KillerPlayerId = Reason == EEliminationReason::Fall ? ResolveKillCredit(Target) : INDEX_NONE;
 	PendingEliminations.Add(*Index, Reason);
 	if (PendingEliminations.Num() == 1)
 	{

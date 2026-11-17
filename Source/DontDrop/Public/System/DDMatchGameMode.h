@@ -71,7 +71,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match")
 	bool bRequireReadyArena = false;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Kill Credit", meta = (ClampMin = "0", Units = "s"))
+	float KillCreditWindowSeconds = 5.f;
+
 private:
+	int32 ResolveKillCredit(APlayerState* VictimState) const;
 	UPROPERTY(Transient)
 	TObjectPtr<ADDArenaManager> Arena;
 
