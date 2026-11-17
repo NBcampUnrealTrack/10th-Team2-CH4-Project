@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "Animation/AnimMontage.h"
+#include "Engine/Texture2D.h"
+#include "Curves/CurveFloat.h"
 #include "DDCombatTypes.generated.h"
 
 UENUM(BlueprintType)
@@ -17,11 +19,47 @@ enum class EDDArmorPart : uint8 { Helmet, Legs, Chest };
 UENUM(BlueprintType)
 enum class EAttackState : uint8 { Idle, Windup, Active, Recovery };
 
+// Curve X = actual durability lost / ReferenceDamage; Y = hit VFX size multiplier.
+USTRUCT(BlueprintType)
+struct DONTDROP_API FDDHitEffectScaleSettings
+{
+    GENERATED_BODY()
+    FDDHitEffectScaleSettings()
+    {
+        FRichCurve* Curve = DamageScaleCurve.GetRichCurve();
+        Curve->AddKey(0.f, .6f);
+        Curve->AddKey(.2f, .6f);
+        Curve->AddKey(1.f, 1.f);
+        Curve->AddKey(2.f, 1.4f);
+        Curve->AddKey(3.f, 1.7f);
+    }
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0.01")) float ReferenceDamage = 100.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0.01")) float MinScale = .6f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0.01")) float MaxScale = 1.7f;
+    // 1 disables optional armor-break emphasis; final size remains clamped.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="1.0")) float ArmorBreakMultiplier = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FRuntimeFloatCurve DamageScaleCurve;
+    float Evaluate(float DurabilityLost, bool bArmorPartBroken = false) const
+    {
+        const float Low = FMath::IsFinite(MinScale) ? FMath::Max(.01f, MinScale) : .6f;
+        const float High = FMath::IsFinite(MaxScale) ? FMath::Max(Low, MaxScale) : FMath::Max(Low, 1.7f);
+        const float Reference = FMath::IsFinite(ReferenceDamage) ? FMath::Max(.01f, ReferenceDamage) : 100.f;
+        const float Damage = FMath::IsFinite(DurabilityLost) ? FMath::Max(0.f, DurabilityLost) : 0.f;
+        float Scale = DamageScaleCurve.GetRichCurveConst()->Eval(Damage / Reference, 1.f);
+        if (bArmorPartBroken && FMath::IsFinite(ArmorBreakMultiplier)) Scale *= FMath::Max(1.f, ArmorBreakMultiplier);
+        return FMath::IsFinite(Scale) ? FMath::Clamp(Scale, Low, High) : Low;
+    }
+};
+
 // All times are seconds, distances are cm, and knockback is velocity in cm/s.
 USTRUCT(BlueprintType)
 struct DONTDROP_API FDDWeaponRow : public FTableRowBase
 {
     GENERATED_BODY()
+
+    // UI button label and image; gameplay identifiers remain the DataTable row names.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") FText DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") TObjectPtr<UTexture2D> Icon = nullptr;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") EDDWeaponType WeaponType = EDDWeaponType::Light;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Windup = 0.15f;
@@ -31,6 +69,13 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Range = 140.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Radius = 45.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float TraceHeight = 35.f;
+    // Total horizontal sector, centered on the facing direction at attack start.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="1", ClampMax="180", Units="deg")) float AttackArcDegrees = 90.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="1", Units="cm")) float TrailWidth = 18.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing") FLinearColor TrailColor = FLinearColor::White;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="2", ClampMax="12")) int32 TrailLineCount = 4;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="0.1", Units="cm")) float TrailLineWidth = 2.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="0.01", Units="s")) float TrailLifetime = 0.18f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float HorizontalKnockback = 1000.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float VerticalKnockback = 250.f;
     // Retained for existing weapon DataTable rows.
@@ -43,6 +88,9 @@ USTRUCT(BlueprintType)
 struct DONTDROP_API FDDArmorRow : public FTableRowBase
 {
     GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") FText DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI") TObjectPtr<UTexture2D> Icon = nullptr;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") EDDArmorType ArmorType = EDDArmorType::Medium;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float MaxDurability = 300.f;
@@ -70,4 +118,5 @@ struct DONTDROP_API FDDAttackState
     UPROPERTY(BlueprintReadOnly, Category="Combat") float Duration = 0.f;
     UPROPERTY(BlueprintReadOnly, Category="Combat") float HorizontalKnockback = 0.f;
     UPROPERTY(BlueprintReadOnly, Category="Combat") float VerticalKnockback = 0.f;
+    UPROPERTY(BlueprintReadOnly, Category="Combat") float SwingYaw = 0.f;
 };

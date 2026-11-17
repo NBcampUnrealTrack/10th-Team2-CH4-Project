@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/Pawn.h"
 #include "Combat/CombatComponent.h"
+#include "Combat/ArmorComponent.h"
+#include "Combat/CombatEquipmentInterface.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
@@ -29,7 +31,7 @@ void ADontDropPlayerController::ClientEnterLobby_Implementation()
 	InitializedLobbyPawn.Reset();
 	MatchSpectateTarget = nullptr;
 	ReportedReadyPawn.Reset();
-	ChangeState(NAME_Playing); 
+	ChangeState(NAME_Playing);
 	if (bMatchInputLocked)
 	{
 		SetIgnoreMoveInput(false);
@@ -62,6 +64,90 @@ void ADontDropPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADontDropPlayerController, MatchSpectateTarget);
+    DOREPLIFETIME(ADontDropPlayerController, SelectedLobbyWeaponID);
+    DOREPLIFETIME(ADontDropPlayerController, SelectedLobbyArmorID);
+}
+
+void ADontDropPlayerController::InitializeEquipment(FName WeaponID, FName ArmorID)
+{
+    if (IsLocalController() || HasAuthority()) ServerInitializeEquipment(WeaponID, ArmorID);
+}
+
+void ADontDropPlayerController::ServerInitializeEquipment_Implementation(FName WeaponID, FName ArmorID)
+{
+    ADDLobbyGameMode* Lobby = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>();
+    const EDDLobbyWeaponResult Result = Lobby
+        ? Lobby->TryInitializeEquipment(this, WeaponID, ArmorID) : EDDLobbyWeaponResult::NotInLobby;
+    ClientInitializeEquipmentResult(WeaponID, ArmorID, Result);
+}
+
+void ADontDropPlayerController::ClientInitializeEquipmentResult_Implementation(FName WeaponID, FName ArmorID, EDDLobbyWeaponResult Result)
+{
+    if (Result == EDDLobbyWeaponResult::Success)
+    {
+        SelectedLobbyWeaponID = WeaponID;
+        SelectedLobbyArmorID = ArmorID;
+    }
+    OnInitializeEquipmentResult.Broadcast(WeaponID, ArmorID, Result);
+}
+
+void ADontDropPlayerController::RequestLobbyWeaponSelection(FName NewWeaponID)
+{
+    if (IsLocalController() || HasAuthority()) ServerSelectLobbyWeapon(NewWeaponID);
+}
+
+void ADontDropPlayerController::ServerSelectLobbyWeapon_Implementation(FName NewWeaponID)
+{
+    ADDLobbyGameMode* Lobby = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>();
+    const EDDLobbyWeaponResult Result = Lobby
+        ? Lobby->TryApplyLobbyWeaponSelection(this, NewWeaponID) : EDDLobbyWeaponResult::NotInLobby;
+    ClientLobbyWeaponSelectionResult(NewWeaponID, Result);
+}
+
+void ADontDropPlayerController::ClientLobbyWeaponSelectionResult_Implementation(FName RequestedWeaponID, EDDLobbyWeaponResult Result)
+{
+    // Give the UI the confirmed value immediately, independent of replication ordering.
+    if (Result == EDDLobbyWeaponResult::Success) SelectedLobbyWeaponID = RequestedWeaponID;
+    OnLobbyWeaponSelectionResult.Broadcast(RequestedWeaponID, Result);
+}
+
+void ADontDropPlayerController::OnPossess(APawn* InPawn)
+{
+    Super::OnPossess(InPawn);
+    // Component BeginPlay may still initialize default equipment during possession.
+    GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ApplySelectedLobbyWeaponToPawn);
+}
+
+void ADontDropPlayerController::ApplySelectedLobbyWeaponToPawn()
+{
+    if (!HasAuthority() || SelectedLobbyWeaponID.IsNone() || !GetPawn()) return;
+    if (UCombatComponent* Combat = GetPawn()->FindComponentByClass<UCombatComponent>())
+    {
+        if (!SelectedLobbyArmorID.IsNone())
+        {
+            UArmorComponent* Armor = GetPawn()->FindComponentByClass<UArmorComponent>();
+            if (Combat->WeaponID != SelectedLobbyWeaponID || !Armor || Armor->ArmorID != SelectedLobbyArmorID)
+            {
+                if (!GetPawn()->GetClass()->ImplementsInterface(UCombatEquipmentInterface::StaticClass())
+                    || !ICombatEquipmentInterface::Execute_InitializeCombatEquipment(GetPawn(), SelectedLobbyWeaponID, SelectedLobbyArmorID))
+                    UE_LOG(LogTemp, Warning, TEXT("Could not apply lobby equipment %s / %s"), *SelectedLobbyWeaponID.ToString(), *SelectedLobbyArmorID.ToString());
+            }
+            return;
+        }
+        if (Combat->WeaponID != SelectedLobbyWeaponID && !Combat->InitializeWeapon(SelectedLobbyWeaponID))
+            UE_LOG(LogTemp, Warning, TEXT("Could not apply lobby weapon %s to %s"), *SelectedLobbyWeaponID.ToString(), *GetNameSafe(GetPawn()));
+    }
+}
+
+void ADontDropPlayerController::SeamlessTravelTo(APlayerController* NewPC)
+{
+    Super::SeamlessTravelTo(NewPC);
+    if (ADontDropPlayerController* Target = Cast<ADontDropPlayerController>(NewPC))
+    {
+        Target->SelectedLobbyWeaponID = SelectedLobbyWeaponID;
+        Target->SelectedLobbyArmorID = SelectedLobbyArmorID;
+        Target->ForceNetUpdate();
+    }
 }
 
 void ADontDropPlayerController::SetMatchSpectateTarget(APawn* Target)
@@ -170,6 +256,7 @@ void ADontDropPlayerController::PostSeamlessTravel()
 {
 	Super::PostSeamlessTravel();
 	StartMatchPolling();
+    if (HasAuthority()) GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ApplySelectedLobbyWeaponToPawn);
 }
 
 void ADontDropPlayerController::ReceivedPlayer()

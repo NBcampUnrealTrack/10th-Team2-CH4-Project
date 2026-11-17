@@ -38,6 +38,33 @@ static UArmorComponent* FindLocalServerArmor(UWorld* World)
     return Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UArmorComponent>() : nullptr;
 }
 
+static FAutoConsoleCommandWithWorldAndArgs GDDArmorCommand(
+    TEXT("Armor"),
+    TEXT("Equip full-durability armor: Armor 1 (Light), 2 (Medium), 3 (Heavy). Listen server or standalone only."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        if (Args.Num() != 1 || (Args[0] != TEXT("1") && Args[0] != TEXT("2") && Args[0] != TEXT("3")))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Usage: Armor 1 (Light) | Armor 2 (Medium) | Armor 3 (Heavy)"));
+            return;
+        }
+        UArmorComponent* Armor = FindLocalServerArmor(World);
+        if (!Armor)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Armor requires a local pawn on the listen server or standalone."));
+            return;
+        }
+        const FName IDs[] = { TEXT("Light"), TEXT("Medium"), TEXT("Heavy") };
+        const FName ID = IDs[FCString::Atoi(*Args[0]) - 1];
+        if (!Armor->InitializeArmor(ID))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Armor: cannot equip %s. Check the armor table."), *ID.ToString());
+            return;
+        }
+        World->GetFirstPlayerController()->ClientMessage(FString::Printf(TEXT("Armor %s: %s (full durability)"), *Args[0], *ID.ToString()));
+        UE_LOG(LogTemp, Display, TEXT("Armor %s: %s (full durability)"), *Args[0], *ID.ToString());
+    }));
+
 static FAutoConsoleCommandWithWorldAndArgs GDDWeightCommand(
     TEXT("Weight"),
     TEXT("Set the local server player's unarmored weight. Example: Weight 30"),
