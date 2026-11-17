@@ -145,8 +145,9 @@ void ADontDropCharacter::ServerApplyAppearanceSelections_Implementation(const TA
 
 void ADontDropCharacter::HandleBlockMovementChanged(bool bBlocking)
 {
-    bUseControllerRotationYaw = bBlocking;
     GetCharacterMovement()->bOrientRotationToMovement = !bBlocking;
+	GetCharacterMovement()->bUseControllerDesiredRotation = bBlocking;
+
     ApplyArmorWeightToMovement(ArmorComponent ? ArmorComponent->CurrentWeight : 0.f);
 }
 
