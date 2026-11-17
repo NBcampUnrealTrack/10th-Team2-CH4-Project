@@ -3,12 +3,15 @@
 #include "CoreMinimal.h"
 #include "DDMatchTypes.generated.h"
 
+class ULevelSequence;
+
 UENUM(BlueprintType)
 enum class EMatchPhase : uint8
 {
 	Lobby,
 	Playing,
-	Result
+	Result,
+	Intro
 };
 
 UENUM(BlueprintType)
@@ -48,6 +51,9 @@ struct DONTDROP_API FPlayerMatchResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	bool bEliminated = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Match")
+	int32 KillerPlayerId = INDEX_NONE;
 };
 
 // 결과 UI에 전달할 확정 결과. 승자가 없으면 해당 ID는 INDEX_NONE.
@@ -98,13 +104,22 @@ struct DONTDROP_API FMatchStateData
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 ReadyPlayerCount = 0;
 
-	// Live participant state, including eliminations before the final result.
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	TArray<FPlayerMatchResult> Players;
 
 	// 서버 시각(초). -1이면 종료 예정 시각 없음.
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	float PhaseEndServerTime = -1.0f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	float IntroStartServerTime = -1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	float IntroTransitionStartServerTime = -1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	float IntroMapEndServerTime = -1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	FVector IntroCenter = FVector::ZeroVector;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	TSoftObjectPtr<ULevelSequence> IntroSequence;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	FMatchResult Result;
