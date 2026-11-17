@@ -286,16 +286,7 @@ void ADDMatchGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 		return;
 	}
 	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
-	if (NewPlayer)
-	{
-		// 로비에서 고른 장비 적용 (전투 비활성화보다 먼저)
-		if (UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
-		{
-			GameInstance->ApplySavedLoadout(NewPlayer->GetPawn());
-		}
-
-		SetPawnCombatActive(NewPlayer->GetPawn(), false);
-	}
+	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
 }
 
 int32 ADDMatchGameMode::GetRoundId() const { return MatchData.RoundId; }
@@ -478,5 +469,12 @@ void ADDMatchGameMode::RestartPlayer(AController* NewPlayer)
 {
 	if (MatchData.Phase != EMatchPhase::Lobby) return;
 	Super::RestartPlayer(NewPlayer);
-	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
+	if (NewPlayer)
+	{
+		if (UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
+		{
+			GameInstance->ApplySavedLoadout(NewPlayer->GetPawn());
+		}
+		SetPawnCombatActive(NewPlayer->GetPawn(), false);
+	}
 }

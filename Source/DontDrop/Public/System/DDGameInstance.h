@@ -104,6 +104,9 @@ public:
     // 인터페이스 호출 공용 함수 (로비 PlayerState도 이걸 씀)
     static bool ApplyEquipment(APawn* Pawn, FName WeaponId, FName ArmorId);
 
+    bool IsValidWeaponId(FName WeaponId) const;
+    bool IsValidArmorId(FName ArmorId) const;
+
 protected:
     // ---------- BP에서 세션 노드로 채울 이벤트 ----------
     UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Create Session"))

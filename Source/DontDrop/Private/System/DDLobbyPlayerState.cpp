@@ -1,9 +1,8 @@
 ﻿#include "System/DDLobbyPlayerState.h"
 #include "System/DDLobbyGameMode.h"
 #include "System/DDGameInstance.h"
-#include "Character/DontDropCharacter.h"
-#include "Combat/CombatEquipmentInterface.h"
 #include "GameFramework/Pawn.h"
+#include "Combat/CombatComponent.h"
 #include "Net/UnrealNetwork.h"
 
 void ADDLobbyPlayerState::BeginPlay()
@@ -54,19 +53,39 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
 
     // 데이터 테이블에 있는 장비인지 서버에서 검증
     UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
-    if (!GameInstance || !GameInstance->FindWeaponRow(InWeaponId) || !GameInstance->FindArmorRow(InArmorId))
+    if (!GameInstance || !GameInstance->IsValidWeaponId(InWeaponId) || !GameInstance->IsValidArmorId(InArmorId))
     {
-        UE_LOG(LogTemp, Warning, TEXT("[LobbyPlayerState::ServerSelectEquipment] Invalid: %s / %s"),
+        UE_LOG(LogTemp, Warning, TEXT("[LobbyPlayerState::ServerSelectEquipment] 규칙에 안 맞는 장비: %s / %s"),
             *InWeaponId.ToString(), *InArmorId.ToString());
         return;
     }
 
+    if (InWeaponId == WeaponId && InArmorId == ArmorId)
+    {
+        return;
+    }
+
+    if (APawn* Pawn = GetPawn())
+    {
+        if (const UCombatComponent* Combat = Pawn->FindComponentByClass<UCombatComponent>())
+        {
+            if (Combat->GetAttackState().Phase != EAttackState::Idle)
+            {
+                UE_LOG(LogTemp, Log, TEXT("[LobbyPlayerState::ServerSelectEquipment] 공격 중이라 거절"));
+                // TODO: 클라이언트에 "공격 중에는 바꿀 수 없어요" 안내
+                return;
+            }
+        }
+
+        if (!UDDGameInstance::ApplyEquipment(Pawn, InWeaponId, InArmorId))
+        {
+            return;
+        }
+    }
+
     WeaponId = InWeaponId;
     ArmorId = InArmorId;
-
     GameInstance->SaveLoadout(this, WeaponId, ArmorId);
-
-    ApplyEquipmentToPawn();
 }
 
 void ADDLobbyPlayerState::ApplyEquipmentToPawn()
@@ -88,10 +107,18 @@ void ADDLobbyPlayerState::RestoreSavedLoadout()
     if (!HasAuthority()) return;
 
     const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
+    if (!GameInstance) return;
+
     FDDEquipmentLoadout Loadout;
-    if (GameInstance && GameInstance->FindLoadout(this, Loadout))
+    if (GameInstance->FindLoadout(this, Loadout))
     {
         WeaponId = Loadout.WeaponId;
         ArmorId = Loadout.ArmorId;
+    }
+    else if (WeaponId.IsNone() || ArmorId.IsNone())
+    {
+        // 호스트는 BeginPlay보다 먼저 여기에 올 수 있음
+        WeaponId = GameInstance->DefaultWeaponId;
+        ArmorId = GameInstance->DefaultArmorId;
     }
 }

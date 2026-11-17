@@ -5,7 +5,6 @@
 #include "Engine/World.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Pawn.h"
-#include "System/DDLobbyGameMode.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyGameState.h"
 #include "System/DDMatchTravelSubsystem.h"

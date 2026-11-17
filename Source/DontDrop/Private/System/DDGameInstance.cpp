@@ -2,6 +2,8 @@
 #include "System/DDMatchTravelSubsystem.h"   
 #include "Combat/DDCombatTypes.h"
 #include "Combat/CombatEquipmentInterface.h"
+#include "Combat/CombatComponent.h"
+#include "Combat/ArmorComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Engine/DataTable.h"
 
@@ -128,17 +130,52 @@ bool UDDGameInstance::ApplySavedLoadout(APawn* Pawn) const
 
 bool UDDGameInstance::ApplyEquipment(APawn* Pawn, FName WeaponId, FName ArmorId)
 {
+    if (!Pawn || !Pawn->HasAuthority())
+    {
+        return false;
+    }
+
     if (!Pawn || !Pawn->Implements<UCombatEquipmentInterface>())
     {
         UE_LOG(LogTemp, Warning, TEXT("[DDGameInstance] %s 는 장비 인터페이스가 없습니다"), *GetNameSafe(Pawn));
         return false;
     }
 
-    const bool bApplied = ICombatEquipmentInterface::Execute_InitializeCombatEquipment(Pawn, WeaponId, ArmorId);
-    if (!bApplied)
+    //const bool bApplied = ICombatEquipmentInterface::Execute_InitializeCombatEquipment(Pawn, WeaponId, ArmorId);
+    //if (!bApplied)
+    //{
+    //    UE_LOG(LogTemp, Warning, TEXT("[DDGameInstance] 장비 적용 실패 Weapon=%s Armor=%s"),
+    //        *WeaponId.ToString(), *ArmorId.ToString());
+    //}
+    
+    if (!Pawn->HasActorBegunPlay())
     {
-        UE_LOG(LogTemp, Warning, TEXT("[DDGameInstance] 장비 적용 실패 Weapon=%s Armor=%s"),
-            *WeaponId.ToString(), *ArmorId.ToString());
+        TWeakObjectPtr<APawn> WeakPawn(Pawn);
+        Pawn->GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakPawn, WeaponId, ArmorId]()
+        {
+            if (APawn* ValidPawn = WeakPawn.Get())
+            {
+                ApplyEquipment(ValidPawn, WeaponId, ArmorId);
+            }
+        }));
+        UE_LOG(LogTemp, Log, TEXT("[DDGameInstance] %s BeginPlay 전 → 다음 틱에 적용"), *GetNameSafe(Pawn));
+        return true;
     }
+
+    const bool bApplied = ICombatEquipmentInterface::Execute_InitializeCombatEquipment(Pawn, WeaponId, ArmorId);
+    UE_LOG(LogTemp, Log, TEXT("[DDGameInstance] 장비 적용 %s: %s Weapon=%s Armor=%s"),
+        bApplied ? TEXT("성공") : TEXT("실패"), *GetNameSafe(Pawn), *WeaponId.ToString(), *ArmorId.ToString());
     return bApplied;
+}
+
+bool UDDGameInstance::IsValidWeaponId(FName WeaponId) const
+{
+    const FDDWeaponRow* Row = FindWeaponRow(WeaponId);
+    return Row && UCombatComponent::ValidateWeapon(*Row);
+}
+
+bool UDDGameInstance::IsValidArmorId(FName ArmorId) const
+{
+    const FDDArmorRow* Row = FindArmorRow(ArmorId);
+    return Row && UArmorComponent::ValidateArmor(*Row);
 }
