@@ -689,11 +689,21 @@ void UDDUISubsystem::HandleMenuInput()
 
 void UDDUISubsystem::HandleEquipmentInput()
 {
-	if (CurrentScreen != EDDScreen::Lobby)
+	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
 	{
-		return;   // 장비는 로비에서만
+		return;
 	}
-	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleEquipmentInput]"));
+
+	// 준비 중에는 변경 불가
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	const ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+	if (LobbyPlayerState && LobbyPlayerState->IsLobbyReady())
+	{
+		ShowNotice(LOCTEXT("EquipmentLocked", "준비를 취소해야 장비를 바꿀 수 있어요"));
+		return;
+	}
+
+	ShowPopup(EDDPopup::Equipment);
 }
 
 // F 키: 임시로 호스트 게임 시작
@@ -710,19 +720,6 @@ void UDDUISubsystem::HandleReadyInput()
 	{
 		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
 	}
-
-	// TODO (3단계): 준비 / 준비 취소로 교체
-	//UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
-	//ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
-	//if (!LobbyGameMode)
-	//{
-	//	return;   // 참가자는 아직 할 일 없음
-	//}
-
-	//if (!LobbyGameMode->StartGame())
-	//{
-	//	ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
-	//}
 }
 
 
