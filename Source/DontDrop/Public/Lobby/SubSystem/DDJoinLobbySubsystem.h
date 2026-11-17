@@ -11,6 +11,11 @@
  // UHT include
 #include "DDJoinLobbySubsystem.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
+	FOnLobbyJoinCompleted,
+	bool,
+	bSuccess
+);
 
 UCLASS()
 class DONTDROP_API UDDJoinLobbySubsystem : public UGameInstanceSubsystem
