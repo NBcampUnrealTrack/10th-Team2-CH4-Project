@@ -2,6 +2,9 @@
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "EngineUtils.h"
+#include "Map/DDArenaZone.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -42,8 +45,9 @@ void UDDMatchIntroComponent::UpdateIntro(const FMatchStateData& Data, float Serv
 {
 	APlayerController* PC = Cast<APlayerController>(GetOwner());
 	if (!PC || !PC->IsLocalController()) return;
-	if (Data.Phase != EMatchPhase::Intro) { StopIntro(); return; }
-	if (bActive && (IntroWorld.Get() != GetWorld() || ActiveRoundId != Data.RoundId)) StopIntro();
+	const bool bWaitPhase = Data.Phase == EMatchPhase::Lobby;
+	if (!bWaitPhase && Data.Phase != EMatchPhase::Intro) { StopIntro(); return; }
+	if (bActive && (IntroWorld.Get() != GetWorld() || (!bWaiting && ActiveRoundId != Data.RoundId))) StopIntro();
 	if (!bActive)
 	{
 		PreviousViewTarget = PC->GetViewTarget();
@@ -65,7 +69,72 @@ void UDDMatchIntroComponent::UpdateIntro(const FMatchStateData& Data, float Serv
 			PC->SetViewTarget(IntroCamera);
 		}
 		SetComponentTickEnabled(true);
-		if (ServerTime < Data.IntroMapEndServerTime) StartMapSequence(Data, ServerTime);
+		int32 HighestRing = INDEX_NONE, Count = 0;
+		WaitingCenter = FVector::ZeroVector;
+		for (TActorIterator<ADDArenaZone> It(GetWorld()); It; ++It)
+		{
+			if (It->GetRingIndex() > HighestRing) { HighestRing = It->GetRingIndex(); Count = 0; WaitingCenter = FVector::ZeroVector; }
+			if (It->GetRingIndex() == HighestRing) { WaitingCenter += It->GetActorLocation(); ++Count; }
+		}
+		if (Count) WaitingCenter /= Count;
+		if (!bWaitPhase && IntroCamera)
+		{
+			const FVector Location = Data.IntroCenter + MapCameraStartOffset;
+			IntroCamera->SetActorLocationAndRotation(Location, (Data.IntroCenter - Location).Rotation());
+		}
+	}
+	bWaiting = bWaitPhase;
+	ActiveRoundId = Data.RoundId;
+	if (bWaitPhase)
+	{
+		if (IntroCamera)
+		{
+			const FVector Location = WaitingCenter + MapCameraStartOffset.RotateAngleAxis(FMath::Fmod(ServerTime * WaitingOrbitSpeed, 360.f), FVector::UpVector);
+			IntroCamera->SetActorLocationAndRotation(Location, (WaitingCenter - Location).Rotation());
+			PC->SetViewTarget(IntroCamera);
+		}
+		return;
+	}
+	const float TransitionDuration = FMath::Max(.1f, Data.IntroStartServerTime - Data.IntroTransitionStartServerTime);
+	const float TransitionAlpha = FMath::Clamp((ServerTime - Data.IntroTransitionStartServerTime) / TransitionDuration, 0.f, 1.f);
+	// First third: fade to black; middle third: hold; final third: reveal sequence's first frame.
+	if (ServerTime < Data.IntroStartServerTime)
+	{
+		if (PC->PlayerCameraManager)
+		{
+			const float Fade = TransitionAlpha < 1.f / 3.f ? TransitionAlpha * 3.f :
+				TransitionAlpha < 2.f / 3.f ? 1.f : (1.f - TransitionAlpha) * 3.f;
+			PC->PlayerCameraManager->SetManualCameraFade(Fade, FLinearColor::Black, false);
+			bOwnsFade = true;
+		}
+		if (TransitionAlpha < 1.f / 3.f) return;
+	}
+	if (!bMapPrepared && ServerTime < Data.IntroMapEndServerTime)
+	{
+		if (IntroCamera)
+		{
+			const FVector Location = Data.IntroCenter + MapCameraStartOffset;
+			IntroCamera->SetActorLocationAndRotation(Location, (Data.IntroCenter - Location).Rotation());
+			PC->SetViewTarget(IntroCamera);
+		}
+		StartMapSequence(Data, FMath::Max(ServerTime, Data.IntroStartServerTime));
+		bMapPrepared = true;
+		if (SequencePlayer && ServerTime < Data.IntroStartServerTime) SequencePlayer->Pause();
+	}
+	if (ServerTime < Data.IntroStartServerTime) return;
+	if (bOwnsFade && PC->PlayerCameraManager)
+	{
+		PC->PlayerCameraManager->StopCameraFade();
+		bOwnsFade = false;
+	}
+	if (!bMapPlaying && SequencePlayer)
+	{
+		const float MapDuration = FMath::Max(.1f, Data.IntroMapEndServerTime - Data.IntroStartServerTime);
+		const float Elapsed = FMath::Clamp((ServerTime - Data.IntroStartServerTime) / MapDuration, 0.f, 1.f);
+		SequencePlayer->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(
+			static_cast<float>(SequencePlayer->GetStartTime().AsSeconds() + Elapsed * FMath::Max(0.0, SequencePlayer->GetDuration().AsSeconds() - .001)), EUpdatePositionMethod::Jump));
+		SequencePlayer->Play();
+		bMapPlaying = true;
 	}
 	if (ServerTime < Data.IntroMapEndServerTime)
 	{
@@ -117,6 +186,7 @@ void UDDMatchIntroComponent::StopIntro(bool bRestoreCamera)
 	StopMapSequence();
 	if (APlayerController* PC = Cast<APlayerController>(GetOwner()))
 	{
+		if (bOwnsFade && PC->PlayerCameraManager) PC->PlayerCameraManager->StopCameraFade();
 		PC->SetIgnoreMoveInput(false);
 		PC->SetIgnoreLookInput(false);
 		PC->bAutoManageActiveCameraTarget = bPreviousAutoCamera;
@@ -131,6 +201,10 @@ void UDDMatchIntroComponent::StopIntro(bool bRestoreCamera)
 	PreviousViewTarget.Reset();
 	IntroWorld.Reset();
 	bActive = false;
+	bWaiting = false;
+	bMapPrepared = false;
+	bMapPlaying = false;
+	bOwnsFade = false;
 	bPersonalShot = false;
 	bReturningCamera = false;
 	SetComponentTickEnabled(false);

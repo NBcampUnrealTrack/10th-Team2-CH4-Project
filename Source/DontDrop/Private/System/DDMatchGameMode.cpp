@@ -151,9 +151,11 @@ void ADDMatchGameMode::BeginIntro()
 	const float Now = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds();
 	const float MapDuration = FMath::IsFinite(MapIntroDuration) ? FMath::Max(.1f, MapIntroDuration) : 5.f;
 	const float PlayerDuration = FMath::IsFinite(PlayerIntroDuration) ? FMath::Max(.5f, PlayerIntroDuration) : 2.f;
-	MatchData.IntroStartServerTime = Now;
-	MatchData.IntroMapEndServerTime = Now + MapDuration;
-	MatchData.PhaseEndServerTime = Now + MapDuration + PlayerDuration;
+	const float TransitionDuration = FMath::IsFinite(IntroTransitionDuration) ? FMath::Max(.1f, IntroTransitionDuration) : 3.f;
+	MatchData.IntroTransitionStartServerTime = Now;
+	MatchData.IntroStartServerTime = Now + TransitionDuration;
+	MatchData.IntroMapEndServerTime = MatchData.IntroStartServerTime + MapDuration;
+	MatchData.PhaseEndServerTime = MatchData.IntroMapEndServerTime + PlayerDuration;
 	MatchData.IntroSequence = ArenaIntroSequence;
 	int32 HighestRing = INDEX_NONE, Count = 0;
 	FVector Center = FVector::ZeroVector;
@@ -166,7 +168,7 @@ void ADDMatchGameMode::BeginIntro()
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 		if (APlayerController* PC = It->Get()) SetPawnCombatActive(PC->GetPawn(), false);
 	PublishMatchState();
-	GetWorldTimerManager().SetTimer(IntroTimer, this, &ThisClass::FinishIntro, MapDuration + PlayerDuration, false);
+	GetWorldTimerManager().SetTimer(IntroTimer, this, &ThisClass::FinishIntro, TransitionDuration + MapDuration + PlayerDuration, false);
 }
 
 void ADDMatchGameMode::FinishIntro()

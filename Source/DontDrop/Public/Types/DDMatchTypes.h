@@ -113,6 +113,8 @@ struct DONTDROP_API FMatchStateData
 	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
 	float IntroStartServerTime = -1.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	float IntroTransitionStartServerTime = -1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
 	float IntroMapEndServerTime = -1.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
 	FVector IntroCenter = FVector::ZeroVector;

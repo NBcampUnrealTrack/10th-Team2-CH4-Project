@@ -20,6 +20,8 @@ public:
 	bool IsIntroActive() const { return bActive; }
 
 protected:
+	UPROPERTY(EditAnywhere, Category = "Match|Waiting", meta = (Units = "deg/s"))
+	float WaitingOrbitSpeed = 12.f;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UPROPERTY(EditAnywhere, Category = "Match|Intro")
@@ -44,6 +46,11 @@ private:
 	TWeakObjectPtr<UWorld> IntroWorld;
 	int32 ActiveRoundId = INDEX_NONE;
 	bool bActive = false;
+	bool bWaiting = false;
+	bool bMapPrepared = false;
+	bool bMapPlaying = false;
+	bool bOwnsFade = false;
+	FVector WaitingCenter = FVector::ZeroVector;
 	bool bPersonalShot = false;
 	bool bReturningCamera = false;
 	bool bPreviousAutoCamera = true;

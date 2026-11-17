@@ -46,6 +46,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro")
 	bool bPlayIntro = true;
 	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro", meta = (ClampMin = "0.1", Units = "s"))
+	float IntroTransitionDuration = 3.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro", meta = (ClampMin = "0.1", Units = "s"))
 	float MapIntroDuration = 5.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro", meta = (ClampMin = "0.5", Units = "s"))
 	float PlayerIntroDuration = 2.f;

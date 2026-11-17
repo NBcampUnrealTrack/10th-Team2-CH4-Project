@@ -209,8 +209,9 @@ void ADontDropPlayerController::PollArenaState()
 	ADDGameState* State = GetWorld()->GetGameState<ADDGameState>();
 	if (!State || !PlayerState) return;
 	const FMatchStateData Data = State->GetMatchData();
+	if (Data.Phase == EMatchPhase::Lobby && bAutomaticallyReportArenaReady) NotifyArenaReady();
 	MatchIntro->UpdateIntro(Data, State->GetServerWorldTimeSeconds());
-	if (Data.Phase == EMatchPhase::Intro) return;
+	if (MatchIntro->IsIntroActive()) return;
 	const FPlayerMatchResult* Me = Data.Players.FindByPredicate([this](const FPlayerMatchResult& P)
 	{
 		return P.PlayerId == PlayerState->GetPlayerId();
@@ -223,7 +224,6 @@ void ADontDropPlayerController::PollArenaState()
 		//SetIgnoreLookInput(bLockInput);
 		bMatchInputLocked = bLockInput;
 	}
-	if (Data.Phase == EMatchPhase::Lobby && bAutomaticallyReportArenaReady) NotifyArenaReady();
 	if (bAlive && GetPawn())
 	{
 		const bool bRestorePawnCamera = !bAutoManageActiveCameraTarget;
