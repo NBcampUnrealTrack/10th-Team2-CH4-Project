@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Map/DDArenaManager.h"
+#include "Map/DDArenaZone.h"
 #include "System/DDGameState.h"
 #include "System/DDGameInstance.h"
 #include "Misc/PackageName.h"
@@ -16,6 +17,7 @@
 #include "Engine/GameInstance.h"
 #include "TimerManager.h"
 #include "Character/DontDropPlayerController.h"
+#include "LevelSequence.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDDMatch, Log, All);
 
@@ -23,6 +25,7 @@ ADDMatchGameMode::ADDMatchGameMode()
 {
 	GameStateClass = ADDGameState::StaticClass();
 	bUseSeamlessTravel = true;
+	ArenaIntroSequence = TSoftObjectPtr<ULevelSequence>(FSoftObjectPath(TEXT("/Game/LevelSequence/LS_ArenaIntro.LS_ArenaIntro")));
 }
 
 void ADDMatchGameMode::BeginPlay()
@@ -74,7 +77,7 @@ void ADDMatchGameMode::TryPIEAutoStart()
 
 bool ADDMatchGameMode::RegisterArena(ADDArenaManager* InArena)
 {
-	if (!HasAuthority() || IsRoundInProgress() || !IsValid(InArena)
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Lobby || !IsValid(InArena)
 		|| InArena->GetWorld() != GetWorld() || !InArena->IsArenaReady())
 	{
 		return false;
@@ -135,16 +138,51 @@ bool ADDMatchGameMode::RequestStartRound()
 		ParticipantIndices.Add(TWeakObjectPtr<APlayerState>(PS), Index);
 		AliveParticipants.Add(Index);
 	}
-	BeginRound();
+	if (bPlayIntro) BeginIntro();
+	else BeginRound();
 	return true;
+}
+
+void ADDMatchGameMode::BeginIntro()
+{
+	GetWorldTimerManager().ClearTimer(PIEStartTimer);
+	++MatchData.RoundId;
+	MatchData.Phase = EMatchPhase::Intro;
+	const float Now = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds();
+	const float MapDuration = FMath::IsFinite(MapIntroDuration) ? FMath::Max(.1f, MapIntroDuration) : 5.f;
+	const float PlayerDuration = FMath::IsFinite(PlayerIntroDuration) ? FMath::Max(.5f, PlayerIntroDuration) : 2.f;
+	MatchData.IntroStartServerTime = Now;
+	MatchData.IntroMapEndServerTime = Now + MapDuration;
+	MatchData.PhaseEndServerTime = Now + MapDuration + PlayerDuration;
+	MatchData.IntroSequence = ArenaIntroSequence;
+	int32 HighestRing = INDEX_NONE, Count = 0;
+	FVector Center = FVector::ZeroVector;
+	for (TActorIterator<ADDArenaZone> It(GetWorld()); It; ++It)
+	{
+		if (It->GetRingIndex() > HighestRing) { HighestRing = It->GetRingIndex(); Count = 0; Center = FVector::ZeroVector; }
+		if (It->GetRingIndex() == HighestRing) { Center += It->GetActorLocation(); ++Count; }
+	}
+	MatchData.IntroCenter = Count ? Center / Count : FVector::ZeroVector;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		if (APlayerController* PC = It->Get()) SetPawnCombatActive(PC->GetPawn(), false);
+	PublishMatchState();
+	GetWorldTimerManager().SetTimer(IntroTimer, this, &ThisClass::FinishIntro, MapDuration + PlayerDuration, false);
+}
+
+void ADDMatchGameMode::FinishIntro()
+{
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Intro) return;
+	BeginRound();
+	if (PlayerResults.Num() > 1) EvaluateSoloResult();
 }
 
 void ADDMatchGameMode::BeginRound()
 {
+	GetWorldTimerManager().ClearTimer(IntroTimer);
 	GetWorldTimerManager().ClearTimer(PIEStartTimer);
 	GetWorldTimerManager().ClearTimer(EliminationTimer);
 	PendingEliminations.Reset();
-	const int32 NextRoundId = MatchData.RoundId + 1;
+	const int32 NextRoundId = MatchData.Phase == EMatchPhase::Intro ? MatchData.RoundId : MatchData.RoundId + 1;
 	MatchData = FMatchStateData();
 	MatchData.RoundId = NextRoundId;
 	MatchData.Phase = EMatchPhase::Playing;
@@ -266,6 +304,17 @@ void ADDMatchGameMode::FinishRound(const FMatchResult& InResult)
 
 void ADDMatchGameMode::Logout(AController* Exiting)
 {
+	if (Exiting && MatchData.Phase == EMatchPhase::Intro)
+	{
+		if (const int32* Index = ParticipantIndices.Find(Exiting->GetPlayerState<APlayerState>()))
+		{
+			AliveParticipants.Remove(*Index);
+			PlayerResults[*Index].bDisconnected = true;
+			PlayerResults[*Index].bEliminated = true;
+			PlayerResults[*Index].Rank = AliveParticipants.Num() + 1;
+			PublishMatchState();
+		}
+	}
 	if (Exiting)
 	{
 		RequestElimination(Exiting->GetPlayerState<APlayerState>(), EEliminationReason::Disconnected, GetRoundId());
@@ -315,6 +364,7 @@ void ADDMatchGameMode::PublishMatchState()
 
 void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(IntroTimer);
 	GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
 	GetWorldTimerManager().ClearTimer(PIEStartTimer);
 	GetWorldTimerManager().ClearTimer(EliminationTimer);

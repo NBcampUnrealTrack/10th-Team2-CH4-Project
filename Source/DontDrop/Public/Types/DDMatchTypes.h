@@ -3,12 +3,15 @@
 #include "CoreMinimal.h"
 #include "DDMatchTypes.generated.h"
 
+class ULevelSequence;
+
 UENUM(BlueprintType)
 enum class EMatchPhase : uint8
 {
 	Lobby,
 	Playing,
-	Result
+	Result,
+	Intro
 };
 
 UENUM(BlueprintType)
@@ -105,6 +108,14 @@ struct DONTDROP_API FMatchStateData
 	// 서버 시각(초). -1이면 종료 예정 시각 없음.
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	float PhaseEndServerTime = -1.0f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	float IntroStartServerTime = -1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	float IntroMapEndServerTime = -1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	FVector IntroCenter = FVector::ZeroVector;
+	UPROPERTY(BlueprintReadOnly, Category = "Match|Intro")
+	TSoftObjectPtr<ULevelSequence> IntroSequence;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	FMatchResult Result;

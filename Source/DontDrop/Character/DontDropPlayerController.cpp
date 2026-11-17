@@ -15,9 +15,16 @@
 #include "InputCoreTypes.h"
 #include "Net/UnrealNetwork.h"
 #include "System/DDLobbyGameMode.h"
+#include "System/DDMatchIntroComponent.h"
+
+ADontDropPlayerController::ADontDropPlayerController()
+{
+	MatchIntro = CreateDefaultSubobject<UDDMatchIntroComponent>(TEXT("MatchIntro"));
+}
 
 void ADontDropPlayerController::ClientEnterLobby_Implementation()
 {
+	MatchIntro->StopIntro(false);
 	LobbyWorld = GetWorld();
 	InitializedLobbyPawn.Reset();
 	MatchSpectateTarget = nullptr;
@@ -67,6 +74,7 @@ void ADontDropPlayerController::SetMatchSpectateTarget(APawn* Target)
 
 void ADontDropPlayerController::OnRep_MatchSpectateTarget()
 {
+	if (MatchIntro->IsIntroActive()) return;
 	if (IsValid(MatchSpectateTarget))
 	{
 		bAutoManageActiveCameraTarget = false;
@@ -106,6 +114,7 @@ void ADontDropPlayerController::PollArenaState()
 		|| (WorldState && WorldState->GetDefaultGameMode<ADDLobbyGameMode>()))
 	{
 		LobbyWorld = GetWorld();
+		MatchIntro->StopIntro(false);
 		FinishLobbyPossession();
 		return; // Never apply arena waiting/result input locks in the lobby.
 	}
@@ -114,6 +123,8 @@ void ADontDropPlayerController::PollArenaState()
 	ADDGameState* State = GetWorld()->GetGameState<ADDGameState>();
 	if (!State || !PlayerState) return;
 	const FMatchStateData Data = State->GetMatchData();
+	MatchIntro->UpdateIntro(Data, State->GetServerWorldTimeSeconds());
+	if (Data.Phase == EMatchPhase::Intro) return;
 	const FPlayerMatchResult* Me = Data.Players.FindByPredicate([this](const FPlayerMatchResult& P)
 	{
 		return P.PlayerId == PlayerState->GetPlayerId();
@@ -143,6 +154,7 @@ void ADontDropPlayerController::PollArenaState()
 
 void ADontDropPlayerController::StartMatchPolling()
 {
+	MatchIntro->StopIntro(false);
 	if (LobbyWorld.Get() != GetWorld()) InitializedLobbyPawn.Reset();
 	ReportedReadyPawn.Reset();
 	if (bMatchInputLocked)
@@ -199,6 +211,7 @@ void ADontDropPlayerController::ServerSpectateNextPlayer_Implementation()
 
 void ADontDropPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	MatchIntro->StopIntro(false);
 	GetWorldTimerManager().ClearTimer(MatchPollTimer);
 	Super::EndPlay(EndPlayReason);
 }

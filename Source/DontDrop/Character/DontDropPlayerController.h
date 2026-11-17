@@ -8,6 +8,7 @@
 
 class UInputMappingContext;
 class UUserWidget;
+class UDDMatchIntroComponent;
 
 /**
  *  Basic PlayerController class for a third person game
@@ -19,6 +20,7 @@ class ADontDropPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	ADontDropPlayerController();
 	UFUNCTION(Client, Reliable)
 	void ClientEnterLobby();
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -33,6 +35,8 @@ public:
 	void SpectateNextPlayer();
 	
 protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Match|Intro")
+	TObjectPtr<UDDMatchIntroComponent> MatchIntro;
 	UPROPERTY(EditDefaultsOnly, Category = "Match")
 	bool bAutomaticallyReportArenaReady = true;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -47,7 +51,6 @@ protected:
 	virtual void SetupInputComponent() override;
 
 private:
-	friend struct FDDMatchTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_MatchSpectateTarget)
 	TObjectPtr<APawn> MatchSpectateTarget;
 	UFUNCTION()
