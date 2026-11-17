@@ -7,6 +7,12 @@
 #include "CombatComponent.generated.h"
 
 class ACharacter;
+class APlayerState;
+class UNiagaraSystem;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UProceduralMeshComponent;
+class UMaterialInterface;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatBlockStateChanged, bool, bIsBlocking);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatAttackStateChanged, const FDDAttackState&, State);
@@ -20,11 +26,21 @@ class DONTDROP_API UCombatComponent : public UActorComponent
     GENERATED_BODY()
 public:
     UCombatComponent();
+    // Server-only victim-owned history. Not replicated and independent of equipped items.
+    void RecordLastHit(APlayerState* Attacker);
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat|Hit")
+    void ClearLastHitInfo();
+    bool GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") TObjectPtr<UDataTable> WeaponTable;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") FName DefaultWeaponID = TEXT("Bat");
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, TObjectPtr<UStaticMesh>> WeaponMeshes;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName WeaponSocket = TEXT("HandGrip_R");
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, FTransform> WeaponGripOffsets;
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> SwingTrailMaterial;
     UPROPERTY(BlueprintAssignable, Category="Combat") FCombatAttackStateChanged OnAttackStateChanged;
 
     // Broadcast on the server once per target per attack. This delegate is not replicated.
@@ -33,7 +49,15 @@ public:
     // Server-only confirmed hit with armor copied before effects. ArmorID is None when unavailable.
     UPROPERTY(BlueprintAssignable, Category="Combat|Hit") FCombatHitWithArmorSnapshot OnServerHitWithArmorSnapshot;
 
+    // Cosmetic assets. Damage and guard decisions remain server-authoritative.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> HitEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> GuardHitEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> AttackEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01")) float CombatEffectScale = 1.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") FDDHitEffectScaleSettings HitEffectScaling;
+
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestAttack();
+    UFUNCTION(BlueprintCallable, Category="Combat") void RequestStopAttack();
     UFUNCTION(BlueprintCallable, Category="Combat|Defense") void RequestCombatBlock(bool bPressed);
     UFUNCTION(BlueprintPure, Category="Combat|Defense") bool IsBlocking() const { return bIsBlocking; }
     UPROPERTY(BlueprintAssignable, Category="Combat|Defense") FCombatBlockStateChanged OnBlockStateChanged;
@@ -50,12 +74,14 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanReceiveKnockback() const { return CanMaintainAttack(); }
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDWeaponRow GetWeaponData() const { return EquippedWeapon; }
 
-    // Legacy entry points delegate to their new owning components.
+    // Actual server equipment initialization; validates both slots before applying either.
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeEquipment(FName WeaponID, FName ArmorID);
+    // Kept for existing Blueprint nodes; new character interface calls InitializeEquipment.
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeCombatEquipment(FName NewWeaponID, FName ArmorID);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDArmorRow GetEquippedArmor() const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") float GetInitialArmorWeight() const;
 
-    UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") FName WeaponID;
+    UPROPERTY(ReplicatedUsing=OnRep_WeaponID, BlueprintReadOnly, Category="Combat") FName WeaponID;
     // Read-only mirrors of the atomic replicated packet; refreshed by NotifyAttackStateChanged.
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat") int32 AttackID = 0;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat") EAttackState AttackState = EAttackState::Idle;
@@ -63,11 +89,19 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    UFUNCTION() void OnRep_WeaponID();
     UFUNCTION(Server, Reliable) void ServerRequestAttack();
+    UFUNCTION(Server, Reliable) void ServerStopAttack();
     UFUNCTION() void OnRep_AttackState();
+    UFUNCTION(NetMulticast, Unreliable) void MulticastHitEffect(FVector_NetQuantize Location, bool bGuarded, float DamageScale);
     UFUNCTION(Server, Reliable) void ServerRequestBlock(bool bPressed);
     UFUNCTION() void OnRep_BlockState();
 private:
+    friend struct FDDSpinTestAccess;
+    UPROPERTY(Transient) TWeakObjectPtr<APlayerState> LastHitAttacker;
+    double LastHitServerTime = 0.0;
+    bool bHasLastHitInfo = false;
     UPROPERTY(Replicated) bool bEquipmentReady = false;
     UPROPERTY(Replicated) bool bCombatEnabled = true;
     UPROPERTY(Replicated) bool bEliminated = false;
@@ -81,6 +115,11 @@ private:
     FDDWeaponRow ActiveWeapon;
     double NextAllowedAttackTime = 0;
     TSet<TWeakObjectPtr<AActor>> HitActors;
+    bool bSpinHeld = false;
+    TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
+    float LastSwingProgress = 0.f;
+    UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
+    void UpdateSwingTrail();
 
     void CreateDefaultTablesIfMissing();
     double ServerTime() const;
@@ -90,5 +129,11 @@ private:
     void UpdateAttackPhase();
     void PerformHitCheck();
     void NotifyAttackStateChanged();
+    void UpdateAttackEffect();
+    void PlayAttackEffect(int32 ExpectedAttackID);
+    FTimerHandle AttackEffectTimer;
+    int32 LastVisualAttackID = INDEX_NONE;
+public:
+    // Shared by lobby validation and actual server equipment initialization.
     static bool ValidateWeapon(const FDDWeaponRow& Row);
 };

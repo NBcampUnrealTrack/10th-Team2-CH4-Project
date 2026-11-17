@@ -43,6 +43,16 @@ void ADDHexArenaBuilder::ClearOwnedPlatforms()
 #endif
 }
 
+FVector ADDHexArenaBuilder::GetCellOffset(int32 Q, int32 R) const
+{
+	return CellLocation(Q, R, HexRadius, Gap);
+}
+
+bool ADDHexArenaBuilder::IsLayoutValid() const
+{
+	return FMath::IsFinite(HexRadius) && HexRadius >= 1.f;
+}
+
 void ADDHexArenaBuilder::ClearGeneratedPlatforms()
 {
 #if WITH_EDITOR
@@ -60,7 +70,7 @@ void ADDHexArenaBuilder::GeneratePlatforms()
 	if (!GetWorld() || GetWorld()->WorldType != EWorldType::Editor) return;
 	if (!PlatformClass || PlatformClass->HasAnyClassFlags(CLASS_Abstract)
 		|| (!HexMesh && PlatformClass == ADDArenaZone::StaticClass())
-		|| RingCount < 0 || RingCount > 20 || !FMath::IsFinite(HexRadius) || HexRadius < 1.f
+		|| RingCount < 0 || RingCount > 20 || !IsLayoutValid()
 		|| !FMath::IsFinite(Gap) || Gap < 0.f || PlatformScale.ContainsNaN()
 		|| PlatformScale.GetMin() <= 0.f || !FMath::IsFinite(MeshYawOffset))
 	{
@@ -78,7 +88,7 @@ void ADDHexArenaBuilder::GeneratePlatforms()
 			if (Distance > RingCount) continue;
 			const FTransform TileTransform(
 				GetActorQuat() * FRotator(0.f, MeshYawOffset, 0.f).Quaternion(),
-				GetActorTransform().TransformPosition(CellLocation(Q, R, HexRadius, Gap)),
+				GetActorTransform().TransformPosition(GetCellOffset(Q, R)),
 				GetActorScale3D() * PlatformScale);
 			FActorSpawnParameters Params;
 			Params.Owner = this;

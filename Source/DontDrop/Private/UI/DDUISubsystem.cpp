@@ -4,8 +4,16 @@
 #include "UI/DDNoticePopupWidget.h" 
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
+#include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyPlayerState.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
+#include "UObject/UObjectGlobals.h" 
+#include "Engine/Engine.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
 #include "Kismet/GameplayStatics.h"
 
 
@@ -22,10 +30,27 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		JoinSessionHandle = GameInstance->OnJoinSessionComplete.AddUObject(
 			this, &UDDUISubsystem::HandleJoinSessionComplete);
 	}
+
+	if (GEngine)
+	{
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UDDUISubsystem::HandleNetworkFailure);
+		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UDDUISubsystem::HandleTravelFailure);
+	}
+
+	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(
+		this, &UDDUISubsystem::HandlePostLoadMap);
 }
 
 void UDDUISubsystem::Deinitialize()
 {
+	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
+
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+		GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+	}
+
 	if (UDDGameInstance* GameInstance = GetDDGameInstance())
 	{
 		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
@@ -43,19 +68,11 @@ void UDDUISubsystem::Deinitialize()
 void UDDUISubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
-	UE_LOG(LogTemp, Log, TEXT("[DDUISubsystem::PlayerControllerChanged] PlyaerControllerChanged: %s"), *GetNameSafe(NewPlayerController));
 
-	UnbindGameData();   // 이전 레벨의 GameState 구독 정리
-	CurrentScreen = EDDScreen::None;
-	CurrentScreenWidget = nullptr;
-	PopupStack.Empty();
-
-	if (!NewPlayerController)
+	if (NewPlayerController)
 	{
-		return;	// 
+		HandleArrivedAtWorld(NewPlayerController->GetWorld());
 	}
-	BindGameData();
-	RefreshScreen();
 }
 
 void UDDUISubsystem::RefreshScreen()
@@ -159,6 +176,19 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 	CloseAllPopups();   // 세션 목록 팝업 닫기
 	ShowConnectingScreen();
 	GameInstance->RequestJoinSession(SessionResult);
+}
+
+void UDDUISubsystem::LeaveSession()
+{
+	UDDGameInstance* GameInstance = GetDDGameInstance();
+	if (!GameInstance)
+	{
+		return;
+	}
+
+	bIsLeaving = true;   // 스스로 나갈 때 생기는 연결 종료는 에러로 보지 않음
+	CloseAllPopups();
+	GameInstance->RequestLeaveSession();
 }
 
 void UDDUISubsystem::BindGameData()
@@ -287,8 +317,9 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	case EMatchPhase::Playing:
 		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
 
+	case EMatchPhase::Lobby:
 	default:
-		return EDDScreen::InGame;   // TODO: 기다리는 중 화면 (확인 6번 후)
+		return EDDScreen::Waiting; 
 	}
 	//return EDDScreen::None;
 }
@@ -385,21 +416,139 @@ void UDDUISubsystem::ApplyInputMode()
 		return;
 	}
 
-	const bool bIsGameScreen = (CurrentScreen == EDDScreen::InGame || CurrentScreen == EDDScreen::Spectate);
+	const bool bIsGameScreen = (CurrentScreen == EDDScreen::Lobby
+		|| CurrentScreen == EDDScreen::InGame
+		|| CurrentScreen == EDDScreen::Spectate
+		|| CurrentScreen == EDDScreen::Waiting);
 	const bool bUseGameInput = PopupStack.IsEmpty() && bIsGameScreen;
 
-	// 팝업이 하나라도 있으면 무조건 UI 입력모드
-	if (bUseGameInput)
+	if (bIsGameScreen && PopupStack.IsEmpty())
 	{
+		// 게임 화면: 게임 입력만
 		PlayerController->SetInputMode(FInputModeGameOnly());
 		PlayerController->SetShowMouseCursor(false);
 	}
+	else if (bIsGameScreen)
+	{
+		// 게임 화면 + 팝업: 캐릭터 조작 유지 + 커서로 팝업 클릭 (UX 1번)
+		FInputModeGameAndUI InputMode;
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		PlayerController->SetInputMode(InputMode);
+		PlayerController->SetShowMouseCursor(true);
+	}
 	else
 	{
+		// 메뉴 화면: UI 입력만
 		FInputModeUIOnly InputMode;
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PlayerController->SetInputMode(InputMode);
 		PlayerController->SetShowMouseCursor(true);
+	}
+}
+
+bool UDDUISubsystem::IsMyWorld(const UWorld* World) const
+{
+	// GEngine 이벤트는 모든 월드의 에러가 옴 → PIE에서 다른 창의 에러는 무시
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return !World || !LocalPlayer || World == LocalPlayer->GetWorld();
+}
+
+void UDDUISubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	if (bIsLeaving || !IsMyWorld(World))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[UISubsystem::HandleNetworkFailure] %s / %s"),
+		ENetworkFailure::ToString(FailureType), *ErrorString);
+
+	EDDConnectFailReason Reason = EDDConnectFailReason::Unknown;
+	switch (FailureType)
+	{
+	case ENetworkFailure::ConnectionLost:
+	case ENetworkFailure::ConnectionTimeout:
+		Reason = EDDConnectFailReason::ConnectionLost;
+		break;
+
+	case ENetworkFailure::NetChecksumMismatch:
+	case ENetworkFailure::NetGuidMismatch:
+	case ENetworkFailure::OutdatedClient:
+	case ENetworkFailure::OutdatedServer:
+		Reason = EDDConnectFailReason::VersionMismatch;
+		break;
+
+	case ENetworkFailure::NetDriverListenFailure:
+		Reason = EDDConnectFailReason::ListenFailed;
+		break;
+
+	case ENetworkFailure::PendingConnectionFailure:
+	case ENetworkFailure::FailureReceived:
+	case ENetworkFailure::NetDriverCreateFailure:
+	case ENetworkFailure::NetDriverAlreadyExists:
+		Reason = EDDConnectFailReason::ConnectFailed;
+		break;
+
+	default:
+		break;
+	}
+
+	SetPendingFailReason(Reason);
+}
+
+void UDDUISubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+	if (bIsLeaving || !IsMyWorld(World))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[UISubsystem::HandleTravelFailure] %s / %s"),
+		ETravelFailure::ToString(FailureType), *ErrorString);
+
+	SetPendingFailReason(FailureType == ETravelFailure::PackageVersion
+		? EDDConnectFailReason::VersionMismatch
+		: EDDConnectFailReason::TravelFailed);
+}
+
+void UDDUISubsystem::SetPendingFailReason(EDDConnectFailReason Reason)
+{
+	// 첫 에러가 진짜 원인 → 뒤따라오는 에러로 덮어쓰지 않음
+	if (PendingFailReason == EDDConnectFailReason::None)
+	{
+		PendingFailReason = Reason;
+	}
+}
+
+void UDDUISubsystem::ShowPendingFailReason()
+{
+	if (PendingFailReason == EDDConnectFailReason::None)
+	{
+		return;
+	}
+
+	const FText Message = GetFailReasonText(PendingFailReason);
+	PendingFailReason = EDDConnectFailReason::None;   // 읽고 지우기
+	ShowNotice(Message);
+}
+
+FText UDDUISubsystem::GetFailReasonText(EDDConnectFailReason Reason)
+{
+	switch (Reason)
+	{
+	case EDDConnectFailReason::ConnectionLost:
+		return LOCTEXT("FailConnectionLost", "호스트와의 연결이 끊어졌어요");
+	case EDDConnectFailReason::VersionMismatch:
+		return LOCTEXT("FailVersion", "게임 버전이 달라요. 최신 빌드로 업데이트해 주세요");
+	case EDDConnectFailReason::ListenFailed:
+		return LOCTEXT("FailListen", "방을 열지 못했어요. 다시 시도해 주세요");
+	case EDDConnectFailReason::ConnectFailed:
+		return LOCTEXT("FailConnect", "방이 가득 찼거나 닫혔을 수 있어요");
+	case EDDConnectFailReason::TravelFailed:
+		return LOCTEXT("FailTravel", "이동 중 문제가 생겼어요. 다시 시도해 주세요");
+	default:
+		return LOCTEXT("FailUnknown", "연결에 문제가 생겼어요");
 	}
 }
 
@@ -408,6 +557,174 @@ APlayerController* UDDUISubsystem::GetOwningPlayerController() const
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	return LocalPlayer ? LocalPlayer->GetPlayerController(LocalPlayer->GetWorld()) : nullptr;
 }
+
+void UDDUISubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
+{
+	if (LoadedWorld && IsMyWorld(LoadedWorld))   // PIE: 다른 창의 맵 로드는 무시
+	{
+		HandleArrivedAtWorld(LoadedWorld);
+	}
+}
+
+void UDDUISubsystem::HandleArrivedAtWorld(UWorld* World)
+{
+	APlayerController* PlayerController = GetOwningPlayerController();
+	if (!World || !PlayerController)
+	{
+		return;   // PlayerController가 없으면 PlayerControllerChanged 때 다시
+	}
+
+	// 같은 레벨이라도 PlayerController가 바뀌었으면 다시 처리 (Seamless Travel 교체 대비)
+	if (World == LastArrivedWorld.Get() && PlayerController == LastArrivedController.Get())
+	{
+		return;
+	}
+	LastArrivedWorld = World;
+	LastArrivedController = PlayerController;
+
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleArrivedAtWorld] %s / %s"),
+		*World->GetMapName(), *GetNameSafe(PlayerController));
+
+	// 이전 레벨의 화면과 팝업을 직접 닫기
+	if (CurrentScreenWidget)
+	{
+		CurrentScreenWidget->RemoveFromParent();
+	}
+	for (UDDBaseWidget* Popup : PopupStack)
+	{
+		if (Popup)
+		{
+			Popup->RemoveFromParent();
+		}
+	}
+
+	UnbindGameData();
+	CurrentScreen = EDDScreen::None;
+	CurrentScreenWidget = nullptr;
+	PopupStack.Empty();
+
+	BindGameData();
+	RefreshScreen();
+
+	bIsLeaving = false;
+	ShowPendingFailReason();
+
+	BindUIInput(GetOwningPlayerController());
+}
+
+void UDDUISubsystem::BindUIInput(APlayerController* PlayerController)
+{
+	if (!PlayerController || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	const UDDUISettings* Settings = GetDefault<UDDUISettings>();
+
+	// 1. UI 입력 설정(IMC) 등록
+	if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
+		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		UInputMappingContext* Context = Settings->UIMappingContext.LoadSynchronous();
+		if (Context && !InputSubsystem->HasMappingContext(Context))
+		{
+			InputSubsystem->AddMappingContext(Context, Settings->UIMappingPriority);
+		}
+	}
+
+	// 2. 입력 액션 연결
+	UEnhancedInputComponent* InputComponent = Cast<UEnhancedInputComponent>(PlayerController->InputComponent);
+	if (!InputComponent)
+	{
+		// 클라이언트는 InputComponent가 한 박자 늦게 만들어질 수 있음 → 다음 틱에 다시
+		TWeakObjectPtr<APlayerController> WeakController = PlayerController;
+		PlayerController->GetWorldTimerManager().SetTimerForNextTick([this, WeakController]()
+		{
+			BindUIInput(WeakController.Get());
+		});
+		return;
+	}
+
+	if (InputComponent == BoundInputComponent.Get())
+	{
+		return;   // 같은 InputComponent에 두 번 연결하지 않음
+	}
+	BoundInputComponent = InputComponent;
+
+	if (UInputAction* Action = Settings->MenuAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleMenuInput);
+	}
+	if (UInputAction* Action = Settings->EquipmentAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleEquipmentInput);
+	}
+	if (UInputAction* Action = Settings->ReadyAction.LoadSynchronous())
+	{
+		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleReadyInput);
+	}
+}
+
+// 화면에 따라 반응할지 결정 (지금은 로그만, 2-2부터 기능 연결)
+void UDDUISubsystem::HandleMenuInput()
+{
+	// 1. 팝업이 열려 있으면 ESC = 가장 위 팝업 닫기
+	if (!PopupStack.IsEmpty())
+	{
+		CloseTopPopup();
+		return;
+	}
+
+	// 2. 설정을 열 수 있는 화면에서만
+	const bool bCanOpenSettings = (CurrentScreen == EDDScreen::Lobby
+		|| CurrentScreen == EDDScreen::Waiting
+		|| CurrentScreen == EDDScreen::InGame
+		|| CurrentScreen == EDDScreen::Spectate);
+
+	if (bCanOpenSettings)
+	{
+		ShowPopup(EDDPopup::Settings);
+	}
+}
+
+void UDDUISubsystem::HandleEquipmentInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby)
+	{
+		return;   // 장비는 로비에서만
+	}
+	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleEquipmentInput]"));
+}
+
+// F 키: 임시로 호스트 게임 시작
+void UDDUISubsystem::HandleReadyInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
+	{
+		return;   // 로비에서, 팝업이 없을 때만
+	}
+
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+	if (LobbyPlayerState)
+	{
+		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
+	}
+
+	// TODO (3단계): 준비 / 준비 취소로 교체
+	//UWorld* World = GetLocalPlayer() ? GetLocalPlayer()->GetWorld() : nullptr;
+	//ADDLobbyGameMode* LobbyGameMode = World ? World->GetAuthGameMode<ADDLobbyGameMode>() : nullptr;
+	//if (!LobbyGameMode)
+	//{
+	//	return;   // 참가자는 아직 할 일 없음
+	//}
+
+	//if (!LobbyGameMode->StartGame())
+	//{
+	//	ShowNotice(LOCTEXT("StartFailed", "게임을 시작할 수 없어요. 참가자 인원을 확인해 주세요"));
+	//}
+}
+
 
 #if !UE_BUILD_SHIPPING
 void UDDUISubsystem::DebugForceScreen(EDDScreen NewScreen)

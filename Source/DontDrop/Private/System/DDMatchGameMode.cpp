@@ -1,5 +1,4 @@
-#include "System/DDMatchGameMode.h"
-#include "Character/DDCharacterPlayerState.h"
+﻿#include "System/DDMatchGameMode.h"
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -22,7 +21,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogDDMatch, Log, All);
 
 ADDMatchGameMode::ADDMatchGameMode()
 {
-	PlayerStateClass = ADDCharacterPlayerState::StaticClass();
 	GameStateClass = ADDGameState::StaticClass();
 	bUseSeamlessTravel = true;
 }

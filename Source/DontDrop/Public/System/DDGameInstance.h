@@ -56,6 +56,12 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
     FName GameLevelName = TEXT("Lvl_ThirdPerson");
 
+public:
+    void RequestLeaveSession();   // 세션 정리 후 메인 레벨로
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
+    FName MainMenuLevelName = TEXT("L_MainMenu"); 
+
 protected:
     // ---------- BP에서 세션 노드로 채울 이벤트 ----------
     UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Create Session"))
@@ -66,6 +72,9 @@ protected:
 
     UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Join Session"))
     void BP_RequestJoinSession(const FBlueprintSessionResult& SessionResult);
+
+    UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Leave Session"))
+    void BP_RequestLeaveSession();
 
 private:
     bool bRequestCancelled = false;

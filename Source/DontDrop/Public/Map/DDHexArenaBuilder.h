@@ -40,6 +40,9 @@ public:
 
 	static FVector CellLocation(int32 Q, int32 R, float Radius, float EdgeGap);
 	static int32 CellDistance(int32 Q, int32 R);
+protected:
+	virtual FVector GetCellOffset(int32 Q, int32 R) const;
+	virtual bool IsLayoutValid() const;
 private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Hex Arena")
 	TArray<TObjectPtr<ADDArenaZone>> GeneratedPlatforms;
