@@ -28,6 +28,7 @@ void ADDLobbyPlayerState::ServerSetLobbyReady_Implementation(bool bNewReady)
     }
 
     bLobbyReady = bNewReady;
+    ForceNetUpdate(); 
 
     if (ADDLobbyGameMode* LobbyGameMode = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>())
     {
@@ -86,6 +87,7 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
     WeaponId = InWeaponId;
     ArmorId = InArmorId;
     GameInstance->SaveLoadout(this, WeaponId, ArmorId);
+    ForceNetUpdate(); 
 }
 
 void ADDLobbyPlayerState::ApplyEquipmentToPawn()
