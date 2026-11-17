@@ -41,6 +41,18 @@ namespace
 UCombatComponent::UCombatComponent()
 {
 #if !UE_BUILD_SHIPPING
+    static FAutoConsoleCommandWithWorldAndArgs CounterCommand(
+        TEXT("Counter"), TEXT("Counter [1|0], Parry 1|2|0, Finish [1|0]. Local server pawn only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { ExecuteSpecialDebugCommand(TEXT("Counter"), Args, World); }));
+    static FAutoConsoleCommandWithWorldAndArgs ParryCommand(
+        TEXT("Parry"), TEXT("Counter [1|0], Parry 1|2|0, Finish [1|0]. Local server pawn only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { ExecuteSpecialDebugCommand(TEXT("Parry"), Args, World); }));
+    static FAutoConsoleCommandWithWorldAndArgs FinishCommand(
+        TEXT("Finish"), TEXT("Counter [1|0], Parry 1|2|0, Finish [1|0]. Local server pawn only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { ExecuteSpecialDebugCommand(TEXT("Finish"), Args, World); }));
     static FAutoConsoleCommandWithWorldAndArgs WeaponCommand(
         TEXT("Weapon"),
         TEXT("Equip a weapon: Weapon 1 (Light), 2 (Heavy), 3 (Spin). Listen server or standalone only."),
@@ -227,6 +239,8 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UCombatComponent, WeaponID);
+    DOREPLIFETIME(UCombatComponent, bHasStoredParryBuff);
+    DOREPLIFETIME(UCombatComponent, ParryAttackLockedUntil);
     DOREPLIFETIME(UCombatComponent, bEquipmentReady);
     DOREPLIFETIME(UCombatComponent, bCombatEnabled);
     DOREPLIFETIME(UCombatComponent, bEliminated);
@@ -303,7 +317,7 @@ bool UCombatComponent::CanAttack() const
     if (!Character || !Character->GetController()
         || Character->GetCharacterMovement()->MovementMode == MOVE_None
         || !bEquipmentReady || !bCombatEnabled || bEliminated
-        || bIsBlocking || AttackData.Phase != EAttackState::Idle)
+        || bIsBlocking || ServerTime() < ParryAttackLockedUntil || AttackData.Phase != EAttackState::Idle)
     {
         return false;
     }
@@ -371,9 +385,15 @@ void UCombatComponent::SetBlocking(bool bNewBlocking)
     if (!bNewBlocking) { bDebugGuardLocked = false; }
 #endif
     if (bIsBlocking == bNewBlocking) { return; }
-    if (bNewBlocking && (!CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()
+    if (bNewBlocking && (ServerTime() < ParryAttackLockedUntil || !CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()
         || AttackData.Phase != EAttackState::Idle)) { return; }
 
+    ParryWindowEnd = -1.0;
+    if (bNewBlocking && ServerTime() >= NextParryTime)
+    {
+        ParryWindowEnd = ServerTime() + ParryWindow;
+        NextParryTime = ServerTime() + FMath::Max(ParryCooldown, ParryWindow);
+    }
     bIsBlocking = bNewBlocking;
     OnRep_BlockState();
     GetOwner()->ForceNetUpdate();
@@ -520,25 +540,64 @@ void UCombatComponent::PerformHitCheck()
         // Capture before knockback moves the target. Initial overlaps have no reliable contact point.
         const FVector ImpactLocation = Hit.bStartPenetrating || Hit.ImpactPoint.ContainsNaN()
             ? Target->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight) : FVector(Hit.ImpactPoint);
-        const float DamageMultiplier = bBlocked ? BlockDamageMultiplier : 1.f;
+        // A successful parry is a contact, but applies neither durability damage nor launch.
+        bool bParried = bBlocked && TargetCombat->ParryWindowEnd >= ServerTime();
+#if !UE_BUILD_SHIPPING
+        bParried |= TargetCombat->bDebugForceParry;
+#endif
+        if (bParried)
+        {
+            TargetCombat->ParryWindowEnd = -1.0;
+            TargetCombat->bHasStoredParryBuff = true;
+            Target->ForceNetUpdate();
+            ParryAttackLockedUntil = ServerTime() + TargetCombat->ParryAttackLockDuration;
+            CancelAttack();
+            GetOwner()->ForceNetUpdate();
+            MulticastHitEffect(ImpactLocation, true, HitEffectScaling.Evaluate(0.f, false));
+            OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
+            OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
+            break;
+        }
+        bool bCounter = TargetCombat->IsInCounterWindow();
+#if !UE_BUILD_SHIPPING
+        bCounter |= bDebugForceCounter;
+#endif
+        const bool bEnhanced = bHasStoredParryBuff;
+        // Consume on the next actual target hit, not on a miss or a parried attack.
+        // A held spin cannot retain this bonus indefinitely or apply it to several targets.
+        if (bEnhanced)
+        {
+            bHasStoredParryBuff = false;
+            GetOwner()->ForceNetUpdate();
+        }
+        const float DamageMultiplier = (bBlocked ? BlockDamageMultiplier : 1.f)
+            * (bCounter ? CounterDamageMultiplier : 1.f)
+            * (bEnhanced ? ParryDamageMultiplier : 1.f);
         const float ArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage * DamageMultiplier;
+        if (IsValid(TargetArmor)) { TargetArmor->ApplyDurabilityDamage(ArmorDamage); }
+        if (!IsValid(Target) || !IsValid(TargetCombat)) { continue; }
+        const FArmorSnapshot PostHitArmor = IsValid(TargetArmor) ? TargetArmor->GetPreHitSnapshot() : PreHitArmor;
+        bool bFinisher = IsValid(TargetArmor)
+            && PreHitArmor.BodyAccumulatedDamage < TargetCombat->BodyDurabilityLimit
+            && PostHitArmor.BodyAccumulatedDamage >= TargetCombat->BodyDurabilityLimit;
+#if !UE_BUILD_SHIPPING
+        bFinisher |= bDebugForceFinish;
+#endif
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
         {
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
             const float Weight = FMath::Max(0.f, PreHitArmor.CurrentWeight);
             const float WeightMultiplier = 1.f / (1.f + Weight / KnockbackWeightReference);
-            const float KnockbackMultiplier = WeightMultiplier * (bBlocked ? BlockKnockbackMultiplier : 1.f);
+            const float KnockbackMultiplier = WeightMultiplier * (bBlocked ? BlockKnockbackMultiplier : 1.f)
+                * (bCounter ? CounterKnockbackMultiplier : 1.f)
+                * (bEnhanced ? ParryKnockbackMultiplier : 1.f)
+                * (bFinisher ? TargetCombat->FinisherKnockbackMultiplier : 1.f);
             Knockback->ApplyKnockback(
                 Direction, ActiveWeapon.HorizontalKnockback * KnockbackMultiplier,
                 ActiveWeapon.VerticalKnockback * KnockbackMultiplier);
         }
-        if (!IsValid(Target)) { continue; }
-        if (IsValid(TargetArmor))
-        {
-            TargetArmor->ApplyDurabilityDamage(ArmorDamage);
-        }
-        const FArmorSnapshot PostHitArmor = IsValid(TargetArmor) ? TargetArmor->GetPreHitSnapshot() : PreHitArmor;
-        const float DurabilityLost = FMath::Max(0.f, PreHitArmor.CurrentDurability - PostHitArmor.CurrentDurability);
+        const float DurabilityLost = FMath::Max(0.f, PreHitArmor.CurrentDurability - PostHitArmor.CurrentDurability)
+            + FMath::Max(0.f, PostHitArmor.BodyAccumulatedDamage - PreHitArmor.BodyAccumulatedDamage);
         const bool bArmorBroken = PostHitArmor.RemainingParts.Num() < PreHitArmor.RemainingParts.Num();
         MulticastHitEffect(ImpactLocation, bBlocked, HitEffectScaling.Evaluate(DurabilityLost, bArmorBroken));
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
@@ -601,7 +660,7 @@ void UCombatComponent::SetCombatEnabled(bool bEnabled)
 {
     if (!GetOwner()->HasAuthority()) { return; }
     bCombatEnabled = bEnabled;
-    if (!bEnabled) { SetBlocking(false); CancelAttack(); }
+    if (!bEnabled) { SetBlocking(false); CancelAttack(); ResetSpecialCombatState(); }
     GetOwner()->ForceNetUpdate();
 }
 
@@ -609,6 +668,7 @@ void UCombatComponent::SetEliminated(bool bNewEliminated)
 {
     if (!GetOwner()->HasAuthority()) { return; }
     if (!bNewEliminated) { ClearLastHitInfo(); } // New round / reused pawn. Preserve history on death.
+    ResetSpecialCombatState();
     bEliminated = bNewEliminated;
     if (bEliminated) { SetBlocking(false); CancelAttack(); }
     GetOwner()->ForceNetUpdate();
@@ -785,3 +845,65 @@ void UCombatComponent::ClearLastHitInfo()
     LastHitServerTime = 0.0;
     bHasLastHitInfo = false;
 }
+
+void UCombatComponent::ResetSpecialCombatState()
+{
+#if !UE_BUILD_SHIPPING
+    bDebugForceCounter = false;
+    bDebugForceParry = false;
+    bDebugForceFinish = false;
+#endif
+    bHasStoredParryBuff = false;
+    ParryWindowEnd = -1.0;
+    NextParryTime = 0.0;
+    ParryAttackLockedUntil = 0.0;
+}
+
+#if !UE_BUILD_SHIPPING
+void UCombatComponent::ExecuteSpecialDebugCommand(const FString& Command, const TArray<FString>& Args, UWorld* World)
+{
+    const bool bParry = Command == TEXT("Parry");
+    if (Args.Num() > 1 || (bParry && Args.Num() != 1)
+        || (Args.Num() == 1 && Args[0] != TEXT("0") && Args[0] != TEXT("1")
+            && !(bParry && Args[0] == TEXT("2"))))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Usage: Counter [1|0], Parry 1|2|0, Finish [1|0]"));
+        return;
+    }
+    APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+    APawn* Pawn = Controller && Controller->IsLocalController() ? Controller->GetPawn() : nullptr;
+    UCombatComponent* Combat = Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UCombatComponent>() : nullptr;
+    if (!Combat)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("%s requires a local pawn on the listen server or standalone."), *Command);
+        return;
+    }
+    const int32 Mode = Args.Num() == 0 ? 1 : FCString::Atoi(*Args[0]);
+    if (Mode != 0 && !Combat->CanMaintainAttack())
+    {
+        Controller->ClientMessage(TEXT("Combat must be enabled on a living, equipped pawn."));
+        return;
+    }
+    if (Command == TEXT("Counter")) { Combat->bDebugForceCounter = Mode != 0; }
+    else if (Command == TEXT("Finish")) { Combat->bDebugForceFinish = Mode != 0; }
+    else
+    {
+        Combat->bDebugForceParry = Mode == 1;
+        Combat->bHasStoredParryBuff = Mode == 2;
+        Combat->ParryWindowEnd = -1.0;
+        Combat->NextParryTime = 0.0;
+        Combat->ParryAttackLockedUntil = 0.0;
+        Combat->CancelAttack();
+        Combat->SetBlocking(false);
+        if (Mode == 1)
+        {
+            Combat->SetBlocking(true);
+            Combat->bDebugGuardLocked = Combat->IsBlocking();
+        }
+    }
+    Pawn->ForceNetUpdate();
+    const FString Message = FString::Printf(TEXT("%s %d applied to %s"), *Command, Mode, *Pawn->GetName());
+    Controller->ClientMessage(Message);
+    UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
+}
+#endif
