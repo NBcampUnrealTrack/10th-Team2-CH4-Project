@@ -1,6 +1,8 @@
 ﻿#include "System/DDLobbyPlayerState.h"
 #include "System/DDLobbyGameMode.h"
 #include "System/DDGameInstance.h"
+#include "Character/DontDropCharacter.h"
+#include "Combat/CombatEquipmentInterface.h"
 #include "GameFramework/Pawn.h"
 #include "Net/UnrealNetwork.h"
 
@@ -71,7 +73,26 @@ void ADDLobbyPlayerState::ApplyEquipmentToPawn()
         return;
     }
 
-    // TODO: 규동님 장비 적용 함수 호출
-    UE_LOG(LogTemp, Log, TEXT("[LobbyPlayerState::ApplyEquipmentToPawn] %s -> %s / %s"),
-        *GetNameSafe(GetPawn()), *WeaponId.ToString(), *ArmorId.ToString());
+    APawn* Pawn = GetPawn();
+    if (!Pawn)
+    {
+        return;
+    }
+
+    if (!Pawn->Implements<UCombatEquipmentInterface>())
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[DDLobbyPlayerState] %s 는 장비 인터페이스가 없습니다"), *GetNameSafe(Pawn));
+        return;
+    }
+
+    const bool bApplied = ICombatEquipmentInterface::Execute_InitializeCombatEquipment(Pawn, WeaponId, ArmorId);
+    if (!bApplied)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[DDLobbyPlayerState] 장비 적용 실패 Weapon=%s Armor=%s"),
+            *WeaponId.ToString(), *ArmorId.ToString());
+    }
+
+    //// TODO: 규동님 장비 적용 함수 호출
+    //UE_LOG(LogTemp, Log, TEXT("[LobbyPlayerState::ApplyEquipmentToPawn] %s -> %s / %s"),
+    //    *GetNameSafe(GetPawn()), *WeaponId.ToString(), *ArmorId.ToString());
 }
