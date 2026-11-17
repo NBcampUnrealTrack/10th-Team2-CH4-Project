@@ -519,5 +519,12 @@ void ADDMatchGameMode::RestartPlayer(AController* NewPlayer)
 {
 	if (MatchData.Phase != EMatchPhase::Lobby) return;
 	Super::RestartPlayer(NewPlayer);
-	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
+	if (NewPlayer)
+	{
+		if (UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
+		{
+			GameInstance->ApplySavedLoadout(NewPlayer->GetPawn());
+		}
+		SetPawnCombatActive(NewPlayer->GetPawn(), false);
+	}
 }

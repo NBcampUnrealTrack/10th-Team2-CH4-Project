@@ -1,11 +1,10 @@
-#include "System/DDLobbyGameMode.h"
+﻿#include "System/DDLobbyGameMode.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/ArmorComponent.h"
 #include "Combat/CombatEquipmentInterface.h"
 #include "Engine/World.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Pawn.h"
-#include "System/DDLobbyGameMode.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyGameState.h"
 #include "System/DDMatchTravelSubsystem.h"
@@ -41,6 +40,12 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
     }
 
     Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+
+    if (ADDLobbyPlayerState* LobbyPlayerState = NewPlayer->GetPlayerState<ADDLobbyPlayerState>())
+    {
+        LobbyPlayerState->RestoreSavedLoadout();   // 추가: 돌아온 사람이면 이전 선택으로
+        LobbyPlayerState->ApplyEquipmentToPawn();   // 새 캐릭터에 현재 장비 적용
+    }
 
     if (ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(NewPlayer))
     {
