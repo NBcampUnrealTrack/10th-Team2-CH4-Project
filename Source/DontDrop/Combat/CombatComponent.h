@@ -56,6 +56,18 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01")) float CombatEffectScale = 1.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") FDDHitEffectScaleSettings HitEffectScaling;
 
+    // Multiplicative bonuses: counter + stored parry = x4 damage, x2.25 knockback.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float CounterDamageMultiplier = 2.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float ParryDamageMultiplier = 2.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float CounterKnockbackMultiplier = 1.5f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float ParryKnockbackMultiplier = 1.5f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="0")) float ParryWindow = 0.2f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="0")) float ParryCooldown = 0.6f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="0")) float ParryAttackLockDuration = 0.6f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float BodyDurabilityLimit = 100.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float FinisherKnockbackMultiplier = 50.f;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat|Special") bool bHasStoredParryBuff = false;
+
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestAttack();
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestStopAttack();
     UFUNCTION(BlueprintCallable, Category="Combat|Defense") void RequestCombatBlock(bool bPressed);
@@ -110,10 +122,18 @@ private:
     void SetBlocking(bool bNewBlocking);
 #if !UE_BUILD_SHIPPING
     bool bDebugGuardLocked = false;
+    bool bDebugForceCounter = false;
+    bool bDebugForceParry = false;
+    bool bDebugForceFinish = false;
+    static void ExecuteSpecialDebugCommand(const FString& Command, const TArray<FString>& Args, UWorld* World);
 #endif
     FDDWeaponRow EquippedWeapon;
     FDDWeaponRow ActiveWeapon;
     double NextAllowedAttackTime = 0;
+    double ParryWindowEnd = -1.0;
+    double NextParryTime = 0.0;
+    UPROPERTY(Replicated) double ParryAttackLockedUntil = 0.0;
+    void ResetSpecialCombatState();
     TSet<TWeakObjectPtr<AActor>> HitActors;
     bool bSpinHeld = false;
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
