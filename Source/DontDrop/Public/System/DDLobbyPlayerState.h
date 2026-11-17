@@ -25,6 +25,7 @@ public:
     void ServerSelectEquipment(FName InWeaponId, FName InArmorId);
 
     void ApplyEquipmentToPawn();   // 서버 전용: 지금 캐릭터에 장비 적용 (규동님 함수 전달 후 완성)
+    void RestoreSavedLoadout();
 
 
 protected:

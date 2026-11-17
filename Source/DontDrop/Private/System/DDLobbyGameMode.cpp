@@ -1,4 +1,4 @@
-#include "System/DDLobbyGameMode.h"
+﻿#include "System/DDLobbyGameMode.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/ArmorComponent.h"
 #include "Combat/CombatEquipmentInterface.h"
@@ -44,6 +44,7 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 
     if (ADDLobbyPlayerState* LobbyPlayerState = NewPlayer->GetPlayerState<ADDLobbyPlayerState>())
     {
+        LobbyPlayerState->RestoreSavedLoadout();   // 추가: 돌아온 사람이면 이전 선택으로
         LobbyPlayerState->ApplyEquipmentToPawn();   // 새 캐릭터에 현재 장비 적용
     }
 
