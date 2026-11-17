@@ -18,10 +18,7 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
-#include "Animation/AnimSequence.h"
-#include "Animation/AnimSingleNodeInstance.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/GameStateBase.h"
 
 void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 {
@@ -36,17 +33,8 @@ void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 ADontDropCharacter::ADontDropCharacter()
 {
 	bReplicates = true;
-    PrimaryActorTick.bCanEverTick = true;
-    static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Characters/Animations/Combat/AN_DD_Attack_Light"));
-    static ConstructorHelpers::FObjectFinder<UAnimSequence> GuardEnter(TEXT("/Game/Characters/Animations/Combat/AN_DD_Block_Enter"));
-    static ConstructorHelpers::FObjectFinder<UAnimSequence> GuardLoop(TEXT("/Game/Characters/Animations/Combat/AN_DD_Block_Loop"));
-    static ConstructorHelpers::FObjectFinder<UAnimSequence> GuardExit(TEXT("/Game/Characters/Animations/Combat/AN_DD_Block_Exit"));
-    CombatAttackAnimation = AttackAnim.Object;
-    CombatGuardEnterAnimation = GuardEnter.Object;
-    CombatGuardLoopAnimation = GuardLoop.Object;
-    CombatGuardExitAnimation = GuardExit.Object;
     static ConstructorHelpers::FObjectFinder<UDataTable> AppearanceTable(
-        TEXT("/Game/Characters/Data/CharacterAppearanceDataTable.CharacterAppearanceDataTable"));
+        TEXT("/Game/Characters/Data/DT_DD_CharacterAppearance.DT_DD_CharacterAppearance"));
     if (AppearanceTable.Succeeded()) DefaultAppearanceRow.DataTable = AppearanceTable.Object;
 
 	// 캡슐 크기
@@ -86,6 +74,10 @@ bool ADontDropCharacter::InitializeCombatEquipment_Implementation(FName WeaponID
 void ADontDropCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 화면 밖 본 갱신과 이동 후 그림자 갱신
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	GetMesh()->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
 
 	ApplyCharacterData();
     RefreshAppearance();
@@ -295,6 +287,8 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 			{
 				PartComponent = NewObject<USkeletalMeshComponent>(this);
 				PartComponent->SetupAttachment(BodyComponent);
+				PartComponent->bUseAttachParentBound = true;
+				PartComponent->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
 				PartComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				PartComponent->SetGenerateOverlapEvents(false);
 				PartComponent->RegisterComponent();
@@ -582,84 +576,6 @@ void ADontDropCharacter::DoJumpEnd()
 {
 	// signal the character to stop jumping
 	StopJumping();
-}
-
-void ADontDropCharacter::Tick(float DeltaSeconds)
-{
-    Super::Tick(DeltaSeconds);
-    if (!CombatComponent || GetNetMode() == NM_DedicatedServer) return;
-    const AGameStateBase* GameState = GetWorld()->GetGameState();
-    const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
-    UpdateCombatAnimation(CombatComponent->GetAttackState(), CombatComponent->IsBlocking(), DeltaSeconds, Now);
-}
-
-void ADontDropCharacter::ShowCombatAnimation(UAnimSequence* Animation, float Position, bool bLoop)
-{
-    if (!Animation || !GetMesh()) { RestoreLocomotionAnimation(); return; }
-    if (CurrentCombatAnimation != Animation || GetMesh()->GetAnimationMode() != EAnimationMode::AnimationSingleNode)
-    {
-        GetMesh()->PlayAnimation(Animation, bLoop);
-        CurrentCombatAnimation = Animation;
-    }
-    // Pose time comes from combat state, never from animation notifies or local input.
-    if (UAnimSingleNodeInstance* Instance = GetMesh()->GetSingleNodeInstance())
-    {
-        Instance->SetPlaying(false);
-        const float Length = FMath::Max(Animation->GetPlayLength(), KINDA_SMALL_NUMBER);
-        Instance->SetPosition(bLoop ? FMath::Fmod(FMath::Max(Position, 0.f), Length)
-            : FMath::Clamp(Position, 0.f, Length), false);
-    }
-}
-
-void ADontDropCharacter::RestoreLocomotionAnimation()
-{
-    if (CurrentCombatAnimation && GetMesh())
-    {
-        CurrentCombatAnimation = nullptr;
-        GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-    }
-}
-
-void ADontDropCharacter::UpdateCombatAnimation(const FDDAttackState& State, bool bBlocking, float DeltaSeconds, double ServerTime)
-{
-    if (bBlocking != bAnimationWasBlocking)
-    {
-        GuardAnimationTime = 0.f;
-        bGuardExiting = !bBlocking;
-        bAnimationWasBlocking = bBlocking;
-    }
-    if (State.Phase != EAttackState::Idle)
-    {
-        bGuardExiting = false;
-        const bool bHeld = State.Duration <= 0.f;
-        const float Length = CombatAttackAnimation ? CombatAttackAnimation->GetPlayLength() : 0.f;
-        const float Elapsed = FMath::Max(0.f, float(ServerTime - State.ServerStartTime));
-        ShowCombatAnimation(CombatAttackAnimation,
-            bHeld ? Elapsed : Elapsed * Length / FMath::Max(State.Duration, KINDA_SMALL_NUMBER), bHeld);
-        return;
-    }
-    if (bBlocking)
-    {
-        const float EnterLength = CombatGuardEnterAnimation ? CombatGuardEnterAnimation->GetPlayLength() : 0.f;
-        if (GuardAnimationTime < EnterLength)
-            ShowCombatAnimation(CombatGuardEnterAnimation, GuardAnimationTime, false);
-        else
-            ShowCombatAnimation(CombatGuardLoopAnimation, GuardAnimationTime - EnterLength, true);
-        GuardAnimationTime += DeltaSeconds;
-        return;
-    }
-    if (bGuardExiting)
-    {
-        const float ExitLength = CombatGuardExitAnimation ? CombatGuardExitAnimation->GetPlayLength() : 0.f;
-        if (GuardAnimationTime < ExitLength)
-        {
-            ShowCombatAnimation(CombatGuardExitAnimation, GuardAnimationTime, false);
-            GuardAnimationTime += DeltaSeconds;
-            return;
-        }
-        bGuardExiting = false;
-    }
-    RestoreLocomotionAnimation();
 }
 
 bool ADontDropCharacter::GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const

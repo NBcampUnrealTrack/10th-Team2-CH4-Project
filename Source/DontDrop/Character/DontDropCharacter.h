@@ -23,8 +23,6 @@ struct FInputActionInstance;
 class UCombatComponent;
 class UKnockbackComponent;
 class APlayerState;
-class UAnimSequence;
-struct FDDAttackState;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
@@ -98,24 +96,7 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* BlockAction;
-protected:
-    UPROPERTY(EditDefaultsOnly, Category="Combat|Animation")
-    TObjectPtr<UAnimSequence> CombatAttackAnimation;
-    UPROPERTY(EditDefaultsOnly, Category="Combat|Animation")
-    TObjectPtr<UAnimSequence> CombatGuardEnterAnimation;
-    UPROPERTY(EditDefaultsOnly, Category="Combat|Animation")
-    TObjectPtr<UAnimSequence> CombatGuardLoopAnimation;
-    UPROPERTY(EditDefaultsOnly, Category="Combat|Animation")
-    TObjectPtr<UAnimSequence> CombatGuardExitAnimation;
 private:
-    friend struct FDDCharacterAnimationTestAccess;
-    void UpdateCombatAnimation(const FDDAttackState& State, bool bBlocking, float DeltaSeconds, double ServerTime);
-    void ShowCombatAnimation(UAnimSequence* Animation, float Position, bool bLoop);
-    void RestoreLocomotionAnimation();
-    UPROPERTY(Transient) TObjectPtr<UAnimSequence> CurrentCombatAnimation;
-    bool bAnimationWasBlocking = false;
-    float GuardAnimationTime = 0.f;
-    bool bGuardExiting = false;
     // Pawn-owned appearance; no dependency on the removed character PlayerState.
     UPROPERTY(ReplicatedUsing=OnRep_AppearanceSelections)
     TArray<FCharacterAppearanceSelection> AppearanceSelections;
@@ -180,7 +161,6 @@ protected:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	virtual void BeginPlay() override;
-    virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	// 방어구 상태가 변경되면 이동 속도를 갱신합니다.
