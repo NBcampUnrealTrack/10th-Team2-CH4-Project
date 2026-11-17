@@ -66,7 +66,7 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float ActiveTime = 0.12f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Recovery = 0.35f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float AttackInterval = 0.65f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Range = 140.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Range = 150.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Radius = 45.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float TraceHeight = 35.f;
     // Total horizontal sector, centered on the facing direction at attack start.
