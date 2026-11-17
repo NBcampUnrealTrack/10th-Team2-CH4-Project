@@ -661,3 +661,10 @@ void ADontDropCharacter::UpdateCombatAnimation(const FDDAttackState& State, bool
     }
     RestoreLocomotionAnimation();
 }
+
+bool ADontDropCharacter::GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const
+{
+    OutAttacker = nullptr;
+    OutServerHitTime = 0.0;
+    return CombatComponent && CombatComponent->GetLastHitInfo(OutAttacker, OutServerHitTime);
+}

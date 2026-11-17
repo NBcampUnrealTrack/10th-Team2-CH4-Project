@@ -9,9 +9,11 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 
 struct FDDSpinTestAccess
 {
+    static void Block(UCombatComponent* C) { C->SetBlocking(true); }
     static void Start(UCombatComponent* C) { C->StartAttack(); }
     static void Stop(UCombatComponent* C) { C->ServerStopAttack_Implementation(); }
     static void Check(UCombatComponent* C) { C->UpdateAttackPhase(); if (C->AttackData.Phase == EAttackState::Active) C->PerformHitCheck(); }
@@ -48,6 +50,8 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     ACharacter* Attacker = Spawn(FVector::ZeroVector);
     APlayerController* PC = World->SpawnActor<APlayerController>();
     PC->Possess(Attacker);
+    APlayerState* HitAuthor = World->SpawnActor<APlayerState>();
+    Attacker->SetPlayerState(HitAuthor);
     UCombatComponent* Combat = Attacker->FindComponentByClass<UCombatComponent>();
     TArray<ACharacter*> Targets;
     for (FVector P : { FVector(120,0,0), FVector(-120,0,0), FVector(0,120,0), FVector(0,-120,0) })
@@ -58,6 +62,12 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     World->Tick(LEVELTICK_All, 0.04f);
     FDDSpinTestAccess::Check(Combat);
     for (ACharacter* Target : Targets) TestEqual(TEXT("Every direction takes 20 damage"), Durability(Target), 280.f);
+    APlayerState* Recorded = nullptr; double HitTime = -1;
+    TestTrue(TEXT("Confirmed hit records attacker on victim"), Targets[0]->FindComponentByClass<UCombatComponent>()->GetLastHitInfo(Recorded, HitTime));
+    TestTrue(TEXT("Correct attacker PlayerState recorded"), Recorded == HitAuthor);
+    TestTrue(TEXT("Recorded time uses server world clock"), FMath::IsNearlyEqual(HitTime, double(World->GetTimeSeconds()), .001));
+    TestFalse(TEXT("Missed target has no hit history"), Outside->FindComponentByClass<UCombatComponent>()->GetLastHitInfo(Recorded, HitTime));
+    TestTrue(TEXT("Empty getter clears output values"), Recorded == nullptr && HitTime == 0.0);
     TestEqual(TEXT("Outside range untouched"), Durability(Outside), 300.f);
     TestEqual(TEXT("No self damage"), Durability(Attacker), 300.f);
     FDDSpinTestAccess::Check(Combat);
@@ -110,6 +120,32 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     for (int32 Frame = 0; Frame < 3; ++Frame) { World->Tick(LEVELTICK_All, 0.25f); }
     FDDSpinTestAccess::Check(Combat);
     TestEqual(TEXT("Heavy 120-degree sweep includes 50 degrees"), Durability(Targets[2]), FMath::Max(0.f, SideBefore - 200.f));
+    Combat->EndAttack();
+    UCombatComponent* VictimCombat = Targets[0]->FindComponentByClass<UCombatComponent>();
+    VictimCombat->ClearLastHitInfo();
+    APlayerController* GuardPC = World->SpawnActor<APlayerController>();
+    GuardPC->Possess(Targets[0]);
+    Targets[0]->SetActorRotation(FRotator(0,180,0));
+    FDDSpinTestAccess::Block(VictimCombat);
+    TestTrue(TEXT("Guard is active"), VictimCombat->IsBlocking());
+    Combat->InitializeWeapon(TEXT("ToyHammer"));
+    World->Tick(LEVELTICK_All, .25f);
+    World->Tick(LEVELTICK_All, .25f);
+    World->Tick(LEVELTICK_All, .25f);
+    FDDSpinTestAccess::Start(Combat);
+    World->Tick(LEVELTICK_All, .04f);
+    FDDSpinTestAccess::Check(Combat);
+    TestTrue(TEXT("Guarded hit also records attacker"), VictimCombat->GetLastHitInfo(Recorded, HitTime) && Recorded == HitAuthor);
+    VictimCombat->SetEliminated(true);
+    TestTrue(TEXT("Elimination preserves history for GameMode"), VictimCombat->GetLastHitInfo(Recorded, HitTime));
+    VictimCombat->SetEliminated(false);
+    TestFalse(TEXT("New round clears history"), VictimCombat->GetLastHitInfo(Recorded, HitTime));
+    VictimCombat->RecordLastHit(HitAuthor);
+    APlayerState* NewAuthor = World->SpawnActor<APlayerState>();
+    VictimCombat->RecordLastHit(NewAuthor);
+    TestTrue(TEXT("Latest attacker replaces previous attacker"), VictimCombat->GetLastHitInfo(Recorded, HitTime) && Recorded == NewAuthor);
+    NewAuthor->Destroy();
+    TestFalse(TEXT("Destroyed attacker is not dereferenced"), VictimCombat->GetLastHitInfo(Recorded, HitTime));
     World->DestroyWorld(false);
     GEngine->DestroyWorldContext(World);
     return true;

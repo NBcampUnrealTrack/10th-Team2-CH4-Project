@@ -7,6 +7,7 @@
 #include "CombatComponent.generated.h"
 
 class ACharacter;
+class APlayerState;
 class UNiagaraSystem;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -25,6 +26,11 @@ class DONTDROP_API UCombatComponent : public UActorComponent
     GENERATED_BODY()
 public:
     UCombatComponent();
+    // Server-only victim-owned history. Not replicated and independent of equipped items.
+    void RecordLastHit(APlayerState* Attacker);
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat|Hit")
+    void ClearLastHitInfo();
+    bool GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -93,6 +99,9 @@ protected:
     UFUNCTION() void OnRep_BlockState();
 private:
     friend struct FDDSpinTestAccess;
+    UPROPERTY(Transient) TWeakObjectPtr<APlayerState> LastHitAttacker;
+    double LastHitServerTime = 0.0;
+    bool bHasLastHitInfo = false;
     UPROPERTY(Replicated) bool bEquipmentReady = false;
     UPROPERTY(Replicated) bool bCombatEnabled = true;
     UPROPERTY(Replicated) bool bEliminated = false;

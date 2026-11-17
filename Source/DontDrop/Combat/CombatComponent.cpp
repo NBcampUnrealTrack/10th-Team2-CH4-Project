@@ -14,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
@@ -136,6 +137,7 @@ UCombatComponent::UCombatComponent()
 void UCombatComponent::BeginPlay()
 {
     Super::BeginPlay();
+    ClearLastHitInfo();
     CreateDefaultTablesIfMissing();
     if (GetOwner()->HasAuthority())
     {
@@ -494,7 +496,7 @@ void UCombatComponent::PerformHitCheck()
         }
         else if (HitActors.Contains(TargetKey)) { continue; }
 
-        const UCombatComponent* TargetCombat = Target->FindComponentByClass<UCombatComponent>();
+        UCombatComponent* TargetCombat = Target->FindComponentByClass<UCombatComponent>();
         if (!TargetCombat || !TargetCombat->CanMaintainAttack()) { continue; }
 
         // Visibility-blocking geometry between the attacker and target prevents the hit.
@@ -510,6 +512,11 @@ void UCombatComponent::PerformHitCheck()
         UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
         const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
         const bool bBlocked = TargetCombat->IsBlockingAttackFrom(Attacker);
+        // Record before damage/knockback callbacks can trigger elimination. Guards count too.
+        if (const APawn* AttackingPawn = Cast<APawn>(Attacker))
+        {
+            TargetCombat->RecordLastHit(AttackingPawn->GetPlayerState());
+        }
         // Capture before knockback moves the target. Initial overlaps have no reliable contact point.
         const FVector ImpactLocation = Hit.bStartPenetrating || Hit.ImpactPoint.ContainsNaN()
             ? Target->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight) : FVector(Hit.ImpactPoint);
@@ -601,6 +608,7 @@ void UCombatComponent::SetCombatEnabled(bool bEnabled)
 void UCombatComponent::SetEliminated(bool bNewEliminated)
 {
     if (!GetOwner()->HasAuthority()) { return; }
+    if (!bNewEliminated) { ClearLastHitInfo(); } // New round / reused pawn. Preserve history on death.
     bEliminated = bNewEliminated;
     if (bEliminated) { SetBlocking(false); CancelAttack(); }
     GetOwner()->ForceNetUpdate();
@@ -748,4 +756,32 @@ void UCombatComponent::UpdateSwingTrail()
         }
     }
     SwingTrail->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV, Colors, TArray<FProcMeshTangent>(), false);
+}
+
+void UCombatComponent::RecordLastHit(APlayerState* Attacker)
+{
+    const APawn* Victim = Cast<APawn>(GetOwner());
+    if (!Victim || !Victim->HasAuthority() || !GetWorld() || !IsValid(Attacker)
+        || Attacker->GetWorld() != GetWorld() || Attacker == Victim->GetPlayerState()) return;
+    LastHitAttacker = Attacker;
+    LastHitServerTime = ServerTime();
+    bHasLastHitInfo = true;
+}
+
+bool UCombatComponent::GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const
+{
+    OutAttacker = nullptr;
+    OutServerHitTime = 0.0;
+    if (!GetOwner() || !GetOwner()->HasAuthority() || !bHasLastHitInfo || !LastHitAttacker.IsValid()) return false;
+    OutAttacker = LastHitAttacker.Get();
+    OutServerHitTime = LastHitServerTime;
+    return true;
+}
+
+void UCombatComponent::ClearLastHitInfo()
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+    LastHitAttacker.Reset();
+    LastHitServerTime = 0.0;
+    bHasLastHitInfo = false;
 }
