@@ -220,7 +220,7 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         FDDWeaponRow Heavy;
         Heavy.WeaponType = EDDWeaponType::Heavy;
         Heavy.Windup = 0.4f; Heavy.ActiveTime = 0.18f; Heavy.Recovery = 0.65f;
-        Heavy.AttackInterval = 1.3f; Heavy.Range = 160.f; Heavy.Radius = 55.f;
+        Heavy.AttackInterval = 1.3f; Heavy.Range = 200.f; Heavy.Radius = 55.f;
         Heavy.HorizontalKnockback = 2000.f; Heavy.VerticalKnockback = 400.f;
         Heavy.AttackArcDegrees = 120.f; Heavy.TrailWidth = 48.f;
         Heavy.TrailLineCount = 6; Heavy.TrailLineWidth = 4.f; Heavy.TrailLifetime = 0.24f;
@@ -228,7 +228,7 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         FDDWeaponRow Spin;
         Spin.WeaponType = EDDWeaponType::Spin;
         Spin.Windup = 0.03f; Spin.ActiveTime = 0.12f; Spin.Recovery = 0.05f;
-        Spin.AttackInterval = 0.2f; Spin.Range = 150.f; Spin.Radius = 55.f;
+        Spin.AttackInterval = 0.2f; Spin.Range = 100.f; Spin.Radius = 55.f;
         Spin.HorizontalKnockback = 200.f; Spin.VerticalKnockback = 50.f;
         Spin.TrailWidth = 36.f; Spin.TrailLineCount = 6; Spin.TrailLineWidth = 2.5f;
         WeaponTable->AddRow(TEXT("ToyHammer"), Spin);
@@ -578,8 +578,7 @@ void UCombatComponent::PerformHitCheck()
         if (!IsValid(Target) || !IsValid(TargetCombat)) { continue; }
         const FArmorSnapshot PostHitArmor = IsValid(TargetArmor) ? TargetArmor->GetPreHitSnapshot() : PreHitArmor;
         bool bFinisher = IsValid(TargetArmor)
-            && PreHitArmor.BodyAccumulatedDamage < TargetCombat->BodyDurabilityLimit
-            && PostHitArmor.BodyAccumulatedDamage >= TargetCombat->BodyDurabilityLimit;
+            && PreHitArmor.BodyAccumulatedDamage >= TargetCombat->BodyDurabilityLimit;
 #if !UE_BUILD_SHIPPING
         bFinisher |= bDebugForceFinish;
 #endif
@@ -771,6 +770,11 @@ void UCombatComponent::UpdateSwingTrail()
         : 1.f - FMath::Clamp(float((Elapsed - Row->Windup - Row->ActiveTime) / TrailLifetime), 0.f, 1.f);
     constexpr int32 Segments = 48;
     const int32 Lines = FMath::Clamp(Row->TrailLineCount, 2, 12);
+    // Preserve each weapon's stroke style while scaling its thickness with reach.
+    const float ReferenceRange = bSpin ? 150.f : (Row->WeaponType == EDDWeaponType::Heavy ? 160.f : 140.f);
+    const float RangeScale = Row->Range / ReferenceRange;
+    const float TrailWidth = FMath::Clamp(Row->TrailWidth * RangeScale, 0.1f, Row->Range * 0.9f);
+    const float StrokeWidth = FMath::Min(Row->TrailLineWidth * RangeScale, TrailWidth / Lines * 0.65f);
     TArray<FVector> Vertices, Normals;
     TArray<int32> Triangles;
     TArray<FVector2D> UV;
@@ -782,8 +786,8 @@ void UCombatComponent::UpdateSwingTrail()
     {
         const int32 Base = Vertices.Num();
         const float Fraction = float(Line) / (Lines - 1);
-        const float CenterRadius = FMath::Max(1.f, Row->Range - Row->TrailWidth * Fraction);
-        const float StrokeWidth = FMath::Min(Row->TrailLineWidth, Row->TrailWidth / Lines * 0.65f);
+        // Keep the outer edge of the visible stroke inside the attack reach.
+        const float CenterRadius = FMath::Max(0.f, Row->Range - StrokeWidth * 0.5f - TrailWidth * Fraction);
         const float Trim = (Line % 3) * 0.06f;
         const float Start = bSpin ? SpinAngle + Line * 360.f / Lines : DDCombat::SwingAngle(Row->AttackArcDegrees, FMath::Lerp(Tail, Head, Trim));
         const float End = bSpin ? Start + 140.f + (Line % 2) * 35.f : DDCombat::SwingAngle(Row->AttackArcDegrees, FMath::Lerp(Tail, Head, 1.f - Trim));
@@ -797,7 +801,7 @@ void UCombatComponent::UpdateSwingTrail()
                 const float Offset = (J - 1) * StrokeWidth * 0.5f * Taper;
                 const float Radius = CenterRadius + Offset;
                 // A slight vertical cross-section keeps strokes readable from a level camera.
-                const float Z = (Fraction - 0.5f) * Row->TrailWidth * 0.45f + Offset * 0.8f;
+                const float Z = (Fraction - 0.5f) * TrailWidth * 0.45f + Offset * 0.8f;
                 Vertices.Add(FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Z));
                 Normals.Add(FVector::UpVector);
                 UV.Add(FVector2D(T, J * 0.5f));
