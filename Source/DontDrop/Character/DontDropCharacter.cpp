@@ -103,6 +103,8 @@ void ADontDropCharacter::BeginPlay()
 void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 {
 	ApplyArmorWeightToMovement(State.CurrentWeight);
+
+	UpdateArmorAppearance(State.RemainingParts);
 }
 
 void ADontDropCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -305,6 +307,32 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 	}
 
 	return true;
+}
+
+void ADontDropCharacter::UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts)
+{
+
+	for (const auto& Entry : ArmorAppearanceParts)
+	{
+		FCharacterAppearanceComponents* Parts =
+			AppearancePartComponents.Find(Entry.Key);
+
+		if (!Parts)
+		{
+			continue;
+		}
+
+		const bool bVisible = RemainingParts.Contains(Entry.Value);
+
+		for (USkeletalMeshComponent* Component : Parts->Meshes)
+		{
+			if (IsValid(Component))
+			{
+				Component->SetVisibility(bVisible);
+			}
+		}
+	}
+
 }
 
 void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)

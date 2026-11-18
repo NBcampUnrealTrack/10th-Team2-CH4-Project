@@ -69,6 +69,10 @@ protected:
     UPROPERTY(Transient)
     TMap<FName, FCharacterAppearanceComponents> AppearancePartComponents;
 
+	// 외형 테이블 행과 방어구 부위 연결
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance|Armor")
+	TMap<FName, EDDArmorPart> ArmorAppearanceParts;
+
 	// 전투 컴포넌트
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UCombatComponent* CombatComponent = nullptr;
@@ -169,6 +173,9 @@ protected:
 
 protected:
 
+	// 남아 있는 방어구 외형 표시
+	void UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts);
+
 	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
 
@@ -191,9 +198,6 @@ protected:
 
 	void StopBlock();
 
-	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
-	UFUNCTION(BlueprintImplementableEvent, Category = "Input")
-	void BPAttack();
 public:
 
 	/** Handles move inputs from either controls or UI interfaces */
