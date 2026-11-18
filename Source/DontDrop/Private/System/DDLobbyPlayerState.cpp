@@ -49,6 +49,7 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
     // 준비 상태에서는 변경 불가 (기획 규칙)
     if (bLobbyReady)
     {
+        ClientEquipmentRejected(EDDEquipRejectReason::Ready);
         return;
     }
 
@@ -58,6 +59,7 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
     {
         UE_LOG(LogTemp, Warning, TEXT("[LobbyPlayerState::ServerSelectEquipment] 규칙에 안 맞는 장비: %s / %s"),
             *InWeaponId.ToString(), *InArmorId.ToString());
+        ClientEquipmentRejected(EDDEquipRejectReason::InvalidItem);
         return;
     }
 
@@ -73,13 +75,14 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
             if (Combat->GetAttackState().Phase != EAttackState::Idle)
             {
                 UE_LOG(LogTemp, Log, TEXT("[LobbyPlayerState::ServerSelectEquipment] 공격 중이라 거절"));
-                // TODO: 클라이언트에 "공격 중에는 바꿀 수 없어요" 안내
+                ClientEquipmentRejected(EDDEquipRejectReason::Attacking);
                 return;
             }
         }
 
         if (!UDDGameInstance::ApplyEquipment(Pawn, InWeaponId, InArmorId))
         {
+            ClientEquipmentRejected(EDDEquipRejectReason::ApplyFailed);
             return;
         }
     }
@@ -88,6 +91,19 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
     ArmorId = InArmorId;
     GameInstance->SaveLoadout(this, WeaponId, ArmorId);
     ForceNetUpdate(); 
+
+    // 서버에서는 OnRep이 불리지 않는다 → 호스트 자신의 UI를 위해 직접 호출
+    OnRep_Equipment();
+}
+
+void ADDLobbyPlayerState::OnRep_Equipment()
+{
+    OnEquipmentChanged.Broadcast();
+}
+
+void ADDLobbyPlayerState::ClientEquipmentRejected_Implementation(EDDEquipRejectReason Reason)
+{
+    OnEquipmentRejected.Broadcast(Reason);
 }
 
 void ADDLobbyPlayerState::ApplyEquipmentToPawn()
@@ -123,4 +139,6 @@ void ADDLobbyPlayerState::RestoreSavedLoadout()
         WeaponId = GameInstance->DefaultWeaponId;
         ArmorId = GameInstance->DefaultArmorId;
     }
+
+    OnRep_Equipment();   // 서버(호스트) UI 갱신용
 }

@@ -2,6 +2,7 @@
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
+#include "UI/DDEquipmentPopupWidget.h"
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
@@ -88,14 +89,6 @@ void UDDUISubsystem::RefreshScreen()
 void UDDUISubsystem::ShowConnectingScreen()
 {
 	ShowScreen(EDDScreen::Connecting);
-}
-
-void UDDUISubsystem::ShowEquipmentSelect(bool bIsChangeMode)
-{
-}
-
-void UDDUISubsystem::CloseEquipmentSelect()
-{
 }
 
 UDDBaseWidget* UDDUISubsystem::ShowPopup(EDDPopup PopupType)
@@ -697,8 +690,19 @@ void UDDUISubsystem::HandleMenuInput()
 
 void UDDUISubsystem::HandleEquipmentInput()
 {
-	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
+	if (CurrentScreen != EDDScreen::Lobby)
 	{
+		return;
+	}
+
+	// 팝업이 열려 있을 때: 맨 위가 장비 팝업이면 E = 닫기 (토글), 다른 팝업이면 무시
+	if (!PopupStack.IsEmpty())
+	{
+		const UDDBaseWidget* TopPopup = PopupStack.Last();
+		if (TopPopup && TopPopup->IsA<UDDEquipmentPopupWidget>())
+		{
+			CloseTopPopup();
+		}
 		return;
 	}
 
