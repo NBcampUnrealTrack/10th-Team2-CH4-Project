@@ -4,6 +4,7 @@
 #include "UI/DDNoticePopupWidget.h" 
 #include "UI/DDEquipmentPopupWidget.h"
 #include "UI/DDLobbyWidget.h"
+#include "UI/DDConnectingWidget.h"
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
@@ -146,6 +147,10 @@ void UDDUISubsystem::StartCreateSession(const FString& RoomName)
 	}
 
 	ShowConnectingScreen();
+	if (UDDConnectingWidget* ConnectingWidget = Cast<UDDConnectingWidget>(CurrentScreenWidget))
+	{
+		ConnectingWidget->SetMode(EDDNameInputMode::Create);   // "방을 만드는 중"
+	}
 	GameInstance->RequestCreateSession(RoomName);
 }
 
@@ -169,6 +174,10 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 
 	CloseAllPopups();   // 세션 목록 팝업 닫기
 	ShowConnectingScreen();
+	if (UDDConnectingWidget* ConnectingWidget = Cast<UDDConnectingWidget>(CurrentScreenWidget))
+	{
+		ConnectingWidget->SetMode(EDDNameInputMode::Join);     // "방에 참가하는 중"
+	}
 	GameInstance->RequestJoinSession(SessionResult);
 }
 
