@@ -1,4 +1,8 @@
 #include "CombatComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundConcurrency.h"
 #include "Character/DontDropPlayerController.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -118,10 +122,28 @@ UCombatComponent::UCombatComponent()
         ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Guard_Cartoon.NS_Guard_Cartoon"));
         GuardHitEffect = Asset.Object;
     }
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/NS_Parry_Cartoon")))
+    {
+        ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Parry_Cartoon.NS_Parry_Cartoon"));
+        ParryEffect = Asset.Object;
+    }
     if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/NS_Attack_Cartoon")))
     {
         ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Attack_Cartoon.NS_Attack_Cartoon"));
         AttackEffect = Asset.Object;
+    }
+    HitSoundAttenuation = CreateDefaultSubobject<USoundAttenuation>(TEXT("CombatHitAttenuation"));
+    HitSoundAttenuation->Attenuation.bAttenuate = true;
+    HitSoundAttenuation->Attenuation.bSpatialize = true;
+    HitSoundAttenuation->Attenuation.AttenuationShapeExtents = FVector(300.f, 0.f, 0.f);
+    HitSoundAttenuation->Attenuation.FalloffDistance = 2000.f;
+    HitSoundConcurrency = CreateDefaultSubobject<USoundConcurrency>(TEXT("CombatHitConcurrency"));
+    HitSoundConcurrency->Concurrency.MaxCount = 8;
+    HitSoundConcurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatAudio/S_Guard_Block")))
+    {
+        ConstructorHelpers::FObjectFinder<USoundBase> Sound(TEXT("/Game/CombatAudio/S_Guard_Block.S_Guard_Block"));
+        if (Sound.Succeeded()) { GuardSound = Sound.Object; }
     }
     SetIsReplicatedByDefault(true);
     if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/M_SwingTrail")))
@@ -553,7 +575,8 @@ void UCombatComponent::PerformHitCheck()
             ParryAttackLockedUntil = ServerTime() + TargetCombat->ParryAttackLockDuration;
             CancelAttack();
             GetOwner()->ForceNetUpdate();
-            MulticastHitEffect(ImpactLocation, true, HitEffectScaling.Evaluate(0.f, false));
+            MulticastHitEffect(ImpactLocation, true, 1.f, true);
+            PlayConfirmedHitSound(ImpactLocation, 0.f, true);
             OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
             OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
             break;
@@ -598,7 +621,8 @@ void UCombatComponent::PerformHitCheck()
         const float DurabilityLost = FMath::Max(0.f, PreHitArmor.CurrentDurability - PostHitArmor.CurrentDurability)
             + FMath::Max(0.f, PostHitArmor.BodyAccumulatedDamage - PreHitArmor.BodyAccumulatedDamage);
         const bool bArmorBroken = PostHitArmor.RemainingParts.Num() < PreHitArmor.RemainingParts.Num();
-        MulticastHitEffect(ImpactLocation, bBlocked, HitEffectScaling.Evaluate(DurabilityLost, bArmorBroken));
+        MulticastHitEffect(ImpactLocation, bBlocked, HitEffectScaling.Evaluate(DurabilityLost, bArmorBroken), false);
+        PlayConfirmedHitSound(ImpactLocation, DurabilityLost, bBlocked);
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
         OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
     }
@@ -697,15 +721,33 @@ void UCombatComponent::NotifyAttackStateChanged()
     OnAttackStateChanged.Broadcast(AttackData);
 }
 
-void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Location, bool bGuarded, float DamageScale)
+void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried)
 {
     if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
-    UNiagaraSystem* Effect = bGuarded ? GuardHitEffect : HitEffect;
+    UNiagaraSystem* Effect = bParried && ParryEffect ? ParryEffect : (bGuarded ? GuardHitEffect : HitEffect);
+    FVector EffectLocation = Location;
+    if (bParried && ParryEffect)
+    {
+        // Cosmetic offset is evaluated per client; authoritative contact position is unchanged.
+        EffectLocation.Z += ParryEffectHeightOffset;
+        if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+        {
+            if (PC->IsLocalController())
+            {
+                FVector CameraLocation;
+                FRotator CameraRotation;
+                PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
+                const FVector ToCamera = CameraLocation - EffectLocation;
+                const float Offset = FMath::Min(FMath::Max(0.f, ParryEffectCameraOffset), ToCamera.Size() * 0.25f);
+                EffectLocation += ToCamera.GetSafeNormal() * Offset;
+            }
+        }
+    }
     if (Effect)
     {
         // Set before activation, including pooled components. World-space sprites
         // need an explicit size parameter instead of component scale.
-        if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, Location,
+        if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, EffectLocation,
             FRotator::ZeroRotator, FVector::OneVector, true, false, ENCPoolMethod::AutoRelease))
         {
             FX->SetVariableFloat(TEXT("User.HitEffectScale"), FMath::Max(.01f, CombatEffectScale * DamageScale));
@@ -911,3 +953,24 @@ void UCombatComponent::ExecuteSpecialDebugCommand(const FString& Command, const 
     UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
 }
 #endif
+
+void UCombatComponent::PlayConfirmedHitSound(const FVector& Location, float AppliedDamage, bool bGuarded)
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority()) { return; }
+    // Snapshot from the equipped row: selection remains correct even if the weapon changes after this hit.
+    USoundBase* Sound = bGuarded ? GuardSound.Get() : ActiveWeapon.HitSound.Get();
+    if (!Sound) { return; }
+    const float DamageRatio = FMath::Max(0.f, AppliedDamage) / FMath::Max(1.f, HitSoundReferenceDamage);
+    const float Volume = bGuarded ? GuardSoundVolume
+        : ActiveWeapon.HitSoundVolume * FMath::Clamp(FMath::Sqrt(DamageRatio), 0.45f, 1.4f);
+    const float Pitch = bGuarded ? 1.f : ActiveWeapon.HitSoundPitch;
+    if (!FMath::IsFinite(Volume) || !FMath::IsFinite(Pitch) || Volume <= 0.f) { return; }
+    MulticastHitSound(Sound, Location, FMath::Clamp(Volume, 0.f, 2.f), FMath::Clamp(Pitch, 0.25f, 4.f));
+}
+
+void UCombatComponent::MulticastHitSound_Implementation(USoundBase* Sound, FVector_NetQuantize Location, float Volume, float Pitch)
+{
+    if (!Sound || !GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
+    UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator,
+        Volume, Pitch, 0.f, HitSoundAttenuation, HitSoundConcurrency, GetOwner());
+}

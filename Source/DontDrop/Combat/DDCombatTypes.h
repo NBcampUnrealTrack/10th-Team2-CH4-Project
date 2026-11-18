@@ -7,6 +7,8 @@
 #include "Curves/CurveFloat.h"
 #include "DDCombatTypes.generated.h"
 
+class USoundBase;
+
 UENUM(BlueprintType)
 enum class EDDWeaponType : uint8 { Light, Heavy, Spin };
 
@@ -78,6 +80,9 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="0.01", Units="s")) float TrailLifetime = 0.18f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float HorizontalKnockback = 1000.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float VerticalKnockback = 250.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio") TObjectPtr<USoundBase> HitSound = nullptr;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float HitSoundVolume = 0.8f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.25", ClampMax="4")) float HitSoundPitch = 1.f;
     // Retained for existing weapon DataTable rows.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float BaseKnockbackMultiplier = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") TObjectPtr<UAnimMontage> AttackMontage = nullptr;

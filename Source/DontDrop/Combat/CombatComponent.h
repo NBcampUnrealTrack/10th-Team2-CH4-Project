@@ -9,6 +9,9 @@
 class ACharacter;
 class APlayerState;
 class UNiagaraSystem;
+class USoundBase;
+class USoundAttenuation;
+class USoundConcurrency;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UProceduralMeshComponent;
@@ -52,6 +55,9 @@ public:
     // Cosmetic assets. Damage and guard decisions remain server-authoritative.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> HitEffect;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> GuardHitEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> ParryEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0", Units="cm")) float ParryEffectCameraOffset = 60.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(Units="cm")) float ParryEffectHeightOffset = 25.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> AttackEffect;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01")) float CombatEffectScale = 1.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") FDDHitEffectScaleSettings HitEffectScaling;
@@ -67,6 +73,12 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float BodyDurabilityLimit = 100.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float FinisherKnockbackMultiplier = 50.f;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat|Special") bool bHasStoredParryBuff = false;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Audio") TObjectPtr<USoundBase> GuardSound;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Audio") TObjectPtr<USoundAttenuation> HitSoundAttenuation;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Audio") TObjectPtr<USoundConcurrency> HitSoundConcurrency;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Audio", meta=(ClampMin="1")) float HitSoundReferenceDamage = 100.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float GuardSoundVolume = 0.7f;
 
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestAttack();
     UFUNCTION(BlueprintCallable, Category="Combat") void RequestStopAttack();
@@ -106,7 +118,9 @@ protected:
     UFUNCTION(Server, Reliable) void ServerRequestAttack();
     UFUNCTION(Server, Reliable) void ServerStopAttack();
     UFUNCTION() void OnRep_AttackState();
-    UFUNCTION(NetMulticast, Unreliable) void MulticastHitEffect(FVector_NetQuantize Location, bool bGuarded, float DamageScale);
+    UFUNCTION(NetMulticast, Unreliable) void MulticastHitEffect(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried);
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastHitSound(USoundBase* Sound, FVector_NetQuantize Location, float Volume, float Pitch);
     UFUNCTION(Server, Reliable) void ServerRequestBlock(bool bPressed);
     UFUNCTION() void OnRep_BlockState();
 private:
@@ -148,6 +162,7 @@ private:
     bool IsBlockingAttackFrom(const AActor* Attacker) const;
     void UpdateAttackPhase();
     void PerformHitCheck();
+    void PlayConfirmedHitSound(const FVector& Location, float AppliedDamage, bool bGuarded);
     void NotifyAttackStateChanged();
     void UpdateAttackEffect();
     void PlayAttackEffect(int32 ExpectedAttackID);
