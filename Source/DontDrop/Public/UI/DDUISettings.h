@@ -8,6 +8,7 @@
 class UDDBaseWidget;
 class UInputMappingContext;
 class UInputAction;
+class UDDUIStyle;
 //class UDDEventBannerWidjet;
 
 
@@ -30,6 +31,9 @@ public:
     // 장비 선택 WBP
     UPROPERTY(Config, EditAnywhere, Category = "Widget")
     TSoftClassPtr<UDDBaseWidget> EquipmentSelectClass;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Style")
+    TSoftObjectPtr<UDDUIStyle> UIStyle;
 
     // 알림 배너 WBP (추후 구현 후 주석 해제 예정)
     // UPROPERTY(Config, EditAnywhere, Category = "Widget")
