@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Engine/Texture2D.h"
 #include "Curves/CurveFloat.h"
 #include "DDCombatTypes.generated.h"
@@ -81,6 +82,8 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     // Retained for existing weapon DataTable rows.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float BaseKnockbackMultiplier = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") TObjectPtr<UAnimMontage> AttackMontage = nullptr;
+    // ABP에서 사용할 공격 시퀀스
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation") TObjectPtr<UAnimSequence> AttackAnimation = nullptr;
 };
 
 // Armor durability thresholds and weight contribution of each equipped part.
