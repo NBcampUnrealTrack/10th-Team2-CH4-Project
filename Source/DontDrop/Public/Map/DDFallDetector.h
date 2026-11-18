@@ -28,7 +28,6 @@ protected:
 	float MaxPlatformDistance = 1000.f;
 
 private:
-	friend struct FDDFallDetectorTestAccess;
 	bool IsTooFarFromPlatforms(const FVector& Location, const TArray<FBox>& PlatformBounds) const;
 	FTimerHandle FallCheckTimer;
 

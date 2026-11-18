@@ -33,7 +33,6 @@ protected:
 	bool bKeepInnermostRing = false;
 
 private:
-	friend struct FDDArenaTestAccess;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ADDArenaZone>> Zones;
 	TArray<int32> RingOrder;

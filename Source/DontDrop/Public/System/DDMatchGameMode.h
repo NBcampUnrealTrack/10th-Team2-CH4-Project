@@ -43,6 +43,16 @@ public:
 	bool IsRoundInProgress() const;
 
 protected:
+	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro")
+	bool bPlayIntro = true;
+	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro", meta = (ClampMin = "0.1", Units = "s"))
+	float IntroTransitionDuration = 3.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro", meta = (ClampMin = "0.1", Units = "s"))
+	float MapIntroDuration = 5.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro", meta = (ClampMin = "0.5", Units = "s"))
+	float PlayerIntroDuration = 2.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Match|Intro")
+	TSoftObjectPtr<ULevelSequence> ArenaIntroSequence;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Result", meta = (ClampMin = "0.1", Units = "s"))
 	float ResultDisplayDuration = 10.f;
 	virtual void BeginPlay() override;
@@ -63,9 +73,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match")
 	bool bRequireReadyArena = false;
 
-private:
-	friend struct FDDMatchTestAccess;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Kill Credit", meta = (ClampMin = "0", Units = "s"))
+	float KillCreditWindowSeconds = 5.f;
 
+private:
+	int32 ResolveKillCredit(APlayerState* VictimState) const;
 	UPROPERTY(Transient)
 	TObjectPtr<ADDArenaManager> Arena;
 
@@ -76,6 +88,9 @@ private:
 	TMap<int32, EEliminationReason> PendingEliminations;
 	FTimerHandle EliminationTimer;
 	FTimerHandle PIEStartTimer;
+	FTimerHandle IntroTimer;
+	void BeginIntro();
+	void FinishIntro();
 	FTimerHandle ReturnLobbyTimer;
 	bool bReturningToLobby = false;
 	TArray<FString> ExpectedParticipantKeys;

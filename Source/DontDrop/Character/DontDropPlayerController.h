@@ -9,6 +9,7 @@
 
 class UInputMappingContext;
 class UUserWidget;
+class UDDMatchIntroComponent;
 
 /**
  *  Basic PlayerController class for a third person game
@@ -20,6 +21,7 @@ class ADontDropPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	ADontDropPlayerController();
     // Call once from the confirmation button. Selection buttons only update UI-local IDs.
     UFUNCTION(BlueprintCallable, Category="Lobby|Equipment")
     void InitializeEquipment(FName WeaponID, FName ArmorID);
@@ -49,6 +51,8 @@ public:
 	void SpectateNextPlayer();
 	
 protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Match|Intro")
+	TObjectPtr<UDDMatchIntroComponent> MatchIntro;
     virtual void OnPossess(APawn* InPawn) override;
 	UPROPERTY(EditDefaultsOnly, Category = "Match")
 	bool bAutomaticallyReportArenaReady = true;

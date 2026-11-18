@@ -39,7 +39,6 @@ protected:
 
 private:
 	friend class ADDHexArenaBuilder;
-	friend struct FDDArenaTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_ZoneData)
 	FZoneStateData ZoneData;
 	UPROPERTY(Transient)
