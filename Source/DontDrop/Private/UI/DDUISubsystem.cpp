@@ -227,9 +227,9 @@ void UDDUISubsystem::BindToGameState(AGameStateBase* GameState)
 		BoundGameState = DDGameState;
 		MatchStateHandle = DDGameState->OnMatchStateChanged.AddUObject(
 			this, &UDDUISubsystem::HandleMatchStateChanged);
-	}
 
-	UpdateKillLog(DDGameState->GetMatchData(), /*bSilent*/ true);
+		UpdateKillLog(DDGameState->GetMatchData(), /*bSilent*/ true);
+	}
 
 	RefreshScreen();   // 구독 전에 이미 바뀐 단계도 반영
 }
