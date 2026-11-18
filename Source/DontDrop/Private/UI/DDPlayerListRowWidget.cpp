@@ -73,16 +73,18 @@ void UDDPlayerListRowWidget::SetEntry(const FDDPlayerListEntry& Entry)
         HostIcon->SetVisibility(Entry.bIsHost ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     }
 
-    // 상태 배지
+    // 상태 배지: 줄을 재사용하므로 바탕과 글자 둘 다 매번 켜고 끈다
+    // (SetEmpty가 숨긴 걸 여기서 다시 켜지 않으면, 빈 자리였던 줄은 배지가 계속 안 보인다)
     const bool bHasStatus = !Entry.StatusText.IsEmpty();
+    const ESlateVisibility StatusVisibility = bHasStatus ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
     if (StatusText)
     {
         StatusText->SetText(Entry.StatusText);
+        StatusText->SetVisibility(StatusVisibility);
     }
-    UWidget* StatusWidget = Border_Status ? static_cast<UWidget*>(Border_Status.Get()) : static_cast<UWidget*>(StatusText.Get());
-    if (StatusWidget)
+    if (Border_Status)
     {
-        StatusWidget->SetVisibility(bHasStatus ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        Border_Status->SetVisibility(StatusVisibility);
     }
     ApplyStatusLook(Entry.bStatusPositive);
 
