@@ -1,18 +1,24 @@
 ﻿#include "UI/DDSessionListPopupWidget.h"
 #include "UI/DDSessionRowWidget.h"
+#include "UI/DDButtonWidget.h"
 #include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
-#include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/PanelWidget.h"
+#include "Components/ScrollBoxSlot.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/WidgetSwitcher.h"
 
 #define LOCTEXT_NAMESPACE "DDSessionListPopup"
 
 void UDDSessionListPopupWidget::NativeOnInitialized()
 {
-    Super::NativeOnInitialized();
+    Super::NativeOnInitialized();   // Frame 닫기 연결 (UDDPopupWidget)
+
     RefreshButton->OnClicked.AddDynamic(this, &UDDSessionListPopupWidget::HandleRefreshClicked);
-    CloseButton->OnClicked.AddDynamic(this, &UDDSessionListPopupWidget::HandleCloseClicked);
+    MessageRefreshButton->OnClicked.AddDynamic(this, &UDDSessionListPopupWidget::HandleRefreshClicked);
+
+    SessionListPanel->ClearChildren();   // 디자이너 미리보기 줄 제거
 }
 
 void UDDSessionListPopupWidget::BindData()
@@ -22,7 +28,9 @@ void UDDSessionListPopupWidget::BindData()
     UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
     if (!GameInstance)
     {
-        ShowStatus(LOCTEXT("NoGameInstance", "검색할 수 없어요"));
+        ShowMessage(LOCTEXT("NoGameInstanceStatus", "검색할 수 없어요"),
+            LOCTEXT("NoGameInstanceTitle", "방을 찾을 수 없어요"),
+            LOCTEXT("NoGameInstanceBody", "게임 인스턴스 설정을 확인해 주세요"));
         return;
     }
 
@@ -49,57 +57,101 @@ void UDDSessionListPopupWidget::StartSearch()
         return;
     }
 
-    ShowStatus(LOCTEXT("Searching", "방을 찾는 중..."));
-    RefreshButton->SetIsEnabled(false);   // 검색 중 중복 요청 막기
+    ShowSearching();
     CachedGameInstance->RequestFindSessions();
 }
 
-void UDDSessionListPopupWidget::ShowStatus(const FText& Message)
+void UDDSessionListPopupWidget::SetRefreshEnabled(bool bEnabled)
+{
+    // 검색 중 중복 요청 막기 (위 버튼, 안내 칸 버튼 둘 다)
+    RefreshButton->SetButtonEnabled(bEnabled);
+    MessageRefreshButton->SetButtonEnabled(bEnabled);
+}
+
+void UDDSessionListPopupWidget::ShowSearching()
 {
     SessionListPanel->ClearChildren();
-    StatusText->SetText(Message);
-    StatusText->SetVisibility(ESlateVisibility::Visible);
+    StatusText->SetText(LOCTEXT("SearchingStatus", "Steam에서 방을 찾고 있어요"));
+    Switcher_State->SetActiveWidget(Panel_Searching);
+    SetRefreshEnabled(false);
+}
+
+void UDDSessionListPopupWidget::ShowMessage(const FText& Status, const FText& Title, const FText& Body)
+{
+    SessionListPanel->ClearChildren();
+    StatusText->SetText(Status);
+    MessageTitleText->SetText(Title);
+    MessageBodyText->SetText(Body);
+    Switcher_State->SetActiveWidget(Panel_Message);
+    SetRefreshEnabled(true);
+}
+
+void UDDSessionListPopupWidget::ShowResults(const TArray<FBlueprintSessionResult>& Results)
+{
+    // 들어갈 수 있는 방을 위로, 가득 찬 방은 아래로 (같은 그룹 안에서는 검색 순서 유지)
+    TArray<FBlueprintSessionResult> SortedResults = Results;
+    SortedResults.StableSort([](const FBlueprintSessionResult& A, const FBlueprintSessionResult& B)
+    {
+        return !UDDSessionRowWidget::IsSessionFull(A) && UDDSessionRowWidget::IsSessionFull(B);
+    });
+
+    SessionListPanel->ClearChildren();
+    if (!SessionRowClass)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[DDSessionListPopupWidget::ShowResults] SessionRowClass not set"));
+    }
+
+    for (int32 Index = 0; Index < SortedResults.Num(); ++Index)
+    {
+        UDDSessionRowWidget* Row = SessionRowClass ? CreateWidget<UDDSessionRowWidget>(this, SessionRowClass) : nullptr;
+        if (!Row)
+        {
+            continue;
+        }
+
+        Row->SetSession(SortedResults[Index]);
+        UPanelSlot* RowSlot = SessionListPanel->AddChild(Row);
+
+        // 줄 사이 간격 (목록 칸이 ScrollBox든 VerticalBox든)
+        const FMargin RowPadding(0.f, Index > 0 ? RowSpacing : 0.f, 0.f, 0.f);
+        if (UScrollBoxSlot* ScrollSlot = Cast<UScrollBoxSlot>(RowSlot))
+        {
+            ScrollSlot->SetPadding(RowPadding);
+        }
+        else if (UVerticalBoxSlot* VerticalSlot = Cast<UVerticalBoxSlot>(RowSlot))
+        {
+            VerticalSlot->SetPadding(RowPadding);
+        }
+    }
+
+    StatusText->SetText(FText::Format(LOCTEXT("ResultStatus", "방 {0}개를 찾았어요"), FText::AsNumber(SortedResults.Num())));
+    Switcher_State->SetActiveWidget(Panel_Results);
+    SetRefreshEnabled(true);
 }
 
 void UDDSessionListPopupWidget::HandleFindSessionsComplete(bool bSuccess, const TArray<FBlueprintSessionResult>& Results)
 {
-    RefreshButton->SetIsEnabled(true);
-
     if (!bSuccess)
     {
-        ShowStatus(LOCTEXT("SearchFailed", "검색에 실패했어요. 새로고침을 눌러 주세요"));
+        ShowMessage(LOCTEXT("FailedStatus", "검색에 실패했어요"),
+            LOCTEXT("FailedTitle", "방을 찾지 못했어요"),
+            LOCTEXT("FailedBody", "Steam 연결을 확인하고 다시 시도해 주세요"));
         return;
     }
     if (Results.IsEmpty())
     {
-        ShowStatus(LOCTEXT("NoSessions", "열린 방이 없어요"));
+        ShowMessage(LOCTEXT("EmptyStatus", "검색 결과 0개"),
+            LOCTEXT("EmptyTitle", "열린 방이 없어요"),
+            LOCTEXT("EmptyBody", "새로고침하거나 메인에서 직접 방을 만들어 보세요"));
         return;
     }
 
-    StatusText->SetVisibility(ESlateVisibility::Collapsed);
-    SessionListPanel->ClearChildren();
-
-    for (const FBlueprintSessionResult& Result : Results)
-    {
-        if (UDDSessionRowWidget* Row = CreateWidget<UDDSessionRowWidget>(this, SessionRowClass))
-        {
-            Row->SetSession(Result);
-            SessionListPanel->AddChild(Row);
-        }
-    }
+    ShowResults(Results);
 }
 
 void UDDSessionListPopupWidget::HandleRefreshClicked()
 {
     StartSearch();
-}
-
-void UDDSessionListPopupWidget::HandleCloseClicked()
-{
-    if (UDDUISubsystem* UISubsystem = GetUISubsystem())
-    {
-        UISubsystem->CloseTopPopup();
-    }
 }
 
 #undef LOCTEXT_NAMESPACE
