@@ -40,6 +40,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DD|Popup")
 	void SetInitialFocusTarget(UWidget* InTarget);
 
+	/** 숨겨 두었다가 나중에 보여줄 때, 등장 애니메이션을 처음부터 다시 (예: 결과 창) */
+	UFUNCTION(BlueprintCallable, Category = "DD|Popup")
+	void PlayOpenAnimation();
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativePreConstruct() override;

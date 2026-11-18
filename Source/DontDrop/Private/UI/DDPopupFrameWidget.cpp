@@ -128,6 +128,14 @@ void UDDPopupFrameWidget::SetInitialFocusTarget(UWidget* InTarget)
 	InitialFocusTarget = InTarget;
 }
 
+void UDDPopupFrameWidget::PlayOpenAnimation()
+{
+	OpenElapsed = 0.f;
+	bOpening = true;
+	UpdateOpenAnimation(0.f);
+	bPendingFocus = true;
+}
+
 void UDDPopupFrameWidget::HandleCloseClicked()
 {
 	OnCloseRequested.Broadcast();
