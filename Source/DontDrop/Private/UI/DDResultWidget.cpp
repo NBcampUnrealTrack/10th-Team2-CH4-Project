@@ -185,6 +185,7 @@ void UDDResultWidget::ApplyResult(const FMatchStateData& MatchData)
         {
             if (Player.PlayerId == Result.WinnerPlayerId)
             {
+                // 이름은 자르지 않는다. 길면 WBP의 ScaleBox(Down Only)가 칸 폭에 맞게 글자를 줄인다
                 Title = FText::Format(LOCTEXT("Winner", "{0} 우승!"), FText::FromString(Player.PlayerName));
                 break;
             }
