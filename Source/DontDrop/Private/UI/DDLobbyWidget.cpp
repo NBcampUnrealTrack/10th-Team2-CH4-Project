@@ -1,6 +1,4 @@
-﻿// DDLobbyWidget.cpp
-
-#include "UI/DDLobbyWidget.h"
+﻿#include "UI/DDLobbyWidget.h"
 #include "UI/DDPlayerListWidget.h"
 #include "UI/DDKeyHintWidget.h"
 #include "UI/DDUIStyle.h"
@@ -33,6 +31,12 @@ void UDDLobbyWidget::BindData()
 
     LastCountdownNumber = INDEX_NONE;
     bPunching = false;
+
+    // 빈 자리 수 = 최대 인원 (세션 최대 인원과 같은 값, 설정은 한 곳에)
+    if (const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
+    {
+        PlayerList->SetEmptySlotCount(GameInstance->MaxPlayers);
+    }
 
     TryBindPlayerState();
     RefreshMyEquipment();   // PlayerState가 아직 없어도 기본 장비로 먼저 표시
@@ -191,6 +195,10 @@ void UDDLobbyWidget::RefreshLobby()
     TArray<FDDPlayerListEntry> Entries;
     int32 ReadyCount = 0;
 
+    // 내 PlayerState (목록에서 "(나)" 표시 + 아래 키 안내)
+    const APlayerController* PlayerController = GetOwningPlayer();
+    const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+
     const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>();
     if (LobbyGameState)
     {
@@ -206,10 +214,14 @@ void UDDLobbyWidget::RefreshLobby()
             FDDPlayerListEntry& Entry = Entries.AddDefaulted_GetRef();
             Entry.PlayerName = LobbyPlayerState->GetPlayerName();
             Entry.bIsHost = (LobbyPlayerState == HostPlayerState);
+            Entry.bIsLocalPlayer = (LobbyPlayerState == MyPlayerState);
 
-            if (LobbyPlayerState->IsLobbyReady())
+            // 배지: 준비 = 하늘색 채움, 대기 = 흐린 테두리
+            const bool bReady = LobbyPlayerState->IsLobbyReady();
+            Entry.StatusText = bReady ? LOCTEXT("Ready", "준비") : LOCTEXT("Waiting", "대기");
+            Entry.bStatusPositive = bReady;
+            if (bReady)
             {
-                Entry.StatusText = LOCTEXT("Ready", "준비 완료");
                 ++ReadyCount;
             }
         }
@@ -217,8 +229,6 @@ void UDDLobbyWidget::RefreshLobby()
     PlayerList->SetEntries(Entries);
 
     // 내 준비 상태
-    const APlayerController* PlayerController = GetOwningPlayer();
-    const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
     const bool bMyReady = MyPlayerState && MyPlayerState->IsLobbyReady();
 
     const float CountdownEndTime = LobbyGameState ? LobbyGameState->GetStartCountdownEndTime() : -1.f;
