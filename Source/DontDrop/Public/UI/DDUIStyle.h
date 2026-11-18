@@ -1,4 +1,8 @@
-﻿#pragma once
+﻿// DDUIStyle.h
+// UI 색, 글꼴, 모양, 사운드를 한 곳에 모은 데이터 에셋.
+// 위젯은 값을 직접 들고 있지 않고 UDDUIStyle::Get()으로 읽는다. (UISettings와 같은 "설정은 한 곳에" 원칙)
+
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
@@ -48,8 +52,11 @@ public:
 	/** UISettings에 지정된 스타일 에셋을 돌려준다. 지정이 없으면 C++ 기본값(CDO) */
 	static const UDDUIStyle* Get();
 
-	/** 둥근 모서리 + 외곽선 브러시. 버튼, 패널, 카드가 같이 쓴다 */
-	FSlateBrush MakeRoundedBrush(const FLinearColor& Fill) const;
+	/**
+	* 둥근 모서리 + 외곽선 브러시. 버튼, 패널, 카드, 키캡이 같이 쓴다.
+	* RadiusOverride가 0 이상이면 CornerRadius 대신 그 값을 쓴다 (키캡, 배지처럼 작은 부품)
+	*/
+	FSlateBrush MakeRoundedBrush(const FLinearColor& Fill, float RadiusOverride = -1.f) const;
 
 	// ───────── 색 ─────────
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Color")
@@ -85,6 +92,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Color")
 	FLinearColor DisabledText;
 
+	/** 팝업 뒤를 덮는 어두운 배경 (알파 포함) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Color")
+	FLinearColor DimColor;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Color")
 	TMap<EDDButtonStyle, FDDButtonColors> ButtonColors;
 
@@ -99,6 +110,22 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
 	float ShadowOffset = 6.f;
 
+	/** 키캡, 배지 같은 작은 부품의 모서리 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
+	float SmallCornerRadius = 9.f;
+
+	/** 키캡 바닥 그림자 두께 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
+	float SmallShadowOffset = 4.f;
+
+	/** 팝업 패널처럼 큰 판의 모서리 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
+	float PanelCornerRadius = 24.f;
+
+	/** 팝업 패널 바닥 그림자 두께 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
+	float PanelShadowOffset = 10.f;
+
 	/** 호버 시 위로 뜨는 거리 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
 	float HoverLift = 3.f;
@@ -106,6 +133,15 @@ public:
 	/** 누를 때 아래로 눌리는 거리 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = "0"))
 	float PressSink = 4.f;
+
+	// ───────── 모션 ─────────
+	/** 팝업 등장 시간 (스타일 가이드: 0.15초) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (ClampMin = "0.01"))
+	float PopupOpenDuration = 0.15f;
+
+	/** 팝업 등장 시작 크기 (0.9 → 1.0) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+	float PopupOpenStartScale = 0.9f;
 
 	// ───────── 글꼴 ─────────
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Font")

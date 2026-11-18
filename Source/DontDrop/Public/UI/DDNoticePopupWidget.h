@@ -5,7 +5,8 @@
 #include "DDNoticePopupWidget.generated.h"
 
 class UTextBlock;
-class UButton;
+class UDDButtonWidget;
+class UDDPopupFrameWidget;
 
 UCLASS()
 class DONTDROP_API UDDNoticePopupWidget : public UDDBaseWidget
@@ -19,10 +20,16 @@ protected:
 	virtual void NativeOnInitialized() override;	// 버튼 이벤트 연결
 
 	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UDDPopupFrameWidget> Frame;
+
+	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> MessageText;
 
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> ConfirmButton;
+	TObjectPtr<UDDButtonWidget> ConfirmButton;
+
+	UFUNCTION()
+	void HandleCloseRequested();
 
 private:
 	UFUNCTION()

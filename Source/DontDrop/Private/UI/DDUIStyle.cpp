@@ -1,4 +1,6 @@
-﻿#include "UI/DDUIStyle.h"
+﻿// DDUIStyle.cpp
+
+#include "UI/DDUIStyle.h"
 #include "UI/DDUISettings.h"
 #include "Sound/SoundBase.h"
 
@@ -24,6 +26,7 @@ UDDUIStyle::UDDUIStyle()
 	Highlight    = HexToLinear(TEXT("36D1F2"));
 	DisabledFill = HexToLinear(TEXT("3A4174"));
 	DisabledText = HexToLinear(TEXT("8890C4"));
+	DimColor     = FLinearColor(Outline.R, Outline.G, Outline.B, 0.72f);
 
 	const FLinearColor DarkText = HexToLinear(TEXT("141833"));
 	ButtonColors.Add(EDDButtonStyle::Primary,   FDDButtonColors(HexToLinear(TEXT("FFC83D")), DarkText));
@@ -47,14 +50,16 @@ const UDDUIStyle* UDDUIStyle::Get()
 	return GetDefault<UDDUIStyle>();
 }
 
-FSlateBrush UDDUIStyle::MakeRoundedBrush(const FLinearColor& Fill) const
+FSlateBrush UDDUIStyle::MakeRoundedBrush(const FLinearColor& Fill, float RadiusOverride) const
 {
+	const float Radius = RadiusOverride >= 0.f ? RadiusOverride : CornerRadius;
+
 	// 이미지 없이 Slate가 직접 그리는 둥근 사각형 + 외곽선
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 	Brush.TintColor = FSlateColor(Fill);
 	Brush.OutlineSettings = FSlateBrushOutlineSettings(
-		FVector4(CornerRadius, CornerRadius, CornerRadius, CornerRadius),
+		FVector4(Radius, Radius, Radius, Radius),
 		FSlateColor(Outline),
 		OutlineWidth);
 	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
