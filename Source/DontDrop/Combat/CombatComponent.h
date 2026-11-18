@@ -71,7 +71,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="0")) float ParryCooldown = 0.6f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="0")) float ParryAttackLockDuration = 0.6f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float BodyDurabilityLimit = 100.f;
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float FinisherKnockbackMultiplier = 50.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float FinisherKnockbackMultiplier = 3.f;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat|Special") bool bHasStoredParryBuff = false;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Audio") TObjectPtr<USoundBase> GuardSound;

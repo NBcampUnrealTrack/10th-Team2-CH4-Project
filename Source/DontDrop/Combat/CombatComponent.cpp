@@ -250,8 +250,8 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         FDDWeaponRow Spin;
         Spin.WeaponType = EDDWeaponType::Spin;
         Spin.Windup = 0.03f; Spin.ActiveTime = 0.12f; Spin.Recovery = 0.05f;
-        Spin.AttackInterval = 0.2f; Spin.Range = 100.f; Spin.Radius = 55.f;
-        Spin.HorizontalKnockback = 200.f; Spin.VerticalKnockback = 50.f;
+        Spin.AttackInterval = 0.2f; Spin.Range = 75.f; Spin.Radius = 55.f;
+        Spin.HorizontalKnockback = 400.f; Spin.VerticalKnockback = 50.f;
         Spin.TrailWidth = 36.f; Spin.TrailLineCount = 6; Spin.TrailLineWidth = 2.5f;
         WeaponTable->AddRow(TEXT("ToyHammer"), Spin);
     }
@@ -605,6 +605,8 @@ void UCombatComponent::PerformHitCheck()
 #if !UE_BUILD_SHIPPING
         bFinisher |= bDebugForceFinish;
 #endif
+        // Guard state suppresses finishers, including rear hits and the debug override.
+        bFinisher = bFinisher && !TargetCombat->IsBlocking();
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
         {
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
