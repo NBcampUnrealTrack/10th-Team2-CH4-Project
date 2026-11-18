@@ -1,6 +1,4 @@
-﻿// DDUIStyle.cpp
-
-#include "UI/DDUIStyle.h"
+﻿#include "UI/DDUIStyle.h"
 #include "UI/DDUISettings.h"
 #include "Sound/SoundBase.h"
 
@@ -62,6 +60,21 @@ FSlateBrush UDDUIStyle::MakeRoundedBrush(const FLinearColor& Fill, float RadiusO
 		FVector4(Radius, Radius, Radius, Radius),
 		FSlateColor(Outline),
 		OutlineWidth);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	return Brush;
+}
+
+FSlateBrush UDDUIStyle::MakeOutlineBrush(const FLinearColor& OutlineColor, float Width, float RadiusOverride) const
+{
+	const float Radius = RadiusOverride >= 0.f ? RadiusOverride : CornerRadius;
+
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(FLinearColor::Transparent);
+	Brush.OutlineSettings = FSlateBrushOutlineSettings(
+		FVector4(Radius, Radius, Radius, Radius),
+		FSlateColor(OutlineColor),
+		Width);
 	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 	return Brush;
 }

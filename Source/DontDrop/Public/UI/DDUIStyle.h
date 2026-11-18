@@ -1,8 +1,4 @@
-﻿// DDUIStyle.h
-// UI 색, 글꼴, 모양, 사운드를 한 곳에 모은 데이터 에셋.
-// 위젯은 값을 직접 들고 있지 않고 UDDUIStyle::Get()으로 읽는다. (UISettings와 같은 "설정은 한 곳에" 원칙)
-
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
@@ -57,6 +53,9 @@ public:
 	* RadiusOverride가 0 이상이면 CornerRadius 대신 그 값을 쓴다 (키캡, 배지처럼 작은 부품)
 	*/
 	FSlateBrush MakeRoundedBrush(const FLinearColor& Fill, float RadiusOverride = -1.f) const;
+
+	/** 바탕은 투명하고 외곽선만 있는 브러시. 장비 카드의 선택 테두리처럼 위에 겹쳐 그릴 때 쓴다 */
+	FSlateBrush MakeOutlineBrush(const FLinearColor& OutlineColor, float Width, float RadiusOverride = -1.f) const;
 
 	// ───────── 색 ─────────
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Color")
