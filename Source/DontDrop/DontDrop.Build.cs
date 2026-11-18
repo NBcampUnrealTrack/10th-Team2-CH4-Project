@@ -26,7 +26,7 @@ public class DontDrop : ModuleRules
 			"OnlineSubsystemUtils"    // FBlueprintSessionResult
 	});
 
-        PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline" });
+        PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline", "LevelSequence", "MovieScene" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

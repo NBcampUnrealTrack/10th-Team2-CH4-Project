@@ -314,6 +314,9 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	case EMatchPhase::Result:
 		return EDDScreen::Result;
 
+	case EMatchPhase::Intro:
+		return EDDScreen::None; // Hide waiting UI during the camera fade and intro.
+
 	case EMatchPhase::Playing:
 		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
 
