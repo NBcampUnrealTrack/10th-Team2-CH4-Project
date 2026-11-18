@@ -227,6 +227,8 @@ void UDDUISubsystem::BindToGameState(AGameStateBase* GameState)
 		BoundGameState = DDGameState;
 		MatchStateHandle = DDGameState->OnMatchStateChanged.AddUObject(
 			this, &UDDUISubsystem::HandleMatchStateChanged);
+
+		UpdateKillLog(DDGameState->GetMatchData(), /*bSilent*/ true);
 	}
 
 	RefreshScreen();   // 구독 전에 이미 바뀐 단계도 반영
@@ -234,6 +236,8 @@ void UDDUISubsystem::BindToGameState(AGameStateBase* GameState)
 
 void UDDUISubsystem::UnbindGameData()
 {
+	ResetKillLog();
+
 	if (BoundGameState.IsValid())
 	{
 		BoundGameState->OnMatchStateChanged.Remove(MatchStateHandle);
@@ -251,6 +255,7 @@ void UDDUISubsystem::HandleMatchStateChanged(const FMatchStateData& MatchData)
 {
 	UE_LOG(LogTemp, Log, TEXT("[UISubsystem::HandleMatchStateChanged] Phase: %s, Alive: %d"),
 		*UEnum::GetValueAsString(MatchData.Phase), MatchData.AlivePlayerCount);
+	UpdateKillLog(MatchData, /*bSilent*/ false);
 	RefreshScreen();
 }
 
@@ -723,6 +728,68 @@ void UDDUISubsystem::HandleReadyInput()
 	{
 		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
 	}
+}
+
+void UDDUISubsystem::UpdateKillLog(const FMatchStateData& MatchData, bool bSilent)
+{
+	// 새 라운드면 처음부터
+	if (MatchData.RoundId != KillLogRoundId)
+	{
+		ResetKillLog();
+		KillLogRoundId = MatchData.RoundId;
+	}
+
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	const UWorld* World = PlayerController ? PlayerController->GetWorld() : nullptr;
+
+	for (const FPlayerMatchResult& Player : MatchData.Players)
+	{
+		if (!Player.bEliminated || KnownEliminatedPlayerIds.Contains(Player.PlayerId))
+		{
+			continue;
+		}
+		KnownEliminatedPlayerIds.Add(Player.PlayerId);
+
+		// 늦게 도착했을 때 이미 지난 탈락은 기록만 하고 표시하지 않음
+		if (bSilent)
+		{
+			continue;
+		}
+
+		FDDKillLogEntry Entry;
+		Entry.VictimName = Player.PlayerName;
+		Entry.bDisconnected = Player.bDisconnected;
+		Entry.CreatedTime = World ? World->GetTimeSeconds() : 0.0;
+
+		if (Player.KillerPlayerId != INDEX_NONE)
+		{
+			const FPlayerMatchResult* Killer = MatchData.Players.FindByPredicate(
+				[&Player](const FPlayerMatchResult& Candidate) { return Candidate.PlayerId == Player.KillerPlayerId; });
+			if (Killer)
+			{
+				Entry.KillerName = Killer->PlayerName;
+			}
+		}
+
+		RecentKillLogs.Add(Entry);
+		if (RecentKillLogs.Num() > MaxRecentKillLogs)
+		{
+			RecentKillLogs.RemoveAt(0);
+		}
+
+		UE_LOG(LogTemp, Log, TEXT("[UISubsystem::KillLog] %s -> %s%s"),
+			Entry.KillerName.IsEmpty() ? TEXT("(없음)") : *Entry.KillerName,
+			*Entry.VictimName, Entry.bDisconnected ? TEXT(" (연결 끊김)") : TEXT(""));
+
+		OnKillLogAdded.Broadcast(Entry);
+	}
+}
+
+void UDDUISubsystem::ResetKillLog()
+{
+	KnownEliminatedPlayerIds.Reset();
+	RecentKillLogs.Reset();
+	KillLogRoundId = INDEX_NONE;
 }
 
 
