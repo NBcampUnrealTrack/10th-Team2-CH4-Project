@@ -57,3 +57,12 @@ struct FDDPlayerListEntry
     FText StatusText;        // "준비 완료", "탈락", "연결 끊김" 등 (비어 있으면 숨김)
     bool bDimmed = false;    // 탈락, 연결 끊김은 흐리게
 };
+
+// 킬로그
+struct FDDKillLogEntry
+{
+    FString KillerName;          // 비어 있으면 혼자 떨어짐
+    FString VictimName;
+    bool bDisconnected = false;
+    double CreatedTime = 0.0;    // 이 PC의 월드 시간 (표시 시간 계산용)
+};

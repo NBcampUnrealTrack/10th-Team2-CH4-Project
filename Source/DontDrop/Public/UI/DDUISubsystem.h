@@ -17,6 +17,7 @@ struct FBlueprintSessionResult;
 struct FMatchStateData;
 
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDKillLogAdded, const FDDKillLogEntry&);
 UCLASS()
 class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
 {
@@ -39,6 +40,10 @@ public:
 	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
 	void LeaveSession();							 // 로비 or 게임에서 메인으로 나가기
 	EDDScreen GetCurrentScreen() const { return CurrentScreen; }
+
+	FOnDDKillLogAdded OnKillLogAdded;
+	const TArray<FDDKillLogEntry>& GetRecentKillLogs() const { return RecentKillLogs; }
+
 	
 
 #if !UE_BUILD_SHIPPING
@@ -111,6 +116,14 @@ private:
 
 	TWeakObjectPtr<APlayerController> LastArrivedController;
 
-	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
+	void UpdateKillLog(const FMatchStateData& MatchData, bool bSilent);
+	void ResetKillLog();
+
+	TSet<int32> KnownEliminatedPlayerIds;
+	int32 KillLogRoundId = INDEX_NONE;
+	TArray<FDDKillLogEntry> RecentKillLogs;
+
+	static constexpr int32 MaxRecentKillLogs = 5;
+
 	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
 };
