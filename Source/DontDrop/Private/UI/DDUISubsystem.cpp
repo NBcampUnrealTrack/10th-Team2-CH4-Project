@@ -3,6 +3,7 @@
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
 #include "UI/DDEquipmentPopupWidget.h"
+#include "UI/DDLobbyWidget.h"
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
@@ -731,6 +732,12 @@ void UDDUISubsystem::HandleReadyInput()
 	if (LobbyPlayerState)
 	{
 		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
+
+		// 결과(글자 변경)는 복제 후 로비 HUD가 반영. 키캡 눌림은 입력 즉시 보여준다
+		if (UDDLobbyWidget* LobbyWidget = Cast<UDDLobbyWidget>(CurrentScreenWidget))
+		{
+			LobbyWidget->PlayReadyKeyFeedback();
+		}
 	}
 }
 
