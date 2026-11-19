@@ -162,8 +162,13 @@ void UDDResultWidget::ApplyResult(const FMatchStateData& MatchData)
 {
     const FMatchResult& Result = MatchData.Result;
 
-    // 확정 결과의 목록을 쓰고, 비어 있으면 진행 중 목록으로 대체
+    // 라운드 결과: 확정 결과 목록 (비어 있으면 진행 중 목록)
+    // 최종 결과: 누적 순위표(Standings, TotalScore · FinalRank)를 우선 쓴다
     TArray<FPlayerMatchResult> Players = Result.Players.IsEmpty() ? MatchData.Players : Result.Players;
+    if (bFinalResult && !MatchData.Standings.IsEmpty())
+    {
+        Players = MatchData.Standings;
+    }
 
     // 라운드 결과는 Rank, 최종 결과는 FinalRank 오름차순 (미확정 INDEX_NONE은 맨 뒤)
     const bool bFinal = bFinalResult;
@@ -186,7 +191,7 @@ void UDDResultWidget::ApplyResult(const FMatchStateData& MatchData)
     {
         Frame->SetTitle(LOCTEXT("FinalFrameTitle", "최종 결과"));
     }
-    else if (MatchData.TotalRound > 1 && MatchData.RoundNumber > 0)
+    else if (MatchData.TotalRounds > 1 && MatchData.RoundNumber > 0)
     {
         Frame->SetTitle(FText::Format(LOCTEXT("RoundFrameTitle", "라운드 {0} 결과"), FText::AsNumber(MatchData.RoundNumber)));
     }
@@ -227,7 +232,7 @@ void UDDResultWidget::ApplyResult(const FMatchStateData& MatchData)
         {
             // 라운드: 순위 · 이름 · 킬 · 순위 점수 (합계 칸은 접음)
             Row->SetPlayer(Player.Rank, Player.PlayerName, Player.bDisconnected, bIsMe);
-            Row->SetScores(Player.KillScore, Player.RoundScore, INDEX_NONE);
+            Row->SetScores(Player.Kills, Player.Points, INDEX_NONE);   // 킬 수 · 이번 라운드 점수
         }
 
         if (UVerticalBoxSlot* RowSlot = Cast<UVerticalBoxSlot>(RankingPanel->AddChild(Row)))
@@ -303,11 +308,11 @@ void UDDResultWidget::UpdateCountdown()
     // 다음에 무엇이 오는지: 최종 결과 → 로비 / 마지막 라운드 결과 → 최종 결과 / 그 외 → 다음 라운드
     const FMatchStateData MatchData = GameState->GetMatchData();
     FText Format = LOCTEXT("CountdownNextRound", "{0}초 후 다음 라운드");
-    if (bFinalResult || MatchData.TotalRound <= 1)
+    if (bFinalResult || MatchData.TotalRounds <= 1)
     {
         Format = LOCTEXT("CountdownLobby", "{0}초 후 로비로 이동");
     }
-    else if (MatchData.RoundNumber >= MatchData.TotalRound)
+    else if (MatchData.RoundNumber >= MatchData.TotalRounds)
     {
         Format = LOCTEXT("CountdownFinal", "{0}초 후 최종 결과");
     }

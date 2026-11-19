@@ -1,4 +1,4 @@
-#include "UI/DDUISubsystem.h"
+﻿#include "UI/DDUISubsystem.h"
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
@@ -319,7 +319,7 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	const FMatchStateData MatchData = DDGameState->GetMatchData();
 	switch (MatchData.Phase)
 	{
-	case EMatchPhase::FinalResult:
+	//case EMatchPhase::FinalResult:
 	case EMatchPhase::Result:
 		return EDDScreen::Result;
 

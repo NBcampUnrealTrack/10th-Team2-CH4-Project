@@ -142,9 +142,9 @@ void UDDHUDWidget::BindData()
     MatchStateHandle = GameState->OnMatchStateChanged.AddUObject(this, &UDDHUDWidget::HandleMatchStateChanged);
 
     // 라운드 시작 배너 (HUD는 라운드마다 새로 열리므로 여기서 한 번)
-    if (MatchData.TotalRound > 1 && MatchData.RoundNumber > 0)
+    if (MatchData.TotalRounds > 1 && MatchData.RoundNumber > 0)
     {
-        ShowBanner(MatchData.RoundNumber >= MatchData.TotalRound
+        ShowBanner(MatchData.RoundNumber >= MatchData.TotalRounds
             ? LOCTEXT("FinalRoundBanner", "마지막 라운드!")
             : FText::Format(LOCTEXT("RoundBanner", "라운드 {0}"), FText::AsNumber(MatchData.RoundNumber)),
             /*bRoundBanner*/ true);
@@ -175,7 +175,7 @@ void UDDHUDWidget::HandleMatchStateChanged(const FMatchStateData& MatchData)
 void UDDHUDWidget::RefreshRound(const FMatchStateData& MatchData)
 {
     // 라운드가 하나뿐이거나 값이 아직 없으면 숨김
-    const bool bShowRound = MatchData.TotalRound > 1 && MatchData.RoundNumber > 0;
+    const bool bShowRound = MatchData.TotalRounds > 1 && MatchData.RoundNumber > 0;
     UWidget* RoundWidget = Border_Round ? static_cast<UWidget*>(Border_Round.Get()) : static_cast<UWidget*>(RoundText.Get());
     if (RoundWidget)
     {
@@ -184,7 +184,7 @@ void UDDHUDWidget::RefreshRound(const FMatchStateData& MatchData)
     if (RoundText && bShowRound)
     {
         RoundText->SetText(FText::Format(LOCTEXT("RoundCount", "{0} / {1}"),
-            FText::AsNumber(MatchData.RoundNumber), FText::AsNumber(MatchData.TotalRound)));
+            FText::AsNumber(MatchData.RoundNumber), FText::AsNumber(MatchData.TotalRounds)));
     }
 }
 
