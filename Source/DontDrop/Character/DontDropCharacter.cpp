@@ -388,7 +388,8 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 	NewMaxWalkSpeed = FMath::Max(NewMaxWalkSpeed, MinSpeed);
     const bool bBlocking = CombatComponent && CombatComponent->IsBlocking();
     GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed * (bBlocking ? BlockMoveSpeedMultiplier : 1.f);
-    GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
+    const float WeightedAcceleration = FMath::Max(BaseMaxAcceleration - ArmorWeight * WeightAccelerationReductionFactor, 0.f);
+    GetCharacterMovement()->MaxAcceleration = WeightedAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
 	// 무게에 따른 지상 감속도 적용
 	float NewBrakingDecelerationWalking = BaseBrakingDecelerationWalking + (ArmorWeight * WeightGroundBrakingReductionFactor);
 	NewBrakingDecelerationWalking = FMath::Max(NewBrakingDecelerationWalking, 0.f);
@@ -437,6 +438,7 @@ void ADontDropCharacter::ApplyCharacterData()
 		UE_LOG(LogDontDrop, Warning, TEXT("PlayerMovementTuning 테이블 또는 행 이름이 지정되지 않았습니다. 구조체 기본값을 사용합니다."));
 	}
 	WeightSpeedReductionFactor = MovementTuning.WeightSpeedReductionFactor;
+	WeightAccelerationReductionFactor = FMath::Max(MovementTuning.WeightAccelerationReductionFactor, 0.f);
 	WeightGroundBrakingReductionFactor = FMath::Max(MovementTuning.WeightGroundBrakingReductionFactor, 0.f);
 	WeightFallingBrakingReductionFactor = FMath::Max(MovementTuning.WeightFallingBrakingReductionFactor, 0.f);
 	WeightGroundFrictionReductionFactor = FMath::Max(MovementTuning.WeightGroundFrictionReductionFactor, 0.f);
