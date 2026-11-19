@@ -731,10 +731,13 @@ void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Loc
     if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
     UNiagaraSystem* Effect = bParried && ParryEffect ? ParryEffect : (bGuarded ? GuardHitEffect : HitEffect);
     FVector EffectLocation = Location;
-    if (bParried && ParryEffect)
+    const bool bUseParryOffset = bParried && ParryEffect;
+    const bool bUseHitOffset = !bParried && !bGuarded;
+    if (bUseParryOffset || bUseHitOffset)
     {
         // Cosmetic offset is evaluated per client; authoritative contact position is unchanged.
-        EffectLocation.Z += ParryEffectHeightOffset;
+        const float CameraOffset = bUseParryOffset ? ParryEffectCameraOffset : HitEffectCameraOffset;
+        EffectLocation.Z += bUseParryOffset ? ParryEffectHeightOffset : HitEffectHeightOffset;
         if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
         {
             if (PC->IsLocalController())
@@ -743,7 +746,7 @@ void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Loc
                 FRotator CameraRotation;
                 PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
                 const FVector ToCamera = CameraLocation - EffectLocation;
-                const float Offset = FMath::Min(FMath::Max(0.f, ParryEffectCameraOffset), ToCamera.Size() * 0.25f);
+                const float Offset = FMath::Min(FMath::Max(0.f, CameraOffset), ToCamera.Size() * 0.25f);
                 EffectLocation += ToCamera.GetSafeNormal() * Offset;
             }
         }
