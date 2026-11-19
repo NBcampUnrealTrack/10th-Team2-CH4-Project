@@ -17,6 +17,7 @@ class DONTDROP_API ADDMatchGameMode : public AGameModeBase
 
 public:
 	ADDMatchGameMode();
+    virtual TSubclassOf<APlayerController> GetPlayerControllerClassToSpawnForSeamlessTravel(APlayerController* PreviousPlayerController) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
@@ -37,6 +38,8 @@ public:
 
 	// 서버 복귀 로직. 결과 단계에서만 수락. 중복 요청은 false. true는 복귀 요청 수락.
 	bool RequestReturnToLobby();
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Match|Series")
+    bool RequestAdvanceResult();
 
 	// 현재 경기와 요청의 유효성 확인.
 	int32 GetRoundId() const;
@@ -55,6 +58,12 @@ protected:
 	TSoftObjectPtr<ULevelSequence> ArenaIntroSequence;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Result", meta = (ClampMin = "0.1", Units = "s"))
 	float ResultDisplayDuration = 10.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match|Result")
+    float FinalResultDisplayDuration = 10.f;
+    UPROPERTY(EditDefaultsOnly, Category = "Match|Scoring")
+    TArray<int32> PlacementPoints = {10, 6, 3};
+    UPROPERTY(EditDefaultsOnly, Category = "Match|Scoring", meta = (ClampMin = "0"))
+    int32 PointsPerKill = 2;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "DDMatchTypes.generated.h"
@@ -12,7 +12,7 @@ enum class EMatchPhase : uint8
 	Playing,
 	Result,
 	Intro,
-	FinalResult   // 마지막 라운드 결과 다음의 최종 결과 (Result는 라운드 결과)
+	FinalResult
 };
 
 UENUM(BlueprintType)
@@ -36,6 +36,20 @@ struct DONTDROP_API FPlayerMatchResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 PlayerId = INDEX_NONE;
+    UPROPERTY(BlueprintReadOnly, Category = "Match")
+    FString ParticipantKey;
+    UPROPERTY(BlueprintReadOnly, Category = "Match")
+    int32 Kills = 0;
+    UPROPERTY(BlueprintReadOnly, Category = "Match")
+    int32 Points = 0;
+
+    // Cumulative series points; Points remains the per-round value.
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 TotalScore = 0;
+
+    // Set only when the series enters FinalResult.
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 FinalRank = INDEX_NONE;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	FString PlayerName;
@@ -55,22 +69,6 @@ struct DONTDROP_API FPlayerMatchResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 KillerPlayerId = INDEX_NONE;
-
-	// 이번 라운드 킬 점수
-	UPROPERTY(BlueprintReadOnly, Category = "Match|Score")
-	int32 KillScore = 0;
-
-	// 이번 라운드 순위 점수
-	UPROPERTY(BlueprintReadOnly, Category = "Match|Score")
-	int32 RoundScore = 0;
-
-	// 누적 합계 (매 라운드 KillScore + RoundScore를 더함)
-	UPROPERTY(BlueprintReadOnly, Category = "Match|Score")
-	int32 TotalScore = 0;
-
-	// 최종 순위, 1부터. 최종 결과 전에는 INDEX_NONE
-	UPROPERTY(BlueprintReadOnly, Category = "Match|Score")
-	int32 FinalRank = INDEX_NONE;
 };
 
 // 결과 UI에 전달할 확정 결과. 승자가 없으면 해당 ID는 INDEX_NONE.
@@ -102,14 +100,12 @@ struct DONTDROP_API FMatchStateData
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 RoundId = 0;
-
-	// 화면 표시용 라운드 번호, 1부터 (RoundId는 변경 감지용 고유 값으로 따로 유지)
-	UPROPERTY(BlueprintReadOnly, Category = "Match|Round")
-	int32 RoundNumber = 0;
-
-	// 한 경기의 라운드 수
-	UPROPERTY(BlueprintReadOnly, Category = "Match|Round")
-	int32 TotalRound = 0;
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 TotalRounds = 1;
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 RoundNumber = 1;
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    TArray<FPlayerMatchResult> Standings;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	EMatchPhase Phase = EMatchPhase::Lobby;

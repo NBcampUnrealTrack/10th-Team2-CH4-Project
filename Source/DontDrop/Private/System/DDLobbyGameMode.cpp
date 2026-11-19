@@ -1,4 +1,4 @@
-﻿#include "System/DDLobbyGameMode.h"
+#include "System/DDLobbyGameMode.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/ArmorComponent.h"
 #include "Combat/CombatEquipmentInterface.h"
@@ -159,7 +159,7 @@ bool ADDLobbyGameMode::StartGame()
     }
 
     bIsTraveling = true;
-    const FString TravelURL = FString::Printf(TEXT("%s?listen"), *GameInstance->GameLevelName.ToString());
+    const FString TravelURL = FString::Printf(TEXT("%s?listen"), *TravelSubsystem->GetRoundMaps()[0].ToString());
     UE_LOG(LogTemp, Log, TEXT("[DDLobbyGameMode::StartGame] ServerTravel: %s"), *TravelURL);
     if (!GetWorld()->ServerTravel(TravelURL))
     {
