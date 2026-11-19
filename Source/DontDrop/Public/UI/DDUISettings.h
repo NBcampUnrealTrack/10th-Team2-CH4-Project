@@ -8,16 +8,17 @@
 class UDDBaseWidget;
 class UInputMappingContext;
 class UInputAction;
+class UDDUIStyle;
 //class UDDEventBannerWidjet;
 
 
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "DD UI"))
 class DONTDROP_API UDDUISettings : public UDeveloperSettings
 {
-	GENERATED_BODY()
-	
+    GENERATED_BODY()
+
 public:
-	UDDUISettings();
+    UDDUISettings();
 
     // 화면별 WBP
     UPROPERTY(Config, EditAnywhere, Category = "Widget")
@@ -27,9 +28,8 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Widget")
     TMap<EDDPopup, TSoftClassPtr<UDDBaseWidget>> PopupWidgetClasses;
 
-    // 장비 선택 WBP
-    UPROPERTY(Config, EditAnywhere, Category = "Widget")
-    TSoftClassPtr<UDDBaseWidget> EquipmentSelectClass;
+    UPROPERTY(Config, EditAnywhere, Category = "Style")
+    TSoftObjectPtr<UDDUIStyle> UIStyle;
 
     // 알림 배너 WBP (추후 구현 후 주석 해제 예정)
     // UPROPERTY(Config, EditAnywhere, Category = "Widget")

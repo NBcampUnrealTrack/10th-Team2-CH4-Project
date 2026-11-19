@@ -31,6 +31,10 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "DD|KillFeed", meta = (ClampMin = "0.0", Units = "s"))
     float FadeDuration = 0.5f;
 
+    // 줄 사이 간격
+    UPROPERTY(EditDefaultsOnly, Category = "DD|KillFeed", meta = (ClampMin = "0.0"))
+    float EntrySpacing = 8.f;
+
 private:
     void HandleKillLogAdded(const FDDKillLogEntry& Entry);
     void AddEntry(const FDDKillLogEntry& Entry);

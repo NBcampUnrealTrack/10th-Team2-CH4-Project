@@ -5,7 +5,7 @@
 #include "UI/DDUITypes.h"     
 #include "DDMainMenuWidget.generated.h"
 
-class UButton;
+class UDDButtonWidget;
 
 UCLASS(Abstract)
 class DONTDROP_API UDDMainMenuWidget : public UDDBaseWidget
@@ -16,16 +16,16 @@ protected:
     virtual void NativeOnInitialized() override;   // 버튼 이벤트 연결
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> CreateRoomButton;
+    TObjectPtr<UDDButtonWidget> CreateRoomButton;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> JoinButton;
+    TObjectPtr<UDDButtonWidget> JoinButton;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> SettingsButton;
+    TObjectPtr<UDDButtonWidget> SettingsButton;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> QuitButton;
+    TObjectPtr<UDDButtonWidget> QuitButton;
 
 private:
     UFUNCTION()

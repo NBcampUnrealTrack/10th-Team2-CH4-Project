@@ -30,8 +30,6 @@ public:
 
 	void RefreshScreen();							// 상태로 화면 다시 결정
 	void ShowConnectingScreen();					// 접속 대기 화면 (신호)
-	void ShowEquipmentSelect(bool bIsChangeMode);	// 구현예정
-	void CloseEquipmentSelect();					// 구현예정
 	UDDBaseWidget* ShowPopup(EDDPopup PopupType);	// 팝업 열기
 	void CloseTopPopup();							// 가장 위 팝업 닫기
 	void ShowNotice(const FText& Message);			// 범용 알림
@@ -44,7 +42,7 @@ public:
 	FOnDDKillLogAdded OnKillLogAdded;
 	const TArray<FDDKillLogEntry>& GetRecentKillLogs() const { return RecentKillLogs; }
 
-	
+
 
 #if !UE_BUILD_SHIPPING
 	void DebugForceScreen(EDDScreen NewScreen);
@@ -68,7 +66,7 @@ private:
 	void SetPendingFailReason(EDDConnectFailReason Reason);
 	void ShowPendingFailReason();
 	static FText GetFailReasonText(EDDConnectFailReason Reason);
-	
+
 	// void HandleConnectResult(EFailConnect Result); // 구현 예정
 	EDDScreen DecideScreen() const;
 	void ShowScreen(EDDScreen NewScreen);
