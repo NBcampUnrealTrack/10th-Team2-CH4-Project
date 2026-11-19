@@ -1,14 +1,14 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
-#include "UI/DDBaseWidget.h"
+#include "UI/DDPopupWidget.h"
 #include "DDNoticePopupWidget.generated.h"
 
 class UTextBlock;
-class UButton;
+class UDDButtonWidget;
 
 UCLASS()
-class DONTDROP_API UDDNoticePopupWidget : public UDDBaseWidget
+class DONTDROP_API UDDNoticePopupWidget : public UDDPopupWidget
 {
 	GENERATED_BODY()
 	
@@ -22,7 +22,7 @@ protected:
 	TObjectPtr<UTextBlock> MessageText;
 
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> ConfirmButton;
+	TObjectPtr<UDDButtonWidget> ConfirmButton;
 
 private:
 	UFUNCTION()

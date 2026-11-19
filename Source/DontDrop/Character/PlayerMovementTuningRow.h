@@ -15,6 +15,10 @@ struct FPlayerMovementTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float WeightSpeedReductionFactor = 1.0f;
 
+	// 방어구 무게 1당 최대 가속도 감소량 (0 이상)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.0"))
+	float WeightAccelerationReductionFactor = 1.0f;
+
 	// 무게 1당 지상 감속도 감소량 (0이면 감소 없음, 0 이상)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
 	float WeightGroundBrakingReductionFactor = 0.f;

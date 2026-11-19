@@ -54,8 +54,11 @@ struct FDDPlayerListEntry
 {
     FString PlayerName;
     bool bIsHost = false;
-    FText StatusText;        // "준비 완료", "탈락", "연결 끊김" 등 (비어 있으면 숨김)
+    FText StatusText;        // "준비", "대기", "탈락", "연결 끊김" 등 (비어 있으면 숨김)
+    bool bStatusPositive = false;   // true: 하늘색 채운 배지 (준비) / false: 테두리만 있는 흐린 배지 (대기 등)
     bool bDimmed = false;    // 탈락, 연결 끊김은 흐리게
+    bool bIsLocalPlayer = false;    // 나: 이름 뒤 "(나)" + 하늘색 테두리
+    FLinearColor PlayerColor = FLinearColor::Transparent;   // 캐릭터 색 동그라미 (투명이면 숨김)
 };
 
 // 킬로그

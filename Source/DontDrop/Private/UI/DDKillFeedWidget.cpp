@@ -3,6 +3,7 @@
 #include "UI/DDUISubsystem.h"
 #include "UI/DDUITypes.h"
 #include "Components/PanelWidget.h"
+#include "Components/VerticalBoxSlot.h"
 #include "TimerManager.h"
 
 void UDDKillFeedWidget::NativeOnInitialized()
@@ -72,7 +73,12 @@ void UDDKillFeedWidget::AddEntry(const FDDKillLogEntry& Entry)
     }
 
     Widget->SetEntry(Entry);
-    EntryPanel->AddChild(Widget);   // 새 줄은 아래에 추가
+    // 새 줄은 아래에 추가. 오른쪽 정렬 + 줄 간격
+    if (UVerticalBoxSlot* EntrySlot = Cast<UVerticalBoxSlot>(EntryPanel->AddChild(Widget)))
+    {
+        EntrySlot->SetHorizontalAlignment(HAlign_Right);
+        EntrySlot->SetPadding(FMargin(0.f, EntrySpacing, 0.f, 0.f));
+    }
     ActiveEntries.Add({ Widget, Entry.CreatedTime });
 }
 
