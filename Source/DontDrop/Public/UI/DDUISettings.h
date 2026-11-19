@@ -9,6 +9,7 @@ class UDDBaseWidget;
 class UInputMappingContext;
 class UInputAction;
 class UDDUIStyle;
+class UDDNameplateWidget; 
 //class UDDEventBannerWidjet;
 
 
@@ -69,5 +70,9 @@ public:
 
     UPROPERTY(Config, EditAnywhere, Category = "Input")
     TSoftObjectPtr<UInputAction> ReadyAction;
+
+    // 캐릭터 머리 위 이름표 WBP (UDDNameplateComponent가 사용)
+    UPROPERTY(Config, EditAnywhere, Category = "Widget")
+    TSoftClassPtr<UDDNameplateWidget> NameplateWidgetClass;
 
 };
