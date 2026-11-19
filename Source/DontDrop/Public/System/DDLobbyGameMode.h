@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
@@ -26,6 +26,7 @@ protected:
     int32 MinParticipantsToStart = 2;   // 서준님 PrepareMatchFromLobby 최소 인원과 맞춤
 
     virtual void Logout(AController* Exiting) override;
+    virtual void PostLogin(APlayerController* NewPlayer) override;
 
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     float StartCountdownSeconds = 3.f;
@@ -52,4 +53,7 @@ private:
     void HandleCountdownFinished();
 
     FTimerHandle StartCountdownTimerHandle;
+
+    // 세션 Extra Settings에 현재 인원을 올린다 (Steam 검색 결과 인원이 갱신되지 않는 문제 우회)
+    void UpdateSessionPlayerCount(int32 PlayerCount);
 };

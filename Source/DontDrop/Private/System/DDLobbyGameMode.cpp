@@ -13,6 +13,10 @@
 #include "GameFramework/PlayerState.h"
 #include "Character/DontDropPlayerController.h"
 #include "UObject/ConstructorHelpers.h"
+#include "System/DDSessionKeys.h"
+#include "OnlineSubsystemUtils.h"
+#include "Interfaces/OnlineSessionInterface.h"
+#include "OnlineSessionSettings.h"
 #include "TimerManager.h"
 
 TSubclassOf<APlayerController> ADDLobbyGameMode::GetPlayerControllerClassToSpawnForSeamlessTravel(APlayerController* PreviousPlayerController)
@@ -201,6 +205,15 @@ void ADDLobbyGameMode::HandleLobbyReadyChanged()
 
 void ADDLobbyGameMode::Logout(AController* Exiting)
 {
+    if (!GetWorld() || GetWorld()->bIsTearingDown || (Exiting && Exiting->IsLocalController()))
+    {
+        Super::Logout(Exiting);
+        return;
+    }
+    // Logout 시점에는 나가는 사람이 아직 PlayerArray에 남아 있어서 1을 뺀다
+    const int32 Remaining = GameState ? GameState->PlayerArray.Num() - 1 : 1;
+    UpdateSessionPlayerCount(FMath::Max(1, Remaining));
+
     Super::Logout(Exiting);
 
     // 나간 플레이어의 PlayerState가 목록에서 빠진 뒤에 다시 판단
@@ -250,4 +263,28 @@ void ADDLobbyGameMode::HandleCountdownFinished()
             LobbyGameState->SetStartCountdownEndTime(-1.f);
         }
     }
+}
+
+void ADDLobbyGameMode::UpdateSessionPlayerCount(int32 PlayerCount)
+{
+    const IOnlineSessionPtr Sessions = Online::GetSessionInterface(GetWorld());
+    if (!Sessions.IsValid())
+    {
+        return;
+    }
+
+    FOnlineSessionSettings* Settings = Sessions->GetSessionSettings(NAME_GameSession);
+    if (!Settings)
+    {
+        return;
+    }
+
+    Settings->Set(DDSessionKeys::PlayerCount, PlayerCount, EOnlineDataAdvertisementType::ViaOnlineService);
+    Sessions->UpdateSession(NAME_GameSession, *Settings, true);
+}
+
+void ADDLobbyGameMode::PostLogin(APlayerController* NewPlayer)
+{
+    Super::PostLogin(NewPlayer);
+    UpdateSessionPlayerCount(GameState ? GameState->PlayerArray.Num() : 1);
 }
