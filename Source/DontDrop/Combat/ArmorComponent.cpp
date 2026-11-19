@@ -21,12 +21,11 @@ namespace
         return Row;
     }
 
-    bool DidArmorMovementWeightChange(const FArmorSnapshot& Previous, const FArmorSnapshot& Current)
+    bool DidArmorEquipmentChange(const FArmorSnapshot& Previous, const FArmorSnapshot& Current)
     {
-        return !Previous.ArmorID.IsNone() && Previous.ArmorID == Current.ArmorID
-            && (Current.RemainingParts.Num() < Previous.RemainingParts.Num()
-                || (Current.RemainingParts.IsEmpty() && Previous.RemainingParts.IsEmpty()))
-            && Current.CurrentWeight != Previous.CurrentWeight;
+        return Previous.ArmorID != Current.ArmorID
+            || Previous.RemainingParts != Current.RemainingParts
+            || Previous.CurrentWeight != Current.CurrentWeight;
     }
 }
 
@@ -269,7 +268,7 @@ FArmorSnapshot UArmorComponent::GetPreHitSnapshot() const
 void UArmorComponent::PublishArmorState()
 {
     const FArmorSnapshot NewState = GetPreHitSnapshot();
-    const bool bNotify = DidArmorMovementWeightChange(ReplicatedArmorState.State, NewState);
+    const bool bNotify = DidArmorEquipmentChange(ReplicatedArmorState.State, NewState);
     ReplicatedArmorState.State = NewState;
     ReplicatedArmorState.Data = EquippedArmor;
     GetOwner()->ForceNetUpdate();
@@ -282,7 +281,7 @@ void UArmorComponent::PublishArmorState()
 void UArmorComponent::OnRep_ArmorState()
 {
     const FArmorSnapshot& State = ReplicatedArmorState.State;
-    const bool bNotify = DidArmorMovementWeightChange(GetPreHitSnapshot(), State);
+    const bool bNotify = DidArmorEquipmentChange(GetPreHitSnapshot(), State);
     EquippedArmor = ReplicatedArmorState.Data;
     ArmorID = State.ArmorID;
     MaxDurability = EquippedArmor.MaxDurability;
