@@ -54,6 +54,8 @@ public:
 
     // Cosmetic assets. Damage and guard decisions remain server-authoritative.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> HitEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0", Units="cm")) float HitEffectCameraOffset = 60.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(Units="cm")) float HitEffectHeightOffset = 25.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> GuardHitEffect;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> ParryEffect;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0", Units="cm")) float ParryEffectCameraOffset = 60.f;
