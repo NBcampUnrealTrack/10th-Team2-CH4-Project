@@ -11,7 +11,8 @@ enum class EMatchPhase : uint8
 	Lobby,
 	Playing,
 	Result,
-	Intro
+	Intro,
+	FinalResult
 };
 
 UENUM(BlueprintType)
@@ -35,6 +36,20 @@ struct DONTDROP_API FPlayerMatchResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 PlayerId = INDEX_NONE;
+    UPROPERTY(BlueprintReadOnly, Category = "Match")
+    FString ParticipantKey;
+    UPROPERTY(BlueprintReadOnly, Category = "Match")
+    int32 Kills = 0;
+    UPROPERTY(BlueprintReadOnly, Category = "Match")
+    int32 Points = 0;
+
+    // Cumulative series points; Points remains the per-round value.
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 TotalScore = 0;
+
+    // Set only when the series enters FinalResult.
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 FinalRank = INDEX_NONE;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	FString PlayerName;
@@ -85,6 +100,12 @@ struct DONTDROP_API FMatchStateData
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	int32 RoundId = 0;
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 TotalRounds = 1;
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    int32 RoundNumber = 1;
+    UPROPERTY(BlueprintReadOnly, Category = "Match|Series")
+    TArray<FPlayerMatchResult> Standings;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Match")
 	EMatchPhase Phase = EMatchPhase::Lobby;
