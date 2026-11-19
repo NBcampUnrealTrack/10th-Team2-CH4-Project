@@ -2,6 +2,9 @@
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
+#include "UI/DDEquipmentPopupWidget.h"
+#include "UI/DDLobbyWidget.h"
+#include "UI/DDConnectingWidget.h"
 #include "System/DDGameInstance.h"
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
@@ -90,14 +93,6 @@ void UDDUISubsystem::ShowConnectingScreen()
 	ShowScreen(EDDScreen::Connecting);
 }
 
-void UDDUISubsystem::ShowEquipmentSelect(bool bIsChangeMode)
-{
-}
-
-void UDDUISubsystem::CloseEquipmentSelect()
-{
-}
-
 UDDBaseWidget* UDDUISubsystem::ShowPopup(EDDPopup PopupType)
 {
 	const UDDUISettings* Settings = GetDefault<UDDUISettings>();
@@ -152,6 +147,10 @@ void UDDUISubsystem::StartCreateSession(const FString& RoomName)
 	}
 
 	ShowConnectingScreen();
+	if (UDDConnectingWidget* ConnectingWidget = Cast<UDDConnectingWidget>(CurrentScreenWidget))
+	{
+		ConnectingWidget->SetMode(EDDNameInputMode::Create);   // "방을 만드는 중"
+	}
 	GameInstance->RequestCreateSession(RoomName);
 }
 
@@ -175,6 +174,10 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 
 	CloseAllPopups();   // 세션 목록 팝업 닫기
 	ShowConnectingScreen();
+	if (UDDConnectingWidget* ConnectingWidget = Cast<UDDConnectingWidget>(CurrentScreenWidget))
+	{
+		ConnectingWidget->SetMode(EDDNameInputMode::Join);     // "방에 참가하는 중"
+	}
 	GameInstance->RequestJoinSession(SessionResult);
 }
 
@@ -697,8 +700,19 @@ void UDDUISubsystem::HandleMenuInput()
 
 void UDDUISubsystem::HandleEquipmentInput()
 {
-	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
+	if (CurrentScreen != EDDScreen::Lobby)
 	{
+		return;
+	}
+
+	// 팝업이 열려 있을 때: 맨 위가 장비 팝업이면 E = 닫기 (토글), 다른 팝업이면 무시
+	if (!PopupStack.IsEmpty())
+	{
+		const UDDBaseWidget* TopPopup = PopupStack.Last();
+		if (TopPopup && TopPopup->IsA<UDDEquipmentPopupWidget>())
+		{
+			CloseTopPopup();
+		}
 		return;
 	}
 
@@ -727,6 +741,12 @@ void UDDUISubsystem::HandleReadyInput()
 	if (LobbyPlayerState)
 	{
 		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
+
+		// 결과(글자 변경)는 복제 후 로비 HUD가 반영. 키캡 눌림은 입력 즉시 보여준다
+		if (UDDLobbyWidget* LobbyWidget = Cast<UDDLobbyWidget>(CurrentScreenWidget))
+		{
+			LobbyWidget->PlayReadyKeyFeedback();
+		}
 	}
 }
 

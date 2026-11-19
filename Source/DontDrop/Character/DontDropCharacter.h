@@ -75,7 +75,7 @@ protected:
 
 	// 전투 컴포넌트
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
-	UCombatComponent* CombatComponent = nullptr;
+	UCombatComponent* CombatComponent = nullptr;	
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UArmorComponent* ArmorComponent = nullptr;
@@ -129,6 +129,7 @@ private:
 	float BaseRotationRateYaw {};
 
 	float WeightSpeedReductionFactor {};
+	float WeightAccelerationReductionFactor {};
 	float WeightGroundBrakingReductionFactor {};
 	float WeightFallingBrakingReductionFactor {};
 	float WeightGroundFrictionReductionFactor {};
@@ -174,6 +175,10 @@ protected:
 protected:
 
 	// 남아 있는 방어구 외형 표시
+	UPROPERTY() TObjectPtr<UMaterialInterface> LightArmorShell;
+	UPROPERTY() TObjectPtr<UMaterialInterface> HeavyArmorShell;
+	FName AppliedArmorColorID;
+	void RefreshArmorColor();
 	void UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts);
 
 	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.

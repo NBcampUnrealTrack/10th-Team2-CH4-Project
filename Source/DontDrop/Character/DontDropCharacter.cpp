@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DontDropCharacter.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -33,6 +34,10 @@ void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 ADontDropCharacter::ADontDropCharacter()
 {
 	bReplicates = true;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Silver(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Silver"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Dark(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Dark"));
+	LightArmorShell = Silver.Object;
+	HeavyArmorShell = Dark.Object;
     static ConstructorHelpers::FObjectFinder<UDataTable> AppearanceTable(
         TEXT("/Game/Characters/Data/DT_DD_CharacterAppearance.DT_DD_CharacterAppearance"));
     if (AppearanceTable.Succeeded()) DefaultAppearanceRow.DataTable = AppearanceTable.Object;
@@ -96,7 +101,7 @@ void ADontDropCharacter::BeginPlay()
 			&ADontDropCharacter::HandleArmorStateChanged
 		);
 
-		ApplyArmorWeightToMovement(Armor->CurrentWeight);
+		HandleArmorStateChanged(Armor->GetPreHitSnapshot());
 	}
 }
 
@@ -104,7 +109,11 @@ void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 {
 	ApplyArmorWeightToMovement(State.CurrentWeight);
 
-	UpdateArmorAppearance(State.RemainingParts);
+	if (GetNetMode() != NM_DedicatedServer && !State.ArmorID.IsNone())
+	{
+		RefreshArmorColor();
+		UpdateArmorAppearance(State.RemainingParts);
+	}
 }
 
 void ADontDropCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -306,7 +315,39 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		}
 	}
 
+	AppliedArmorColorID = NAME_None;
+	RefreshArmorColor();
+	if (ArmorComponent && !ArmorComponent->ArmorID.IsNone())
+	{
+		UpdateArmorAppearance(ArmorComponent->RemainingParts);
+	}
 	return true;
+}
+
+void ADontDropCharacter::RefreshArmorColor()
+{
+	if (!ArmorComponent || AppliedArmorColorID == ArmorComponent->ArmorID) return;
+	AppliedArmorColorID = ArmorComponent->ArmorID;
+	UMaterialInterface* Tint = nullptr;
+	if (AppliedArmorColorID == TEXT("Light")) Tint = LightArmorShell;
+	if (AppliedArmorColorID == TEXT("Heavy")) Tint = HeavyArmorShell;
+
+	for (const auto& Entry : ArmorAppearanceParts)
+	{
+		const auto* Parts = AppearancePartComponents.Find(Entry.Key);
+		if (!Parts) continue;
+		for (USkeletalMeshComponent* Part : Parts->Meshes)
+		{
+			if (!IsValid(Part) || !Part->GetSkeletalMeshAsset()) continue;
+			const auto& Slots = Part->GetSkeletalMeshAsset()->GetMaterials();
+			for (int32 Index = 0; Index < Slots.Num(); ++Index)
+			{
+				const auto* Original = Slots[Index].MaterialInterface.Get();
+				if (Original && Original->GetFName() == TEXT("M_DD_Shell"))
+					Part->SetMaterial(Index, Tint);
+			}
+		}
+	}
 }
 
 void ADontDropCharacter::UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts)
@@ -347,7 +388,8 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 	NewMaxWalkSpeed = FMath::Max(NewMaxWalkSpeed, MinSpeed);
     const bool bBlocking = CombatComponent && CombatComponent->IsBlocking();
     GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed * (bBlocking ? BlockMoveSpeedMultiplier : 1.f);
-    GetCharacterMovement()->MaxAcceleration = BaseMaxAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
+    const float WeightedAcceleration = FMath::Max(BaseMaxAcceleration - ArmorWeight * WeightAccelerationReductionFactor, 0.f);
+    GetCharacterMovement()->MaxAcceleration = WeightedAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
 	// 무게에 따른 지상 감속도 적용
 	float NewBrakingDecelerationWalking = BaseBrakingDecelerationWalking + (ArmorWeight * WeightGroundBrakingReductionFactor);
 	NewBrakingDecelerationWalking = FMath::Max(NewBrakingDecelerationWalking, 0.f);
@@ -396,6 +438,7 @@ void ADontDropCharacter::ApplyCharacterData()
 		UE_LOG(LogDontDrop, Warning, TEXT("PlayerMovementTuning 테이블 또는 행 이름이 지정되지 않았습니다. 구조체 기본값을 사용합니다."));
 	}
 	WeightSpeedReductionFactor = MovementTuning.WeightSpeedReductionFactor;
+	WeightAccelerationReductionFactor = FMath::Max(MovementTuning.WeightAccelerationReductionFactor, 0.f);
 	WeightGroundBrakingReductionFactor = FMath::Max(MovementTuning.WeightGroundBrakingReductionFactor, 0.f);
 	WeightFallingBrakingReductionFactor = FMath::Max(MovementTuning.WeightFallingBrakingReductionFactor, 0.f);
 	WeightGroundFrictionReductionFactor = FMath::Max(MovementTuning.WeightGroundFrictionReductionFactor, 0.f);

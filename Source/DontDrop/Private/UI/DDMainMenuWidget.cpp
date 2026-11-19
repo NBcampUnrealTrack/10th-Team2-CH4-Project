@@ -1,7 +1,7 @@
 ﻿#include "UI/DDMainMenuWidget.h"
 #include "UI/DDUISubsystem.h"
 #include "UI/DDNameInputPopupWidget.h"
-#include "Components/Button.h"
+#include "UI/DDButtonWidget.h"
 #include "Kismet/KismetSystemLibrary.h"
 
 void UDDMainMenuWidget::NativeOnInitialized()

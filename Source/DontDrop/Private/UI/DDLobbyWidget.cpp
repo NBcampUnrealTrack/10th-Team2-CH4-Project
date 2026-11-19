@@ -1,17 +1,47 @@
 ﻿#include "UI/DDLobbyWidget.h"
 #include "UI/DDPlayerListWidget.h"
+#include "UI/DDKeyHintWidget.h"
+#include "UI/DDUIStyle.h"
+#include "UI/DDEquipmentUIHelper.h"
 #include "System/DDLobbyGameState.h"
 #include "System/DDLobbyPlayerState.h"
+#include "System/DDGameInstance.h"
+#include "Components/Border.h"
+#include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Engine/Texture2D.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "DDLobby"
+
+// ───────── 생명주기 ─────────
+
+void UDDLobbyWidget::NativePreConstruct()
+{
+    Super::NativePreConstruct();
+    ApplyStyle();
+}
 
 void UDDLobbyWidget::BindData()
 {
     Super::BindData();
 
+    LastCountdownNumber = INDEX_NONE;
+    bPunching = false;
+
+    // 빈 자리 수 = 최대 인원 (세션 최대 인원과 같은 값, 설정은 한 곳에)
+    if (const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
+    {
+        PlayerList->SetEmptySlotCount(GameInstance->MaxPlayers);
+    }
+
+    TryBindPlayerState();
+    RefreshMyEquipment();   // PlayerState가 아직 없어도 기본 장비로 먼저 표시
     RefreshLobby();
+
     GetWorld()->GetTimerManager().SetTimer(
         RefreshTimerHandle, this, &UDDLobbyWidget::RefreshLobby, RefreshInterval, true);
 }
@@ -22,15 +52,155 @@ void UDDLobbyWidget::UnbindData()
     {
         World->GetTimerManager().ClearTimer(RefreshTimerHandle);
     }
+
+    if (ADDLobbyPlayerState* LobbyPlayerState = BoundPlayerState.Get())
+    {
+        LobbyPlayerState->OnEquipmentChanged.Remove(EquipmentChangedHandle);
+    }
+    BoundPlayerState.Reset();
+    EquipmentChangedHandle.Reset();
+
     Super::UnbindData();
 }
 
+void UDDLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+    Super::NativeTick(MyGeometry, InDeltaTime);
+
+    // 카운트다운 숫자 "툭": 크게 나타났다가 1.0으로 줄어든다
+    if (bPunching && Border_Countdown)
+    {
+        PunchElapsed += InDeltaTime;
+        const float Alpha = FMath::Clamp(PunchElapsed / CountdownPunchDuration, 0.f, 1.f);
+        const float Eased = 1.f - FMath::Pow(1.f - Alpha, 3.f);   // EaseOutCubic
+        const float Scale = FMath::Lerp(CountdownPunchScale, 1.f, Eased);
+        Border_Countdown->SetRenderScale(FVector2D(Scale, Scale));
+        bPunching = Alpha < 1.f;
+    }
+}
+
+void UDDLobbyWidget::PlayReadyKeyFeedback()
+{
+    if (KeyHint_Ready)
+    {
+        KeyHint_Ready->PlayPressFeedback();
+    }
+}
+
+// ───────── 모양 ─────────
+
+void UDDLobbyWidget::ApplyStyle()
+{
+    if (!Border_Status || !Txt_ReadyCount || !Txt_Status
+        || !VBox_Countdown || !Border_Countdown || !Txt_Countdown || !Txt_CountdownLabel
+        || !Border_Hints || !Border_MyEquipment || !Border_WeaponIcon || !Img_MyWeapon || !Txt_MyWeapon
+        || !Border_ArmorIcon || !Img_MyArmor || !Txt_MyArmor)
+    {
+        return;
+    }
+
+    CachedStyle = UDDUIStyle::Get();
+    if (!CachedStyle)
+    {
+        return;
+    }
+
+    // HUD 판: 배경색을 살짝 비치게 (게임 화면 위에 얹으므로)
+    FLinearColor HudFill = CachedStyle->Background;
+    HudFill.A = 0.9f;
+
+    Border_Status->SetBrush(CachedStyle->MakeRoundedBrush(HudFill, 26.f));
+    Border_Status->SetPadding(FMargin(24.f, 10.f));
+
+    Border_Hints->SetBrush(CachedStyle->MakeRoundedBrush(HudFill, 18.f));
+    Border_Hints->SetPadding(FMargin(24.f, 12.f));
+
+    Border_MyEquipment->SetBrush(CachedStyle->MakeRoundedBrush(HudFill, 18.f));
+    Border_MyEquipment->SetPadding(FMargin(14.f, 12.f));
+
+    // 카운트다운 원: SizeBox(220 x 220) 안에서 반지름 110 → 원
+    FLinearColor CountdownFill = CachedStyle->Background;
+    CountdownFill.A = 0.85f;
+    Border_Countdown->SetBrush(CachedStyle->MakeRoundedBrush(CountdownFill, 110.f));
+    Border_Countdown->SetHorizontalAlignment(HAlign_Center);
+    Border_Countdown->SetVerticalAlignment(VAlign_Center);
+    Border_Countdown->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+
+    // 장비 아이콘 칸
+    for (UBorder* IconBorder : { Border_WeaponIcon.Get(), Border_ArmorIcon.Get() })
+    {
+        IconBorder->SetBrush(CachedStyle->MakeRoundedBrush(CachedStyle->PanelRaised, 12.f));
+        IconBorder->SetPadding(FMargin(10.f));
+        IconBorder->SetHorizontalAlignment(HAlign_Center);
+        IconBorder->SetVerticalAlignment(VAlign_Center);
+    }
+    for (UImage* Icon : { Img_MyWeapon.Get(), Img_MyArmor.Get() })
+    {
+        Icon->SetDesiredSizeOverride(FVector2D(28.f, 28.f));
+        Icon->SetColorAndOpacity(CachedStyle->TextMain);
+    }
+
+    // 글자: 스타일 에셋에 글꼴이 없으면 WBP 글꼴 유지
+    auto MakeFont = [](const FSlateFontInfo& StyleFont, const UTextBlock* Text, int32 Size, bool bBold)
+    {
+        FSlateFontInfo Font = StyleFont.HasValidFont() ? StyleFont : Text->GetFont();
+        if (bBold && StyleFont.HasValidFont())
+        {
+            Font.TypefaceFontName = FName(TEXT("Bold"));
+        }
+        Font.Size = Size;
+        return Font;
+    };
+
+    Txt_ReadyCount->SetFont(MakeFont(CachedStyle->TitleFont, Txt_ReadyCount, 24, false));
+    Txt_ReadyCount->SetColorAndOpacity(FSlateColor(CachedStyle->Highlight));
+
+    Txt_Status->SetFont(MakeFont(CachedStyle->BodyFont, Txt_Status, 15, false));
+    Txt_Status->SetColorAndOpacity(FSlateColor(CachedStyle->TextSub));
+
+    // 큰 숫자와 "곧 시작해요!"는 글꼴 외곽선으로 두꺼운 테두리
+    FSlateFontInfo CountdownFont = MakeFont(CachedStyle->TitleFont, Txt_Countdown, 140, false);
+    CountdownFont.OutlineSettings.OutlineSize = 6;
+    CountdownFont.OutlineSettings.OutlineColor = CachedStyle->Outline;
+    Txt_Countdown->SetFont(CountdownFont);
+    Txt_Countdown->SetColorAndOpacity(FSlateColor(CachedStyle->Accent));
+
+    FSlateFontInfo LabelFont = MakeFont(CachedStyle->TitleFont, Txt_CountdownLabel, 30, false);
+    LabelFont.OutlineSettings.OutlineSize = 5;
+    LabelFont.OutlineSettings.OutlineColor = CachedStyle->Outline;
+    Txt_CountdownLabel->SetFont(LabelFont);
+    Txt_CountdownLabel->SetColorAndOpacity(FSlateColor(CachedStyle->TextMain));
+
+    for (UTextBlock* Text : { Txt_MyWeapon.Get(), Txt_MyArmor.Get() })
+    {
+        Text->SetFont(MakeFont(CachedStyle->BodyFont, Text, 15, true));
+        Text->SetColorAndOpacity(FSlateColor(CachedStyle->TextMain));
+    }
+
+    // 카운트다운은 평소 숨김. 디자이너에서는 미리보기 옵션으로 확인
+    const bool bShowCountdown = IsDesignTime() && bPreviewCountdown;
+    VBox_Countdown->SetVisibility(bShowCountdown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    if (IsDesignTime())
+    {
+        Txt_Countdown->SetText(FText::AsNumber(3));
+    }
+}
+
+// ───────── 갱신 ─────────
+
 void UDDLobbyWidget::RefreshLobby()
 {
+    TryBindPlayerState();
+
     TArray<FDDPlayerListEntry> Entries;
     int32 ReadyCount = 0;
 
-    if (const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>())
+    // 내 PlayerState (목록에서 "(나)" 표시 + 아래 키 안내)
+    const APlayerController* PlayerController = GetOwningPlayer();
+    const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+
+    const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>();
+    if (LobbyGameState)
     {
         const APlayerState* HostPlayerState = LobbyGameState->GetHostPlayerState();
         for (const APlayerState* PlayerState : LobbyGameState->PlayerArray)
@@ -44,38 +214,141 @@ void UDDLobbyWidget::RefreshLobby()
             FDDPlayerListEntry& Entry = Entries.AddDefaulted_GetRef();
             Entry.PlayerName = LobbyPlayerState->GetPlayerName();
             Entry.bIsHost = (LobbyPlayerState == HostPlayerState);
+            Entry.bIsLocalPlayer = (LobbyPlayerState == MyPlayerState);
 
-            if (LobbyPlayerState->IsLobbyReady())
+            // 배지: 준비 = 하늘색 채움, 대기 = 흐린 테두리
+            const bool bReady = LobbyPlayerState->IsLobbyReady();
+            Entry.StatusText = bReady ? LOCTEXT("Ready", "준비") : LOCTEXT("Waiting", "대기");
+            Entry.bStatusPositive = bReady;
+            if (bReady)
             {
-                Entry.StatusText = LOCTEXT("Ready", "준비 완료");
                 ++ReadyCount;
             }
         }
     }
     PlayerList->SetEntries(Entries);
 
-    // 하단 안내: 내 준비 상태 + 전체 준비 인원
-    const APlayerController* PlayerController = GetOwningPlayer();
-    const ADDLobbyPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+    // 내 준비 상태
     const bool bMyReady = MyPlayerState && MyPlayerState->IsLobbyReady();
-    const ADDLobbyGameState* LobbyGameState = GetWorld()->GetGameState<ADDLobbyGameState>();
-    const float CountdownEndTime = LobbyGameState ? LobbyGameState->GetStartCountdownEndTime() : -1.f;
 
-    if (CountdownEndTime >= 0.f)
+    const float CountdownEndTime = LobbyGameState ? LobbyGameState->GetStartCountdownEndTime() : -1.f;
+    const bool bCountingDown = CountdownEndTime >= 0.f;
+
+    // 위 가운데: 준비 현황
+    Txt_ReadyCount->SetText(FText::Format(LOCTEXT("ReadyCount", "준비 {0} / {1}"),
+        FText::AsNumber(ReadyCount), FText::AsNumber(Entries.Num())));
+    Txt_Status->SetText(bCountingDown
+        ? LOCTEXT("AllReady", "모두 준비 완료!")
+        : LOCTEXT("WaitAllReady", "모두 준비하면 자동으로 시작해요"));
+
+    // 아래 가운데: 키 안내. 지금 해야 할 행동(준비하기)만 노랑
+    KeyHint_Ready->SetActionText(bMyReady ? LOCTEXT("CancelReady", "준비 취소") : LOCTEXT("SetReady", "준비하기"));
+    KeyHint_Ready->SetHighlighted(!bMyReady);
+
+    // 준비 중에는 장비를 못 바꾸므로 E 안내를 흐리게
+    KeyHint_Equipment->SetRenderOpacity(bMyReady ? 0.4f : 1.f);
+
+    // 가운데: 카운트다운
+    RefreshCountdown(CountdownEndTime, LobbyGameState ? LobbyGameState->GetServerWorldTimeSeconds() : 0.f);
+}
+
+void UDDLobbyWidget::RefreshCountdown(float CountdownEndTime, float ServerTime)
+{
+    if (CountdownEndTime < 0.f)
     {
-        // 카운트다운 중
-        const int32 RemainingSeconds = FMath::Max(0,
-            FMath::CeilToInt(CountdownEndTime - LobbyGameState->GetServerWorldTimeSeconds()));
-        ActionHintText->SetText(FText::Format(
-            LOCTEXT("Countdown", "{0}초 후 시작 · [F] 준비 취소"), FText::AsNumber(RemainingSeconds)));
+        // 카운트다운이 취소됨 (누군가 준비 취소)
+        if (LastCountdownNumber != INDEX_NONE)
+        {
+            LastCountdownNumber = INDEX_NONE;
+            bPunching = false;
+            VBox_Countdown->SetVisibility(ESlateVisibility::Collapsed);
+        }
+        return;
     }
-    else
+
+    // 0은 보여주지 않는다 (0이 되면 곧바로 게임 맵으로 이동)
+    const int32 Remaining = FMath::Max(1, FMath::CeilToInt(CountdownEndTime - ServerTime));
+    if (Remaining == LastCountdownNumber)
     {
-        // 기존: "[F] 준비 (n / m)" / "[F] 준비 취소 (n / m)"
-        ActionHintText->SetText(FText::Format(
-            bMyReady ? LOCTEXT("CancelReady", "[F] 준비 취소 ({0} / {1})") : LOCTEXT("SetReady", "[F] 준비 ({0} / {1})"),
-            FText::AsNumber(ReadyCount),
-            FText::AsNumber(Entries.Num())));
+        return;
+    }
+    LastCountdownNumber = Remaining;
+
+    Txt_Countdown->SetText(FText::AsNumber(Remaining));
+    VBox_Countdown->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+    // 숫자가 바뀔 때마다 "툭" + 틱 소리
+    PunchElapsed = 0.f;
+    bPunching = true;
+    Border_Countdown->SetRenderScale(FVector2D(CountdownPunchScale, CountdownPunchScale));
+
+    if (CountdownTickSound)
+    {
+        UGameplayStatics::PlaySound2D(this, CountdownTickSound);
+    }
+}
+
+// ───────── 내 장비 ─────────
+
+void UDDLobbyWidget::TryBindPlayerState()
+{
+    if (BoundPlayerState.IsValid())
+    {
+        return;
+    }
+
+    const APlayerController* PlayerController = GetOwningPlayer();
+    ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
+    if (!LobbyPlayerState)
+    {
+        return;   // 다음 RefreshLobby에서 다시
+    }
+
+    BoundPlayerState = LobbyPlayerState;
+    EquipmentChangedHandle = LobbyPlayerState->OnEquipmentChanged.AddUObject(this, &ThisClass::HandleEquipmentChanged);
+    RefreshMyEquipment();
+}
+
+void UDDLobbyWidget::HandleEquipmentChanged()
+{
+    RefreshMyEquipment();
+}
+
+void UDDLobbyWidget::RefreshMyEquipment()
+{
+    const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
+    if (!GameInstance || !Txt_MyWeapon || !Txt_MyArmor || !Img_MyWeapon || !Img_MyArmor)
+    {
+        return;
+    }
+
+    // 복제 전이면 서버와 같은 기본 장비
+    FName WeaponId = GameInstance->DefaultWeaponId;
+    FName ArmorId = GameInstance->DefaultArmorId;
+    if (const ADDLobbyPlayerState* LobbyPlayerState = BoundPlayerState.Get())
+    {
+        if (!LobbyPlayerState->GetWeaponId().IsNone())
+        {
+            WeaponId = LobbyPlayerState->GetWeaponId();
+        }
+        if (!LobbyPlayerState->GetArmorId().IsNone())
+        {
+            ArmorId = LobbyPlayerState->GetArmorId();
+        }
+    }
+
+    const FDDItemCardData Weapon = DDEquipmentUI::MakeWeaponData(GameInstance, WeaponId, FallbackWeaponIcon);
+    Txt_MyWeapon->SetText(Weapon.DisplayName);
+    if (Weapon.Icon)
+    {
+        Img_MyWeapon->SetBrushFromTexture(Weapon.Icon);
+    }
+
+    const FDDItemCardData Armor = DDEquipmentUI::MakeArmorData(GameInstance, ArmorId, FallbackArmorIcon);
+    Txt_MyArmor->SetText(Armor.DisplayName);
+    if (Armor.Icon)
+    {
+        Img_MyArmor->SetBrushFromTexture(Armor.Icon);
     }
 }
 
