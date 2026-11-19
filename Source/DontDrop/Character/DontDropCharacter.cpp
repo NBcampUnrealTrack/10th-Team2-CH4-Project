@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DontDropCharacter.h"
+#include "Materials/MaterialInterface.h"
+#include "TimerManager.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -33,6 +35,10 @@ void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 ADontDropCharacter::ADontDropCharacter()
 {
 	bReplicates = true;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Silver(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Silver"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Dark(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Dark"));
+	LightArmorShell = Silver.Object;
+	HeavyArmorShell = Dark.Object;
     static ConstructorHelpers::FObjectFinder<UDataTable> AppearanceTable(
         TEXT("/Game/Characters/Data/DT_DD_CharacterAppearance.DT_DD_CharacterAppearance"));
     if (AppearanceTable.Succeeded()) DefaultAppearanceRow.DataTable = AppearanceTable.Object;
@@ -97,6 +103,11 @@ void ADontDropCharacter::BeginPlay()
 		);
 
 		ApplyArmorWeightToMovement(Armor->CurrentWeight);
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			FTimerHandle ColorTimer;
+			GetWorldTimerManager().SetTimer(ColorTimer, this, &ADontDropCharacter::RefreshArmorColor, 0.2f, true);
+		}
 	}
 }
 
@@ -306,7 +317,35 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		}
 	}
 
+	AppliedArmorColorID = NAME_None;
+	RefreshArmorColor();
 	return true;
+}
+
+void ADontDropCharacter::RefreshArmorColor()
+{
+	if (!ArmorComponent || AppliedArmorColorID == ArmorComponent->ArmorID) return;
+	AppliedArmorColorID = ArmorComponent->ArmorID;
+	UMaterialInterface* Tint = nullptr;
+	if (AppliedArmorColorID == TEXT("Light")) Tint = LightArmorShell;
+	if (AppliedArmorColorID == TEXT("Heavy")) Tint = HeavyArmorShell;
+
+	for (const auto& Entry : ArmorAppearanceParts)
+	{
+		const auto* Parts = AppearancePartComponents.Find(Entry.Key);
+		if (!Parts) continue;
+		for (USkeletalMeshComponent* Part : Parts->Meshes)
+		{
+			if (!IsValid(Part) || !Part->GetSkeletalMeshAsset()) continue;
+			const auto& Slots = Part->GetSkeletalMeshAsset()->GetMaterials();
+			for (int32 Index = 0; Index < Slots.Num(); ++Index)
+			{
+				const auto* Original = Slots[Index].MaterialInterface.Get();
+				if (Original && Original->GetFName() == TEXT("M_DD_Shell"))
+					Part->SetMaterial(Index, Tint);
+			}
+		}
+	}
 }
 
 void ADontDropCharacter::UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts)
