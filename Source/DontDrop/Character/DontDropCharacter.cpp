@@ -2,7 +2,6 @@
 
 #include "DontDropCharacter.h"
 #include "Materials/MaterialInterface.h"
-#include "TimerManager.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -102,12 +101,7 @@ void ADontDropCharacter::BeginPlay()
 			&ADontDropCharacter::HandleArmorStateChanged
 		);
 
-		ApplyArmorWeightToMovement(Armor->CurrentWeight);
-		if (GetNetMode() != NM_DedicatedServer)
-		{
-			FTimerHandle ColorTimer;
-			GetWorldTimerManager().SetTimer(ColorTimer, this, &ADontDropCharacter::RefreshArmorColor, 0.2f, true);
-		}
+		HandleArmorStateChanged(Armor->GetPreHitSnapshot());
 	}
 }
 
@@ -115,7 +109,11 @@ void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 {
 	ApplyArmorWeightToMovement(State.CurrentWeight);
 
-	UpdateArmorAppearance(State.RemainingParts);
+	if (GetNetMode() != NM_DedicatedServer && !State.ArmorID.IsNone())
+	{
+		RefreshArmorColor();
+		UpdateArmorAppearance(State.RemainingParts);
+	}
 }
 
 void ADontDropCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -319,6 +317,10 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 
 	AppliedArmorColorID = NAME_None;
 	RefreshArmorColor();
+	if (ArmorComponent && !ArmorComponent->ArmorID.IsNone())
+	{
+		UpdateArmorAppearance(ArmorComponent->RemainingParts);
+	}
 	return true;
 }
 
