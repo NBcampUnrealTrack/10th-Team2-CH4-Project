@@ -3,6 +3,7 @@
 #include "UI/DDUIStyle.h"
 #include "UI/DDButtonWidget.h"
 #include "System/DDGameInstance.h"
+#include "System/DDSessionKeys.h"
 #include "OnlineSessionSettings.h"
 #include "FindSessionsCallbackProxy.h"
 #include "Components/Border.h"
@@ -64,9 +65,24 @@ void UDDSessionRowWidget::NativePreConstruct()
     PlayerCountText->SetColorAndOpacity(FSlateColor(bFull ? GetDangerTextColor(Style) : Style->TextMain));
 }
 
+int32 UDDSessionRowWidget::GetCurrentPlayers(const FBlueprintSessionResult& InSessionResult)
+{
+    const FOnlineSession& Session = InSessionResult.OnlineResult.Session;
+
+    // Steam은 검색 결과의 남은 자리(NumOpenPublicConnections)를 갱신해 주지 않는다.
+    // 호스트가 세션 설정에 직접 올린 인원을 우선 쓰고, 없으면 기존 계산으로 대체
+    int32 PlayerCount = 0;
+    if (Session.SessionSettings.Get(DDSessionKeys::PlayerCount, PlayerCount) && PlayerCount > 0)
+    {
+        return PlayerCount;
+    }
+    return Session.SessionSettings.NumPublicConnections - Session.NumOpenPublicConnections;
+}
+
 bool UDDSessionRowWidget::IsSessionFull(const FBlueprintSessionResult& InSessionResult)
 {
-    return InSessionResult.OnlineResult.Session.NumOpenPublicConnections <= 0;
+    const int32 MaxPlayers = InSessionResult.OnlineResult.Session.SessionSettings.NumPublicConnections;
+    return GetCurrentPlayers(InSessionResult) >= MaxPlayers;
 }
 
 void UDDSessionRowWidget::SetSession(const FBlueprintSessionResult& InSessionResult)
@@ -79,12 +95,13 @@ void UDDSessionRowWidget::SetSession(const FBlueprintSessionResult& InSessionRes
     if (const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
     {
         Session.SessionSettings.Get(GameInstance->RoomNameKey, RoomName);
+        RoomName = DDSessionKeys::DecodeText(RoomName);   // 호스트가 Base64로 올린 이름 되돌리기
     }
     RoomNameText->SetText(RoomName.IsEmpty() ? LOCTEXT("NoRoomName", "이름 없는 방") : FText::FromString(RoomName));
 
     // 호스트 이름(Steam 닉네임)과 인원
     const int32 MaxPlayers = Session.SessionSettings.NumPublicConnections;
-    const int32 CurrentPlayers = MaxPlayers - Session.NumOpenPublicConnections;
+    const int32 CurrentPlayers = GetCurrentPlayers(SessionResult);
 
     HostNameText->SetText(FText::FromString(Session.OwningUserName));
     PlayerCountText->SetText(FText::Format(LOCTEXT("PlayerCount", "{0}/{1}"),
