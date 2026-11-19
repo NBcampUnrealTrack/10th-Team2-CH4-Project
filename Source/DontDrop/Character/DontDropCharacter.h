@@ -129,6 +129,7 @@ private:
 	float BaseRotationRateYaw {};
 
 	float WeightSpeedReductionFactor {};
+	float WeightAccelerationReductionFactor {};
 	float WeightGroundBrakingReductionFactor {};
 	float WeightFallingBrakingReductionFactor {};
 	float WeightGroundFrictionReductionFactor {};
