@@ -84,6 +84,10 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio") TObjectPtr<USoundBase> HitSound = nullptr;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float HitSoundVolume = 0.8f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.25", ClampMax="4")) float HitSoundPitch = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio") TObjectPtr<USoundBase> SwingSound = nullptr;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float SwingSoundVolume = 0.5f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.25", ClampMax="4")) float SwingSoundPitch = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.1", Units="s")) float SpinSwingSoundInterval = 0.35f;
     // Retained for existing weapon DataTable rows.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float BaseKnockbackMultiplier = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") TObjectPtr<UAnimMontage> AttackMontage = nullptr;

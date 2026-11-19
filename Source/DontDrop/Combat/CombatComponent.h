@@ -143,6 +143,9 @@ private:
 #endif
     FDDWeaponRow EquippedWeapon;
     FDDWeaponRow ActiveWeapon;
+    bool bPlayedSwingSound = false;
+    double NextSwingSoundTime = 0.0;
+    void UpdateSwingSound(double Elapsed);
     double NextAllowedAttackTime = 0;
     double ParryWindowEnd = -1.0;
     double NextParryTime = 0.0;

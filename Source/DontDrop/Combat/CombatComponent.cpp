@@ -430,6 +430,8 @@ void UCombatComponent::StartAttack()
 {
     if (!GetOwner() || !GetOwner()->HasAuthority() || !CanAttack()) { return; }
     ActiveWeapon = EquippedWeapon;
+    bPlayedSwingSound = false;
+    NextSwingSoundTime = 0.0;
     LastSwingProgress = 0.f;
     AttackData.SwingYaw = GetOwner()->GetActorRotation().Yaw;
     bSpinHeld = ActiveWeapon.WeaponType == EDDWeaponType::Spin;
@@ -637,6 +639,7 @@ void UCombatComponent::UpdateAttackPhase()
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character->GetController()) { CancelAttack(); return; }
     const double Elapsed = ServerTime() - AttackData.ServerStartTime;
+    UpdateSwingSound(Elapsed);
     if (ActiveWeapon.WeaponType == EDDWeaponType::Spin)
     {
         if (!bSpinHeld) { EndAttack(); return; }
@@ -975,4 +978,23 @@ void UCombatComponent::MulticastHitSound_Implementation(USoundBase* Sound, FVect
     if (!Sound || !GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
     UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator,
         Volume, Pitch, 0.f, HitSoundAttenuation, HitSoundConcurrency, GetOwner());
+}
+
+void UCombatComponent::UpdateSwingSound(double Elapsed)
+{
+    if (Elapsed < ActiveWeapon.Windup || !ActiveWeapon.SwingSound) { return; }
+    const bool bSpin = ActiveWeapon.WeaponType == EDDWeaponType::Spin;
+    if (bSpin ? (!bSpinHeld || ServerTime() < NextSwingSoundTime) : bPlayedSwingSound) { return; }
+    bPlayedSwingSound = true;
+    const float Interval = FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
+        ? FMath::Max(0.1f, ActiveWeapon.SpinSwingSoundInterval) : 0.35f;
+    // Do not catch up missed repeats with a burst of sounds after a slow server frame.
+    NextSwingSoundTime = ServerTime() + Interval;
+    if (!FMath::IsFinite(ActiveWeapon.SwingSoundVolume) || !FMath::IsFinite(ActiveWeapon.SwingSoundPitch)
+        || ActiveWeapon.SwingSoundVolume <= 0.f) { return; }
+    const FVector Location = GetOwner()->GetActorLocation() + FVector(0.f, 0.f, ActiveWeapon.TraceHeight);
+    // This runs in the authoritative phase update, independently of hit detection.
+    MulticastHitSound(ActiveWeapon.SwingSound, Location,
+        FMath::Clamp(ActiveWeapon.SwingSoundVolume, 0.f, 2.f),
+        FMath::Clamp(ActiveWeapon.SwingSoundPitch, 0.25f, 4.f));
 }
