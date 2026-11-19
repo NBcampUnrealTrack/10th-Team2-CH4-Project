@@ -165,34 +165,35 @@ void UDDResultWidget::ApplyResult(const FMatchStateData& MatchData)
     // 확정 결과의 목록을 쓰고, 비어 있으면 진행 중 목록으로 대체
     TArray<FPlayerMatchResult> Players = Result.Players.IsEmpty() ? MatchData.Players : Result.Players;
 
-    // Rank 오름차순 (미확정 INDEX_NONE은 맨 뒤)
-    Players.Sort([](const FPlayerMatchResult& Left, const FPlayerMatchResult& Right)
+    // 라운드 결과는 Rank, 최종 결과는 FinalRank 오름차순 (미확정 INDEX_NONE은 맨 뒤)
+    const bool bFinal = bFinalResult;
+    Players.Sort([bFinal](const FPlayerMatchResult& Left, const FPlayerMatchResult& Right)
     {
-        const int32 LeftRank = (Left.Rank == INDEX_NONE) ? MAX_int32 : Left.Rank;
-        const int32 RightRank = (Right.Rank == INDEX_NONE) ? MAX_int32 : Right.Rank;
+        const int32 LeftValue = bFinal ? Left.FinalRank : Left.Rank;
+        const int32 RightValue = bFinal ? Right.FinalRank : Right.Rank;
+        const int32 LeftRank = (LeftValue == INDEX_NONE) ? MAX_int32 : LeftValue;
+        const int32 RightRank = (RightValue == INDEX_NONE) ? MAX_int32 : RightValue;
         return LeftRank < RightRank;
     });
 
-    // 제목: 무승부 / 승자 이름 / 승자를 못 찾으면 "경기 종료"
-    FText Title = LOCTEXT("MatchEnd", "경기 종료");
-    if (Result.bDraw)
+    // 제목: 큰 글자와 결과 창 안 우승자 문구
+    const FText Title = bFinalResult ? MakeFinalTitle(Players) : MakeRoundTitle(MatchData, Players);
+    HeadlineText->SetText(Title);
+    WinnerNameText->SetText(Title);
+
+    // 결과 창 제목: "라운드 2 결과" / "최종 결과"
+    if (bFinalResult)
     {
-        Title = LOCTEXT("Draw", "무승부");
+        Frame->SetTitle(LOCTEXT("FinalFrameTitle", "최종 결과"));
+    }
+    else if (MatchData.TotalRound > 1 && MatchData.RoundNumber > 0)
+    {
+        Frame->SetTitle(FText::Format(LOCTEXT("RoundFrameTitle", "라운드 {0} 결과"), FText::AsNumber(MatchData.RoundNumber)));
     }
     else
     {
-        for (const FPlayerMatchResult& Player : Players)
-        {
-            if (Player.PlayerId == Result.WinnerPlayerId)
-            {
-                // 이름은 자르지 않는다. 길면 WBP의 ScaleBox(Down Only)가 칸 폭에 맞게 글자를 줄인다
-                Title = FText::Format(LOCTEXT("Winner", "{0} 우승!"), FText::FromString(Player.PlayerName));
-                break;
-            }
-        }
+        Frame->SetTitle(LOCTEXT("FrameTitle", "결과"));
     }
-    HeadlineText->SetText(Title);
-    WinnerNameText->SetText(Title);
 
     // 순위 목록
     const APlayerController* PlayerController = GetOwningPlayer();
@@ -215,12 +216,70 @@ void UDDResultWidget::ApplyResult(const FMatchStateData& MatchData)
             continue;
         }
 
-        Row->SetPlayer(Player.Rank, Player.PlayerName, Player.bDisconnected, Player.PlayerId == MyPlayerId);
+        const bool bIsMe = Player.PlayerId == MyPlayerId;
+        if (bFinalResult)
+        {
+            // 최종: 순위 · 이름 · 합계 (킬 · 라운드 순위 점수 칸은 접음)
+            Row->SetPlayer(Player.FinalRank, Player.PlayerName, Player.bDisconnected, bIsMe);
+            Row->SetScores(INDEX_NONE, INDEX_NONE, Player.TotalScore);
+        }
+        else
+        {
+            // 라운드: 순위 · 이름 · 킬 · 순위 점수 (합계 칸은 접음)
+            Row->SetPlayer(Player.Rank, Player.PlayerName, Player.bDisconnected, bIsMe);
+            Row->SetScores(Player.KillScore, Player.RoundScore, INDEX_NONE);
+        }
+
         if (UVerticalBoxSlot* RowSlot = Cast<UVerticalBoxSlot>(RankingPanel->AddChild(Row)))
         {
             RowSlot->SetPadding(FMargin(0.f, Index > 0 ? RowSpacing : 0.f, 0.f, 0.f));
         }
     }
+}
+
+FText UDDResultWidget::MakeRoundTitle(const FMatchStateData& MatchData, const TArray<FPlayerMatchResult>& Players) const
+{
+    // 무승부 / 라운드 우승자 / 못 찾으면 "라운드 종료"
+    const FMatchResult& Result = MatchData.Result;
+    if (Result.bDraw)
+    {
+        return LOCTEXT("Draw", "무승부");
+    }
+
+    for (const FPlayerMatchResult& Player : Players)
+    {
+        if (Player.PlayerId == Result.WinnerPlayerId)
+        {
+            // 이름은 자르지 않는다. 길면 WBP의 ScaleBox(Down Only)가 칸 폭에 맞게 글자를 줄인다
+            return FText::Format(LOCTEXT("Winner", "{0} 우승!"), FText::FromString(Player.PlayerName));
+        }
+    }
+    return LOCTEXT("RoundEnd", "라운드 종료");
+}
+
+FText UDDResultWidget::MakeFinalTitle(const TArray<FPlayerMatchResult>& Players) const
+{
+    // 최종 1위가 여럿이면 공동 우승 (동점 처리는 서버가 FinalRank로 정한다)
+    const FPlayerMatchResult* Winner = nullptr;
+    int32 WinnerCount = 0;
+    for (const FPlayerMatchResult& Player : Players)
+    {
+        if (Player.FinalRank == 1)
+        {
+            Winner = Winner ? Winner : &Player;
+            ++WinnerCount;
+        }
+    }
+
+    if (WinnerCount > 1)
+    {
+        return LOCTEXT("FinalTie", "공동 우승!");
+    }
+    if (Winner)
+    {
+        return FText::Format(LOCTEXT("FinalWinner", "최종 우승 {0}!"), FText::FromString(Winner->PlayerName));
+    }
+    return LOCTEXT("MatchEnd", "경기 종료");
 }
 
 void UDDResultWidget::UpdateCountdown()
@@ -241,8 +300,20 @@ void UDDResultWidget::UpdateCountdown()
     const double RemainingSeconds = PhaseEndServerTime - GameState->GetServerWorldTimeSeconds();
     const int32 DisplaySeconds = FMath::Max(0, FMath::CeilToInt(RemainingSeconds));
 
+    // 다음에 무엇이 오는지: 최종 결과 → 로비 / 마지막 라운드 결과 → 최종 결과 / 그 외 → 다음 라운드
+    const FMatchStateData MatchData = GameState->GetMatchData();
+    FText Format = LOCTEXT("CountdownNextRound", "{0}초 후 다음 라운드");
+    if (bFinalResult || MatchData.TotalRound <= 1)
+    {
+        Format = LOCTEXT("CountdownLobby", "{0}초 후 로비로 이동");
+    }
+    else if (MatchData.RoundNumber >= MatchData.TotalRound)
+    {
+        Format = LOCTEXT("CountdownFinal", "{0}초 후 최종 결과");
+    }
+
     CountdownText->SetVisibility(ESlateVisibility::HitTestInvisible);
-    CountdownText->SetText(FText::Format(LOCTEXT("Countdown", "{0}초 후 로비로 이동"), FText::AsNumber(DisplaySeconds)));
+    CountdownText->SetText(FText::Format(Format, FText::AsNumber(DisplaySeconds)));
 }
 
 void UDDResultWidget::HandleLeaveClicked()

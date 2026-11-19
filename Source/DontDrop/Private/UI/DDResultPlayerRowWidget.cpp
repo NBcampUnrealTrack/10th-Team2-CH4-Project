@@ -2,18 +2,10 @@
 #include "UI/DDResultPlayerRowWidget.h"
 #include "UI/DDUIStyle.h"
 #include "Components/Border.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 
 #define LOCTEXT_NAMESPACE "DDResultPlayerRow"
-
-void UDDResultPlayerRowWidget::NativeOnInitialized()
-{
-    Super::NativeOnInitialized();
-    if (KillCountText)
-    {
-        KillCountText->SetVisibility(ESlateVisibility::Collapsed);
-    }
-}
 
 void UDDResultPlayerRowWidget::NativePreConstruct()
 {
@@ -42,9 +34,31 @@ void UDDResultPlayerRowWidget::NativePreConstruct()
     PlayerNameText->SetFont(NameFont);
     PlayerNameText->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
 
+    // 점수 칸: 킬 · 순위 점수는 본문, 합계는 제목 글꼴로 강조
+    FSlateFontInfo ScoreFont = NameFont;
+    ScoreFont.Size = 16;
+    for (UTextBlock* Text : { KillScoreText.Get(), RoundScoreText.Get() })
+    {
+        if (Text)
+        {
+            Text->SetFont(ScoreFont);
+            Text->SetColorAndOpacity(FSlateColor(Style->TextSub));
+            Text->SetJustification(ETextJustify::Center);
+        }
+    }
+    if (TotalScoreText)
+    {
+        FSlateFontInfo TotalFont = Style->TitleFont.HasValidFont() ? Style->TitleFont : TotalScoreText->GetFont();
+        TotalFont.Size = 20;
+        TotalScoreText->SetFont(TotalFont);
+        TotalScoreText->SetColorAndOpacity(FSlateColor(Style->TextMain));
+        TotalScoreText->SetJustification(ETextJustify::Center);
+    }
+
     if (IsDesignTime())
     {
         SetPlayer(1, TEXT("Player"), false, false);
+        SetScores(2, 5, 12);
     }
 }
 
@@ -87,6 +101,37 @@ void UDDResultPlayerRowWidget::SetPlayer(int32 Rank, const FString& PlayerName, 
     }
 
     SetRenderOpacity(bDisconnected ? 0.5f : 1.f);
+}
+
+void UDDResultPlayerRowWidget::SetScores(int32 KillScore, int32 RoundScore, int32 TotalScore)
+{
+    SetScoreColumn(KillScoreText, KillScore);
+    SetScoreColumn(RoundScoreText, RoundScore);
+    SetScoreColumn(TotalScoreText, TotalScore);
+}
+
+void UDDResultPlayerRowWidget::SetScoreColumn(UTextBlock* Text, int32 Value)
+{
+    if (!Text)
+    {
+        return;
+    }
+
+    // 칸 전체(SizeBox)를 접어야 머리줄과 열이 어긋나지 않는다
+    UWidget* Column = Text;
+    if (USizeBox* ColumnBox = Cast<USizeBox>(Text->GetParent()))
+    {
+        Column = ColumnBox;
+    }
+
+    if (Value == INDEX_NONE)
+    {
+        Column->SetVisibility(ESlateVisibility::Collapsed);
+        return;
+    }
+
+    Column->SetVisibility(ESlateVisibility::HitTestInvisible);
+    Text->SetText(FText::AsNumber(Value));
 }
 
 #undef LOCTEXT_NAMESPACE
