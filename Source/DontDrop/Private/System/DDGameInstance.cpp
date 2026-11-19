@@ -1,4 +1,4 @@
-﻿#include "System/DDGameInstance.h"
+#include "System/DDGameInstance.h"
 #include "System/DDMatchTravelSubsystem.h"   
 #include "Combat/DDCombatTypes.h"
 #include "Combat/CombatEquipmentInterface.h"
@@ -67,7 +67,7 @@ void UDDGameInstance::RequestLeaveSession()
 }
 
 
-const FDDWeaponRow* UDDGameInstance::FindWeaponRow(FName WeaponId) const
+const FDDWeaponRow* UDDGameInstance::FindWeaponRow(FName WeaponId) const 
 {
     const UDataTable* Table = WeaponTable.LoadSynchronous();
     return Table ? Table->FindRow<FDDWeaponRow>(WeaponId, TEXT("FindWeaponRow"), false) : nullptr;
