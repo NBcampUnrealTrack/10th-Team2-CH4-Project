@@ -1,4 +1,13 @@
 #include "CombatComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundConcurrency.h"
+#include "Character/DontDropPlayerController.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "TimerManager.h"
 #include "ArmorComponent.h"
 #include "GuardGeometry.h"
 #include "KnockbackComponent.h"
@@ -9,15 +18,25 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Misc/PackageName.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
+#include "SwingGeometry.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Components/CapsuleComponent.h"
 
 namespace
 {
-    // Horizontal knockback speed in cm/s per point of armor durability damage.
-    constexpr float KnockbackSpeedPerArmorDamage = 20.f;
+    // Base horizontal knockback speed in cm/s per point of armor durability damage.
+    // A 1000 cm/s light hit deals 100 damage: one medium armor part when unblocked.
+    constexpr float KnockbackSpeedPerArmorDamage = 10.f;
     constexpr float KnockbackWeightReference = 100.f;
     constexpr float BlockDamageMultiplier = 0.5f;
     constexpr float BlockKnockbackMultiplier = 0.5f;
@@ -26,6 +45,46 @@ namespace
 UCombatComponent::UCombatComponent()
 {
 #if !UE_BUILD_SHIPPING
+    static FAutoConsoleCommandWithWorldAndArgs CounterCommand(
+        TEXT("Counter"), TEXT("Counter [1|0], Parry 1|2|0, Finish [1|0]. Local server pawn only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { ExecuteSpecialDebugCommand(TEXT("Counter"), Args, World); }));
+    static FAutoConsoleCommandWithWorldAndArgs ParryCommand(
+        TEXT("Parry"), TEXT("Counter [1|0], Parry 1|2|0, Finish [1|0]. Local server pawn only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { ExecuteSpecialDebugCommand(TEXT("Parry"), Args, World); }));
+    static FAutoConsoleCommandWithWorldAndArgs FinishCommand(
+        TEXT("Finish"), TEXT("Counter [1|0], Parry 1|2|0, Finish [1|0]. Local server pawn only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { ExecuteSpecialDebugCommand(TEXT("Finish"), Args, World); }));
+    static FAutoConsoleCommandWithWorldAndArgs WeaponCommand(
+        TEXT("Weapon"),
+        TEXT("Equip a weapon: Weapon 1 (Light), 2 (Heavy), 3 (Spin). Listen server or standalone only."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        {
+            if (Args.Num() != 1 || (Args[0] != TEXT("1") && Args[0] != TEXT("2") && Args[0] != TEXT("3")))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Usage: Weapon 1 (Bat) | Weapon 2 (WoodHammer) | Weapon 3 (ToyHammer)"));
+                return;
+            }
+            APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+            APawn* Pawn = Controller && Controller->IsLocalController() ? Controller->GetPawn() : nullptr;
+            UCombatComponent* Combat = Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UCombatComponent>() : nullptr;
+            if (!Combat)
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Weapon requires a local pawn on the listen server or standalone."));
+                return;
+            }
+            const FName IDs[] = { TEXT("Bat"), TEXT("WoodHammer"), TEXT("ToyHammer") };
+            const FName ID = IDs[FCString::Atoi(*Args[0]) - 1];
+            if (!Combat->InitializeWeapon(ID))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("Weapon: cannot equip %s. Finish the attack and check the weapon table."), *ID.ToString());
+                return;
+            }
+            Controller->ClientMessage(FString::Printf(TEXT("Weapon %s: %s"), *Args[0], *ID.ToString()));
+            UE_LOG(LogTemp, Display, TEXT("Weapon %s: %s"), *Args[0], *ID.ToString());
+        }));
     static FAutoConsoleCommandWithWorldAndArgs GuardCommand(
         TEXT("Guard"),
         TEXT("Lock or release the local server player's guard. Usage: Guard On | Guard Off"),
@@ -53,11 +112,58 @@ UCombatComponent::UCombatComponent()
             UE_LOG(LogTemp, Display, TEXT("Guard: %s"), Combat->IsBlocking() ? TEXT("ON") : TEXT("OFF"));
         }));
 #endif
-    SetIsReplicatedByDefault(true);
-    PrimaryComponentTick.bCanEverTick = true;
-    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Weapons")))
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/NS_Hit_Cartoon")))
     {
-        ConstructorHelpers::FObjectFinder<UDataTable> Asset(TEXT("/Game/CombatData/DT_Weapons.DT_Weapons"));
+        ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Hit_Cartoon.NS_Hit_Cartoon"));
+        HitEffect = Asset.Object;
+    }
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/NS_Guard_Cartoon")))
+    {
+        ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Guard_Cartoon.NS_Guard_Cartoon"));
+        GuardHitEffect = Asset.Object;
+    }
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/NS_Parry_Cartoon")))
+    {
+        ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Parry_Cartoon.NS_Parry_Cartoon"));
+        ParryEffect = Asset.Object;
+    }
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/NS_Attack_Cartoon")))
+    {
+        ConstructorHelpers::FObjectFinder<UNiagaraSystem> Asset(TEXT("/Game/CombatVFX/NS_Attack_Cartoon.NS_Attack_Cartoon"));
+        AttackEffect = Asset.Object;
+    }
+    HitSoundAttenuation = CreateDefaultSubobject<USoundAttenuation>(TEXT("CombatHitAttenuation"));
+    HitSoundAttenuation->Attenuation.bAttenuate = true;
+    HitSoundAttenuation->Attenuation.bSpatialize = true;
+    HitSoundAttenuation->Attenuation.AttenuationShapeExtents = FVector(300.f, 0.f, 0.f);
+    HitSoundAttenuation->Attenuation.FalloffDistance = 2000.f;
+    HitSoundConcurrency = CreateDefaultSubobject<USoundConcurrency>(TEXT("CombatHitConcurrency"));
+    HitSoundConcurrency->Concurrency.MaxCount = 8;
+    HitSoundConcurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatAudio/S_Guard_Block")))
+    {
+        ConstructorHelpers::FObjectFinder<USoundBase> Sound(TEXT("/Game/CombatAudio/S_Guard_Block.S_Guard_Block"));
+        if (Sound.Succeeded()) { GuardSound = Sound.Object; }
+    }
+    SetIsReplicatedByDefault(true);
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatVFX/M_SwingTrail")))
+    {
+        ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(TEXT("/Game/CombatVFX/M_SwingTrail.M_SwingTrail"));
+        SwingTrailMaterial = Material.Object;
+    }
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> LightMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Melee/Toy_Hammer/SM_Toy_Hammer_Basic.SM_Toy_Hammer_Basic"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> HeavyMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Melee/Toy_Hammer/SM_Toy_Hammer_Ultimate.SM_Toy_Hammer_Ultimate"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> SpinMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Melee/Toy_Hammer/SM_Toy_Hammer_Improved.SM_Toy_Hammer_Improved"));
+    WeaponMeshes.Add(TEXT("Bat"), LightMesh.Object);
+    WeaponMeshes.Add(TEXT("WoodHammer"), HeavyMesh.Object);
+    WeaponMeshes.Add(TEXT("ToyHammer"), SpinMesh.Object);
+    WeaponGripOffsets.Add(TEXT("Bat"), FTransform::Identity);
+    WeaponGripOffsets.Add(TEXT("WoodHammer"), FTransform::Identity);
+    WeaponGripOffsets.Add(TEXT("ToyHammer"), FTransform::Identity);
+    PrimaryComponentTick.bCanEverTick = true;
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Weaponss")))
+    {
+        ConstructorHelpers::FObjectFinder<UDataTable> Asset(TEXT("/Game/CombatData/DT_Weaponss.DT_Weaponss"));
         if (Asset.Succeeded()) { WeaponTable = Asset.Object; }
     }
 }
@@ -65,8 +171,65 @@ UCombatComponent::UCombatComponent()
 void UCombatComponent::BeginPlay()
 {
     Super::BeginPlay();
+    ClearLastHitInfo();
     CreateDefaultTablesIfMissing();
-    if (GetOwner()->HasAuthority()) { InitializeWeapon(DefaultWeaponID); }
+    if (GetOwner()->HasAuthority())
+    {
+        const APawn* Pawn = Cast<APawn>(GetOwner());
+        const ADontDropPlayerController* PC = Pawn ? Cast<ADontDropPlayerController>(Pawn->GetController()) : nullptr;
+        const FName Selected = PC ? PC->GetSelectedLobbyWeaponID() : NAME_None;
+        if (Selected.IsNone() || !InitializeWeapon(Selected)) InitializeWeapon(DefaultWeaponID);
+    }
+    OnRep_WeaponID();
+}
+
+void UCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (SwingTrail) { SwingTrail->DestroyComponent(); SwingTrail = nullptr; }
+    if (EquippedWeaponMesh) { EquippedWeaponMesh->DestroyComponent(); EquippedWeaponMesh = nullptr; }
+    Super::EndPlay(EndPlayReason);
+}
+
+void UCombatComponent::OnRep_WeaponID()
+{
+    // Each machine owns its cosmetic component; only the equipped ID is replicated.
+    if (GetNetMode() == NM_DedicatedServer) { return; }
+    ACharacter* Character = Cast<ACharacter>(GetOwner());
+    if (!Character || !Character->GetMesh()) { return; }
+    if (WeaponTable)
+    {
+        if (const FDDWeaponRow* Row = WeaponTable->FindRow<FDDWeaponRow>(WeaponID, TEXT("WeaponVisual"), false))
+        {
+            EquippedWeapon = *Row;
+        }
+    }
+    const TObjectPtr<UStaticMesh>* FoundMesh = WeaponMeshes.Find(WeaponID);
+    if (!FoundMesh || !FoundMesh->Get())
+    {
+        if (EquippedWeaponMesh) { EquippedWeaponMesh->SetStaticMesh(nullptr); }
+        return;
+    }
+    USkeletalMeshComponent* Body = Character->GetMesh();
+    const FName Socket = Body->DoesSocketExist(WeaponSocket) ? WeaponSocket : FName(TEXT("hand_r"));
+    if (!Body->DoesSocketExist(Socket))
+    {
+        if (EquippedWeaponMesh) { EquippedWeaponMesh->SetStaticMesh(nullptr); }
+        UE_LOG(LogTemp, Warning, TEXT("Weapon visual: no right-hand socket on %s"), *GetNameSafe(Character));
+        return;
+    }
+    if (!EquippedWeaponMesh)
+    {
+        EquippedWeaponMesh = NewObject<UStaticMeshComponent>(Character, TEXT("EquippedWeaponVisual"));
+        EquippedWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        EquippedWeaponMesh->SetGenerateOverlapEvents(false);
+        EquippedWeaponMesh->SetCanEverAffectNavigation(false);
+        EquippedWeaponMesh->SetupAttachment(Body, Socket);
+        EquippedWeaponMesh->RegisterComponent();
+    }
+    EquippedWeaponMesh->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
+    EquippedWeaponMesh->SetStaticMesh(FoundMesh->Get());
+    const FTransform* Offset = WeaponGripOffsets.Find(WeaponID);
+    EquippedWeaponMesh->SetRelativeTransform(Offset ? *Offset : FTransform::Identity);
 }
 
 void UCombatComponent::CreateDefaultTablesIfMissing()
@@ -76,6 +239,21 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         WeaponTable = NewObject<UDataTable>(this);
         WeaponTable->RowStruct = FDDWeaponRow::StaticStruct();
         WeaponTable->AddRow(TEXT("Bat"), FDDWeaponRow());
+        FDDWeaponRow Heavy;
+        Heavy.WeaponType = EDDWeaponType::Heavy;
+        Heavy.Windup = 0.4f; Heavy.ActiveTime = 0.18f; Heavy.Recovery = 0.65f;
+        Heavy.AttackInterval = 1.3f; Heavy.Range = 200.f; Heavy.Radius = 55.f;
+        Heavy.HorizontalKnockback = 2000.f; Heavy.VerticalKnockback = 400.f;
+        Heavy.AttackArcDegrees = 120.f; Heavy.TrailWidth = 48.f;
+        Heavy.TrailLineCount = 6; Heavy.TrailLineWidth = 4.f; Heavy.TrailLifetime = 0.24f;
+        WeaponTable->AddRow(TEXT("WoodHammer"), Heavy);
+        FDDWeaponRow Spin;
+        Spin.WeaponType = EDDWeaponType::Spin;
+        Spin.Windup = 0.03f; Spin.ActiveTime = 0.12f; Spin.Recovery = 0.05f;
+        Spin.AttackInterval = 0.2f; Spin.Range = 75.f; Spin.Radius = 55.f;
+        Spin.HorizontalKnockback = 400.f; Spin.VerticalKnockback = 50.f;
+        Spin.TrailWidth = 36.f; Spin.TrailLineCount = 6; Spin.TrailLineWidth = 2.5f;
+        WeaponTable->AddRow(TEXT("ToyHammer"), Spin);
     }
 }
 
@@ -83,6 +261,8 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UCombatComponent, WeaponID);
+    DOREPLIFETIME(UCombatComponent, bHasStoredParryBuff);
+    DOREPLIFETIME(UCombatComponent, ParryAttackLockedUntil);
     DOREPLIFETIME(UCombatComponent, bEquipmentReady);
     DOREPLIFETIME(UCombatComponent, bCombatEnabled);
     DOREPLIFETIME(UCombatComponent, bEliminated);
@@ -93,11 +273,15 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
 {
     const float Values[] = { R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
-        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback };
+        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.AttackArcDegrees, R.TrailWidth, R.TrailLineWidth, R.TrailLifetime };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
-    return R.WeaponType == EDDWeaponType::Light && R.Windup >= 0 && R.ActiveTime > 0
+    const bool bSupportedType = R.WeaponType == EDDWeaponType::Light
+        || R.WeaponType == EDDWeaponType::Heavy || R.WeaponType == EDDWeaponType::Spin;
+    return bSupportedType && R.Windup >= 0 && R.ActiveTime > 0
         && R.Recovery >= 0 && R.AttackInterval > 0 && R.Range > 0 && R.Radius > 0
-        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0;
+        && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0
+        && R.AttackArcDegrees > 0 && R.AttackArcDegrees <= 180.f && R.TrailWidth > 0
+        && R.TrailLineCount >= 2 && R.TrailLineCount <= 12 && R.TrailLineWidth > 0 && R.TrailLifetime > 0;
 }
 
 bool UCombatComponent::CanInitializeWeapon(FName NewWeaponID) const
@@ -113,6 +297,7 @@ bool UCombatComponent::InitializeWeapon(FName NewWeaponID)
     if (!CanInitializeWeapon(NewWeaponID)) { return false; }
     EquippedWeapon = *WeaponTable->FindRow<FDDWeaponRow>(NewWeaponID, TEXT("Combat"));
     WeaponID = NewWeaponID;
+    OnRep_WeaponID();
     bEquipmentReady = true;
     GetOwner()->ForceNetUpdate();
     return true;
@@ -120,7 +305,12 @@ bool UCombatComponent::InitializeWeapon(FName NewWeaponID)
 
 bool UCombatComponent::InitializeCombatEquipment(FName NewWeaponID, FName ArmorID)
 {
-    UArmorComponent* Armor = GetOwner()->FindComponentByClass<UArmorComponent>();
+    return InitializeEquipment(NewWeaponID, ArmorID);
+}
+
+bool UCombatComponent::InitializeEquipment(FName NewWeaponID, FName ArmorID)
+{
+    UArmorComponent* Armor = GetOwner() ? GetOwner()->FindComponentByClass<UArmorComponent>() : nullptr;
     if (!CanInitializeWeapon(NewWeaponID) || !Armor || !Armor->CanInitializeArmor(ArmorID)) { return false; }
     return InitializeWeapon(NewWeaponID) && Armor->InitializeArmor(ArmorID);
 }
@@ -149,7 +339,7 @@ bool UCombatComponent::CanAttack() const
     if (!Character || !Character->GetController()
         || Character->GetCharacterMovement()->MovementMode == MOVE_None
         || !bEquipmentReady || !bCombatEnabled || bEliminated
-        || bIsBlocking || AttackData.Phase != EAttackState::Idle)
+        || bIsBlocking || ServerTime() < ParryAttackLockedUntil || AttackData.Phase != EAttackState::Idle)
     {
         return false;
     }
@@ -173,6 +363,19 @@ void UCombatComponent::RequestAttack()
 }
 
 void UCombatComponent::ServerRequestAttack_Implementation() { StartAttack(); }
+
+void UCombatComponent::RequestStopAttack()
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    if (!Character || !Character->IsLocallyControlled()) { return; }
+    if (Character->HasAuthority()) { ServerStopAttack_Implementation(); }
+    else { ServerStopAttack(); }
+}
+
+void UCombatComponent::ServerStopAttack_Implementation()
+{
+    if (bSpinHeld) { EndAttack(); }
+}
 
 void UCombatComponent::RequestCombatBlock(bool bPressed)
 {
@@ -204,9 +407,15 @@ void UCombatComponent::SetBlocking(bool bNewBlocking)
     if (!bNewBlocking) { bDebugGuardLocked = false; }
 #endif
     if (bIsBlocking == bNewBlocking) { return; }
-    if (bNewBlocking && (!CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()
+    if (bNewBlocking && (ServerTime() < ParryAttackLockedUntil || !CanMaintainAttack() || !CastChecked<ACharacter>(GetOwner())->GetController()
         || AttackData.Phase != EAttackState::Idle)) { return; }
 
+    ParryWindowEnd = -1.0;
+    if (bNewBlocking && ServerTime() >= NextParryTime)
+    {
+        ParryWindowEnd = ServerTime() + ParryWindow;
+        NextParryTime = ServerTime() + FMath::Max(ParryCooldown, ParryWindow);
+    }
     bIsBlocking = bNewBlocking;
     OnRep_BlockState();
     GetOwner()->ForceNetUpdate();
@@ -221,11 +430,18 @@ void UCombatComponent::StartAttack()
 {
     if (!GetOwner() || !GetOwner()->HasAuthority() || !CanAttack()) { return; }
     ActiveWeapon = EquippedWeapon;
+    bPlayedSwingSound = false;
+    NextSwingSoundTime = 0.0;
+    LastSwingProgress = 0.f;
+    AttackData.SwingYaw = GetOwner()->GetActorRotation().Yaw;
+    bSpinHeld = ActiveWeapon.WeaponType == EDDWeaponType::Spin;
     HitActors.Reset();
     AttackData.AttackID = AttackData.AttackID == MAX_int32 ? 1 : AttackData.AttackID + 1;
     AttackData.WeaponID = WeaponID;
     AttackData.ServerStartTime = ServerTime();
     AttackData.Duration = ActiveWeapon.Windup + ActiveWeapon.ActiveTime + ActiveWeapon.Recovery;
+    // Zero duration denotes a held attack; release/cancellation ends it explicitly.
+    if (bSpinHeld) { AttackData.Duration = 0.f; }
     AttackData.HorizontalKnockback = ActiveWeapon.HorizontalKnockback;
     AttackData.VerticalKnockback = ActiveWeapon.VerticalKnockback;
     AttackData.Phase = EAttackState::Windup;
@@ -243,10 +459,11 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         SetBlocking(false);
     }
     UpdateAttackPhase();
-    if (AttackData.Phase == EAttackState::Active && CanMaintainAttack())
+    if (AttackData.Phase == EAttackState::Active && CanMaintainAttack() && ActiveWeapon.WeaponType == EDDWeaponType::Spin)
     {
         PerformHitCheck();
     }
+    UpdateSwingTrail();
 }
 
 bool UCombatComponent::IsBlockingAttackFrom(const AActor* Attacker) const
@@ -267,14 +484,33 @@ void UCombatComponent::PerformHitCheck()
     AActor* Attacker = GetOwner();
     const int32 CheckedAttackID = AttackData.AttackID;
     const FVector Start = Attacker->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight);
-    const FVector End = Start + Attacker->GetActorForwardVector() * ActiveWeapon.Range;
     const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CombatHitCheck), false, Attacker);
     FCollisionObjectQueryParams Objects;
     Objects.AddObjectTypesToQuery(ECC_Pawn);
 
     TArray<FHitResult> Hits;
-    GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Objects,
-        FCollisionShape::MakeSphere(ActiveWeapon.Radius), QueryParams);
+    const bool bSpin = ActiveWeapon.WeaponType == EDDWeaponType::Spin;
+    const float SweepFrom = LastSwingProgress;
+    const float SweepTo = DDCombat::SwingProgress(ServerTime() - AttackData.ServerStartTime, ActiveWeapon.Windup, ActiveWeapon.ActiveTime);
+    if (!bSpin) { LastSwingProgress = SweepTo; }
+    {
+        TArray<FOverlapResult> Overlaps;
+        GetWorld()->OverlapMultiByObjectType(Overlaps, Start, FQuat::Identity, Objects,
+            FCollisionShape::MakeSphere(ActiveWeapon.Range), QueryParams);
+        for (const FOverlapResult& Overlap : Overlaps)
+        {
+            if (AActor* Actor = Overlap.GetActor())
+            {
+                FHitResult Hit(Actor, Overlap.GetComponent(), Actor->GetActorLocation(), FVector::ZeroVector);
+                Hit.bStartPenetrating = true;
+                Hits.Add(Hit);
+            }
+        }
+        for (auto It = NextSpinHitTimes.CreateIterator(); bSpin && It; ++It)
+        {
+            if (!It.Key().IsValid() || It.Value() <= ServerTime()) { It.RemoveCurrent(); }
+        }
+    }
 
     for (const FHitResult& Hit : Hits)
     {
@@ -287,11 +523,24 @@ void UCombatComponent::PerformHitCheck()
 
         ACharacter* Target = Cast<ACharacter>(Hit.GetActor());
         if (!IsValid(Target) || Target == Attacker) { continue; }
+        if (!bSpin)
+        {
+            const FVector Delta = Target->GetActorLocation() - Start;
+            const float HalfHeight = Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+            if (FMath::Abs(Delta.Z) > ActiveWeapon.Radius + HalfHeight
+                || !DDCombat::IsInSweptSector(Delta, AttackData.SwingYaw, ActiveWeapon.Range,
+                    ActiveWeapon.AttackArcDegrees, SweepFrom, SweepTo)) { continue; }
+        }
 
         const TWeakObjectPtr<AActor> TargetKey(Target);
-        if (HitActors.Contains(TargetKey)) { continue; }
+        if (bSpin)
+        {
+            const double* NextHit = NextSpinHitTimes.Find(TargetKey);
+            if (NextHit && ServerTime() < *NextHit) { continue; }
+        }
+        else if (HitActors.Contains(TargetKey)) { continue; }
 
-        const UCombatComponent* TargetCombat = Target->FindComponentByClass<UCombatComponent>();
+        UCombatComponent* TargetCombat = Target->FindComponentByClass<UCombatComponent>();
         if (!TargetCombat || !TargetCombat->CanMaintainAttack()) { continue; }
 
         // Visibility-blocking geometry between the attacker and target prevents the hit.
@@ -302,27 +551,82 @@ void UCombatComponent::PerformHitCheck()
             continue;
         }
 
-        HitActors.Add(TargetKey);
+        if (bSpin) { NextSpinHitTimes.Add(TargetKey, ServerTime() + ActiveWeapon.AttackInterval); }
+        else { HitActors.Add(TargetKey); }
         UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
         const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
         const bool bBlocked = TargetCombat->IsBlockingAttackFrom(Attacker);
-        const float DamageMultiplier = bBlocked ? BlockDamageMultiplier : 1.f;
+        // Record before damage/knockback callbacks can trigger elimination. Guards count too.
+        if (const APawn* AttackingPawn = Cast<APawn>(Attacker))
+        {
+            TargetCombat->RecordLastHit(AttackingPawn->GetPlayerState());
+        }
+        // Capture before knockback moves the target. Initial overlaps have no reliable contact point.
+        const FVector ImpactLocation = Hit.bStartPenetrating || Hit.ImpactPoint.ContainsNaN()
+            ? Target->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight) : FVector(Hit.ImpactPoint);
+        // A successful parry is a contact, but applies neither durability damage nor launch.
+        bool bParried = bBlocked && TargetCombat->ParryWindowEnd >= ServerTime();
+#if !UE_BUILD_SHIPPING
+        bParried |= TargetCombat->bDebugForceParry;
+#endif
+        if (bParried)
+        {
+            TargetCombat->ParryWindowEnd = -1.0;
+            TargetCombat->bHasStoredParryBuff = true;
+            Target->ForceNetUpdate();
+            ParryAttackLockedUntil = ServerTime() + TargetCombat->ParryAttackLockDuration;
+            CancelAttack();
+            GetOwner()->ForceNetUpdate();
+            MulticastHitEffect(ImpactLocation, true, 1.f, true);
+            PlayConfirmedHitSound(ImpactLocation, 0.f, true);
+            OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
+            OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
+            break;
+        }
+        bool bCounter = TargetCombat->IsInCounterWindow();
+#if !UE_BUILD_SHIPPING
+        bCounter |= bDebugForceCounter;
+#endif
+        const bool bEnhanced = bHasStoredParryBuff;
+        // Consume on the next actual target hit, not on a miss or a parried attack.
+        // A held spin cannot retain this bonus indefinitely or apply it to several targets.
+        if (bEnhanced)
+        {
+            bHasStoredParryBuff = false;
+            GetOwner()->ForceNetUpdate();
+        }
+        const float DamageMultiplier = (bBlocked ? BlockDamageMultiplier : 1.f)
+            * (bCounter ? CounterDamageMultiplier : 1.f)
+            * (bEnhanced ? ParryDamageMultiplier : 1.f);
         const float ArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage * DamageMultiplier;
+        if (IsValid(TargetArmor)) { TargetArmor->ApplyDurabilityDamage(ArmorDamage); }
+        if (!IsValid(Target) || !IsValid(TargetCombat)) { continue; }
+        const FArmorSnapshot PostHitArmor = IsValid(TargetArmor) ? TargetArmor->GetPreHitSnapshot() : PreHitArmor;
+        bool bFinisher = IsValid(TargetArmor)
+            && PreHitArmor.BodyAccumulatedDamage >= TargetCombat->BodyDurabilityLimit;
+#if !UE_BUILD_SHIPPING
+        bFinisher |= bDebugForceFinish;
+#endif
+        // Guard state suppresses finishers, including rear hits and the debug override.
+        bFinisher = bFinisher && !TargetCombat->IsBlocking();
         if (UKnockbackComponent* Knockback = Target->FindComponentByClass<UKnockbackComponent>())
         {
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
             const float Weight = FMath::Max(0.f, PreHitArmor.CurrentWeight);
             const float WeightMultiplier = 1.f / (1.f + Weight / KnockbackWeightReference);
-            const float KnockbackMultiplier = WeightMultiplier * (bBlocked ? BlockKnockbackMultiplier : 1.f);
+            const float KnockbackMultiplier = WeightMultiplier * (bBlocked ? BlockKnockbackMultiplier : 1.f)
+                * (bCounter ? CounterKnockbackMultiplier : 1.f)
+                * (bEnhanced ? ParryKnockbackMultiplier : 1.f)
+                * (bFinisher ? TargetCombat->FinisherKnockbackMultiplier : 1.f);
             Knockback->ApplyKnockback(
                 Direction, ActiveWeapon.HorizontalKnockback * KnockbackMultiplier,
                 ActiveWeapon.VerticalKnockback * KnockbackMultiplier);
         }
-        if (!IsValid(Target)) { continue; }
-        if (IsValid(TargetArmor))
-        {
-            TargetArmor->ApplyDurabilityDamage(ArmorDamage);
-        }
+        const float DurabilityLost = FMath::Max(0.f, PreHitArmor.CurrentDurability - PostHitArmor.CurrentDurability)
+            + FMath::Max(0.f, PostHitArmor.BodyAccumulatedDamage - PreHitArmor.BodyAccumulatedDamage);
+        const bool bArmorBroken = PostHitArmor.RemainingParts.Num() < PreHitArmor.RemainingParts.Num();
+        MulticastHitEffect(ImpactLocation, bBlocked, HitEffectScaling.Evaluate(DurabilityLost, bArmorBroken), false);
+        PlayConfirmedHitSound(ImpactLocation, DurabilityLost, bBlocked);
         OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
         OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
     }
@@ -335,11 +639,31 @@ void UCombatComponent::UpdateAttackPhase()
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character->GetController()) { CancelAttack(); return; }
     const double Elapsed = ServerTime() - AttackData.ServerStartTime;
+    UpdateSwingSound(Elapsed);
+    if (ActiveWeapon.WeaponType == EDDWeaponType::Spin)
+    {
+        if (!bSpinHeld) { EndAttack(); return; }
+        if (Elapsed >= ActiveWeapon.Windup && AttackData.Phase != EAttackState::Active)
+        {
+            AttackData.Phase = EAttackState::Active;
+            NotifyAttackStateChanged();
+            GetOwner()->ForceNetUpdate();
+        }
+        return;
+    }
+    const EAttackState PreviousPhase = AttackData.Phase;
+    // Process the remaining sweep even if a slow frame skips the active window.
+    if (Elapsed >= ActiveWeapon.Windup && LastSwingProgress < 1.f)
+    {
+        AttackData.Phase = EAttackState::Active;
+        PerformHitCheck();
+        if (AttackData.Phase == EAttackState::Idle) { return; }
+    }
     if (Elapsed >= AttackData.Duration) { EndAttack(); return; }
     const EAttackState Phase = Elapsed < ActiveWeapon.Windup ? EAttackState::Windup
         : Elapsed < ActiveWeapon.Windup + ActiveWeapon.ActiveTime ? EAttackState::Active
         : EAttackState::Recovery;
-    if (Phase != AttackData.Phase)
+    if (Phase != PreviousPhase)
     {
         AttackData.Phase = Phase;
         NotifyAttackStateChanged();
@@ -356,20 +680,23 @@ bool UCombatComponent::CanMaintainAttack() const
 
 bool UCombatComponent::IsInCounterWindow() const
 {
-    return AttackData.Phase != EAttackState::Idle && ServerTime() < AttackData.ServerStartTime + AttackData.Duration;
+    return AttackData.Phase != EAttackState::Idle
+        && (AttackData.Duration == 0.f || ServerTime() < AttackData.ServerStartTime + AttackData.Duration);
 }
 
 void UCombatComponent::SetCombatEnabled(bool bEnabled)
 {
     if (!GetOwner()->HasAuthority()) { return; }
     bCombatEnabled = bEnabled;
-    if (!bEnabled) { SetBlocking(false); CancelAttack(); }
+    if (!bEnabled) { SetBlocking(false); CancelAttack(); ResetSpecialCombatState(); }
     GetOwner()->ForceNetUpdate();
 }
 
 void UCombatComponent::SetEliminated(bool bNewEliminated)
 {
     if (!GetOwner()->HasAuthority()) { return; }
+    if (!bNewEliminated) { ClearLastHitInfo(); } // New round / reused pawn. Preserve history on death.
+    ResetSpecialCombatState();
     bEliminated = bNewEliminated;
     if (bEliminated) { SetBlocking(false); CancelAttack(); }
     GetOwner()->ForceNetUpdate();
@@ -379,6 +706,7 @@ void UCombatComponent::EndAttack()
 {
     if (!GetOwner()->HasAuthority()) { return; }
     AttackData.Phase = EAttackState::Idle;
+    bSpinHeld = false;
     HitActors.Reset();
     NotifyAttackStateChanged();
     GetOwner()->ForceNetUpdate();
@@ -394,5 +722,282 @@ void UCombatComponent::NotifyAttackStateChanged()
     AttackState = AttackData.Phase;
     AttackStartTime = AttackData.ServerStartTime;
     // Gameplay publishes state; animation/UI systems subscribe and choose presentation.
+    UpdateAttackEffect();
     OnAttackStateChanged.Broadcast(AttackData);
+}
+
+void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried)
+{
+    if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
+    UNiagaraSystem* Effect = bParried && ParryEffect ? ParryEffect : (bGuarded ? GuardHitEffect : HitEffect);
+    FVector EffectLocation = Location;
+    const bool bUseParryOffset = bParried && ParryEffect;
+    const bool bUseHitOffset = !bParried && !bGuarded;
+    if (bUseParryOffset || bUseHitOffset)
+    {
+        // Cosmetic offset is evaluated per client; authoritative contact position is unchanged.
+        const float CameraOffset = bUseParryOffset ? ParryEffectCameraOffset : HitEffectCameraOffset;
+        EffectLocation.Z += bUseParryOffset ? ParryEffectHeightOffset : HitEffectHeightOffset;
+        if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+        {
+            if (PC->IsLocalController())
+            {
+                FVector CameraLocation;
+                FRotator CameraRotation;
+                PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
+                const FVector ToCamera = CameraLocation - EffectLocation;
+                const float Offset = FMath::Min(FMath::Max(0.f, CameraOffset), ToCamera.Size() * 0.25f);
+                EffectLocation += ToCamera.GetSafeNormal() * Offset;
+            }
+        }
+    }
+    if (Effect)
+    {
+        // Set before activation, including pooled components. World-space sprites
+        // need an explicit size parameter instead of component scale.
+        if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, EffectLocation,
+            FRotator::ZeroRotator, FVector::OneVector, true, false, ENCPoolMethod::AutoRelease))
+        {
+            FX->SetVariableFloat(TEXT("User.HitEffectScale"), FMath::Max(.01f, CombatEffectScale * DamageScale));
+            FX->Activate(true);
+        }
+    }
+}
+
+void UCombatComponent::UpdateAttackEffect()
+{
+    if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
+    // All weapon styles share the locally rendered wind trails, including held spin.
+    GetWorld()->GetTimerManager().ClearTimer(AttackEffectTimer);
+    UpdateSwingTrail();
+}
+
+void UCombatComponent::PlayAttackEffect(int32 ExpectedAttackID)
+{
+    if (!IsValid(GetOwner()) || !AttackEffect || AttackData.AttackID != ExpectedAttackID
+        || AttackData.Phase == EAttackState::Idle || AttackData.Phase == EAttackState::Recovery) { return; }
+    const FDDWeaponRow* Row = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(AttackData.WeaponID, TEXT("AttackVFX")) : nullptr;
+    const FDDWeaponRow Data = Row ? *Row : FDDWeaponRow();
+    const FVector Location = GetOwner()->GetActorLocation()
+        + GetOwner()->GetActorForwardVector() * Data.Range * 0.5f + FVector(0, 0, Data.TraceHeight);
+    UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), AttackEffect, Location,
+        GetOwner()->GetActorRotation(), FVector(CombatEffectScale), true, true, ENCPoolMethod::AutoRelease);
+}
+
+void UCombatComponent::UpdateSwingTrail()
+{
+    if (!GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
+    const FDDWeaponRow* Row = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(AttackData.WeaponID, TEXT("SwingTrail"), false) : nullptr;
+    const double Elapsed = ServerTime() - AttackData.ServerStartTime;
+    const bool bSpin = Row && Row->WeaponType == EDDWeaponType::Spin;
+    const float TrailLifetime = Row ? Row->TrailLifetime : 0.18f;
+    if (!Row || AttackData.Phase == EAttackState::Idle
+        || Elapsed < Row->Windup || (!bSpin && Elapsed > Row->Windup + Row->ActiveTime + TrailLifetime))
+    {
+        if (SwingTrail) { SwingTrail->SetVisibility(false); }
+        return;
+    }
+    if (!SwingTrailMaterial)
+    {
+        SwingTrailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CombatVFX/M_SwingTrail.M_SwingTrail"));
+        if (!SwingTrailMaterial) { return; }
+    }
+    if (!SwingTrail)
+    {
+        SwingTrail = NewObject<UProceduralMeshComponent>(GetOwner(), TEXT("WeaponSwingTrail"));
+        SwingTrail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        SwingTrail->SetGenerateOverlapEvents(false);
+        SwingTrail->SetCanEverAffectNavigation(false);
+        SwingTrail->SetCastShadow(false);
+        SwingTrail->RegisterComponent();
+        SwingTrail->SetMaterial(0, SwingTrailMaterial);
+    }
+    SwingTrail->SetWorldLocationAndRotation(GetOwner()->GetActorLocation() + FVector(0, 0, Row->TraceHeight), FRotator(0, AttackData.SwingYaw, 0));
+    SwingTrail->SetVisibility(true);
+    const float Head = DDCombat::SwingProgress(Elapsed, Row->Windup, Row->ActiveTime);
+    const float Tail = DDCombat::SwingProgress(Elapsed - TrailLifetime, Row->Windup, Row->ActiveTime);
+    const float Fade = bSpin ? FMath::Clamp(float((Elapsed - Row->Windup) / 0.06), 0.f, 1.f)
+        : 1.f - FMath::Clamp(float((Elapsed - Row->Windup - Row->ActiveTime) / TrailLifetime), 0.f, 1.f);
+    constexpr int32 Segments = 48;
+    const int32 Lines = FMath::Clamp(Row->TrailLineCount, 2, 12);
+    // Preserve each weapon's stroke style while scaling its thickness with reach.
+    const float ReferenceRange = bSpin ? 150.f : (Row->WeaponType == EDDWeaponType::Heavy ? 160.f : 140.f);
+    const float RangeScale = Row->Range / ReferenceRange;
+    const float TrailWidth = FMath::Clamp(Row->TrailWidth * RangeScale, 0.1f, Row->Range * 0.9f);
+    const float StrokeWidth = FMath::Min(Row->TrailLineWidth * RangeScale, TrailWidth / Lines * 0.65f);
+    TArray<FVector> Vertices, Normals;
+    TArray<int32> Triangles;
+    TArray<FVector2D> UV;
+    TArray<FLinearColor> Colors;
+    // Separate tapered strokes, with space between them rather than one filled crescent.
+    // Spin distributes moving strokes around the entire circle for as long as held.
+    const float SpinAngle = FMath::Fmod(float(Elapsed - Row->Windup) * 720.f, 360.f);
+    for (int32 Line = 0; Line < Lines; ++Line)
+    {
+        const int32 Base = Vertices.Num();
+        const float Fraction = float(Line) / (Lines - 1);
+        // Keep the outer edge of the visible stroke inside the attack reach.
+        const float CenterRadius = FMath::Max(0.f, Row->Range - StrokeWidth * 0.5f - TrailWidth * Fraction);
+        const float Trim = (Line % 3) * 0.06f;
+        const float Start = bSpin ? SpinAngle + Line * 360.f / Lines : DDCombat::SwingAngle(Row->AttackArcDegrees, FMath::Lerp(Tail, Head, Trim));
+        const float End = bSpin ? Start + 140.f + (Line % 2) * 35.f : DDCombat::SwingAngle(Row->AttackArcDegrees, FMath::Lerp(Tail, Head, 1.f - Trim));
+        for (int32 I = 0; I <= Segments; ++I)
+        {
+            const float T = float(I) / Segments;
+            const float Angle = FMath::DegreesToRadians(FMath::Lerp(Start, End, T));
+            const float Taper = FMath::Pow(FMath::Max(0.f, FMath::Sin(PI * T)), 0.6f);
+            for (int32 J = 0; J < 3; ++J)
+            {
+                const float Offset = (J - 1) * StrokeWidth * 0.5f * Taper;
+                const float Radius = CenterRadius + Offset;
+                // A slight vertical cross-section keeps strokes readable from a level camera.
+                const float Z = (Fraction - 0.5f) * TrailWidth * 0.45f + Offset * 0.8f;
+                Vertices.Add(FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Z));
+                Normals.Add(FVector::UpVector);
+                UV.Add(FVector2D(T, J * 0.5f));
+                FLinearColor Color = Row->TrailColor;
+                Color.A *= J == 1 ? Fade * Taper : 0.f;
+                Colors.Add(Color);
+            }
+            if (I < Segments)
+            {
+                for (int32 J = 0; J < 2; ++J)
+                {
+                    const int32 A = Base + I * 3 + J;
+                    Triangles.Append({ A, A+3, A+1, A+1, A+3, A+4 });
+                }
+            }
+        }
+    }
+    SwingTrail->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV, Colors, TArray<FProcMeshTangent>(), false);
+}
+
+void UCombatComponent::RecordLastHit(APlayerState* Attacker)
+{
+    const APawn* Victim = Cast<APawn>(GetOwner());
+    if (!Victim || !Victim->HasAuthority() || !GetWorld() || !IsValid(Attacker)
+        || Attacker->GetWorld() != GetWorld() || Attacker == Victim->GetPlayerState()) return;
+    LastHitAttacker = Attacker;
+    LastHitServerTime = ServerTime();
+    bHasLastHitInfo = true;
+}
+
+bool UCombatComponent::GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const
+{
+    OutAttacker = nullptr;
+    OutServerHitTime = 0.0;
+    if (!GetOwner() || !GetOwner()->HasAuthority() || !bHasLastHitInfo || !LastHitAttacker.IsValid()) return false;
+    OutAttacker = LastHitAttacker.Get();
+    OutServerHitTime = LastHitServerTime;
+    return true;
+}
+
+void UCombatComponent::ClearLastHitInfo()
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+    LastHitAttacker.Reset();
+    LastHitServerTime = 0.0;
+    bHasLastHitInfo = false;
+}
+
+void UCombatComponent::ResetSpecialCombatState()
+{
+#if !UE_BUILD_SHIPPING
+    bDebugForceCounter = false;
+    bDebugForceParry = false;
+    bDebugForceFinish = false;
+#endif
+    bHasStoredParryBuff = false;
+    ParryWindowEnd = -1.0;
+    NextParryTime = 0.0;
+    ParryAttackLockedUntil = 0.0;
+}
+
+#if !UE_BUILD_SHIPPING
+void UCombatComponent::ExecuteSpecialDebugCommand(const FString& Command, const TArray<FString>& Args, UWorld* World)
+{
+    const bool bParry = Command == TEXT("Parry");
+    if (Args.Num() > 1 || (bParry && Args.Num() != 1)
+        || (Args.Num() == 1 && Args[0] != TEXT("0") && Args[0] != TEXT("1")
+            && !(bParry && Args[0] == TEXT("2"))))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Usage: Counter [1|0], Parry 1|2|0, Finish [1|0]"));
+        return;
+    }
+    APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+    APawn* Pawn = Controller && Controller->IsLocalController() ? Controller->GetPawn() : nullptr;
+    UCombatComponent* Combat = Pawn && Pawn->HasAuthority() ? Pawn->FindComponentByClass<UCombatComponent>() : nullptr;
+    if (!Combat)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("%s requires a local pawn on the listen server or standalone."), *Command);
+        return;
+    }
+    const int32 Mode = Args.Num() == 0 ? 1 : FCString::Atoi(*Args[0]);
+    if (Mode != 0 && !Combat->CanMaintainAttack())
+    {
+        Controller->ClientMessage(TEXT("Combat must be enabled on a living, equipped pawn."));
+        return;
+    }
+    if (Command == TEXT("Counter")) { Combat->bDebugForceCounter = Mode != 0; }
+    else if (Command == TEXT("Finish")) { Combat->bDebugForceFinish = Mode != 0; }
+    else
+    {
+        Combat->bDebugForceParry = Mode == 1;
+        Combat->bHasStoredParryBuff = Mode == 2;
+        Combat->ParryWindowEnd = -1.0;
+        Combat->NextParryTime = 0.0;
+        Combat->ParryAttackLockedUntil = 0.0;
+        Combat->CancelAttack();
+        Combat->SetBlocking(false);
+        if (Mode == 1)
+        {
+            Combat->SetBlocking(true);
+            Combat->bDebugGuardLocked = Combat->IsBlocking();
+        }
+    }
+    Pawn->ForceNetUpdate();
+    const FString Message = FString::Printf(TEXT("%s %d applied to %s"), *Command, Mode, *Pawn->GetName());
+    Controller->ClientMessage(Message);
+    UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
+}
+#endif
+
+void UCombatComponent::PlayConfirmedHitSound(const FVector& Location, float AppliedDamage, bool bGuarded)
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority()) { return; }
+    // Snapshot from the equipped row: selection remains correct even if the weapon changes after this hit.
+    USoundBase* Sound = bGuarded ? GuardSound.Get() : ActiveWeapon.HitSound.Get();
+    if (!Sound) { return; }
+    const float DamageRatio = FMath::Max(0.f, AppliedDamage) / FMath::Max(1.f, HitSoundReferenceDamage);
+    const float Volume = bGuarded ? GuardSoundVolume
+        : ActiveWeapon.HitSoundVolume * FMath::Clamp(FMath::Sqrt(DamageRatio), 0.45f, 1.4f);
+    const float Pitch = bGuarded ? 1.f : ActiveWeapon.HitSoundPitch;
+    if (!FMath::IsFinite(Volume) || !FMath::IsFinite(Pitch) || Volume <= 0.f) { return; }
+    MulticastHitSound(Sound, Location, FMath::Clamp(Volume, 0.f, 2.f), FMath::Clamp(Pitch, 0.25f, 4.f));
+}
+
+void UCombatComponent::MulticastHitSound_Implementation(USoundBase* Sound, FVector_NetQuantize Location, float Volume, float Pitch)
+{
+    if (!Sound || !GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
+    UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator,
+        Volume, Pitch, 0.f, HitSoundAttenuation, HitSoundConcurrency, GetOwner());
+}
+
+void UCombatComponent::UpdateSwingSound(double Elapsed)
+{
+    if (Elapsed < ActiveWeapon.Windup || !ActiveWeapon.SwingSound) { return; }
+    const bool bSpin = ActiveWeapon.WeaponType == EDDWeaponType::Spin;
+    if (bSpin ? (!bSpinHeld || ServerTime() < NextSwingSoundTime) : bPlayedSwingSound) { return; }
+    bPlayedSwingSound = true;
+    const float Interval = FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
+        ? FMath::Max(0.1f, ActiveWeapon.SpinSwingSoundInterval) : 0.35f;
+    // Do not catch up missed repeats with a burst of sounds after a slow server frame.
+    NextSwingSoundTime = ServerTime() + Interval;
+    if (!FMath::IsFinite(ActiveWeapon.SwingSoundVolume) || !FMath::IsFinite(ActiveWeapon.SwingSoundPitch)
+        || ActiveWeapon.SwingSoundVolume <= 0.f) { return; }
+    const FVector Location = GetOwner()->GetActorLocation() + FVector(0.f, 0.f, ActiveWeapon.TraceHeight);
+    // This runs in the authoritative phase update, independently of hit detection.
+    MulticastHitSound(ActiveWeapon.SwingSound, Location,
+        FMath::Clamp(ActiveWeapon.SwingSoundVolume, 0.f, 2.f),
+        FMath::Clamp(ActiveWeapon.SwingSoundPitch, 0.25f, 4.f));
 }

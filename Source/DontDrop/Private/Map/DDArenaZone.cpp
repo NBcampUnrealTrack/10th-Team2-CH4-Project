@@ -72,7 +72,29 @@ void ADDArenaZone::ApplyZoneState()
 	}
 	const bool bCollapsed = ZoneData.State == EZoneState::Collapsed;
 	PlatformMesh->SetVisibility(!bCollapsed, true);
-	PlatformMesh->SetCollisionEnabled(bCollapsed ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+	TArray<USceneComponent*> Components;
+	PlatformMesh->GetChildrenComponents(true, Components);
+	Components.Add(PlatformMesh);
+	if (bCollapsed)
+	{
+		for (USceneComponent* Component : Components)
+		{
+			if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
+			{
+				if (!SavedCollisionModes.Contains(Primitive))
+					SavedCollisionModes.Add(Primitive, Primitive->GetCollisionEnabled());
+				Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+		}
+	}
+	else
+	{
+		for (const auto& Entry : SavedCollisionModes)
+		{
+			if (UPrimitiveComponent* Primitive = Entry.Key.Get()) Primitive->SetCollisionEnabled(Entry.Value);
+		}
+		SavedCollisionModes.Reset();
+	}
 	for (int32 Slot = 0; Slot < OriginalMaterials.Num(); ++Slot)
 	{
 		PlatformMesh->SetMaterial(Slot, ZoneData.State == EZoneState::Warning && WarningMaterial

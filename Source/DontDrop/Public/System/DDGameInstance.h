@@ -9,6 +9,20 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDCreateSessionComplete, bool /*bSuccess*
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDDFindSessionsComplete, bool /*bSuccess*/, const TArray<FBlueprintSessionResult>& /*Results*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDJoinSessionComplete, bool /*bSuccess*/);
 
+struct FDDWeaponRow;
+struct FDDArmorRow;
+class UDataTable;
+
+USTRUCT()
+struct FDDEquipmentLoadout
+{
+    GENERATED_BODY()
+
+    UPROPERTY() FName WeaponId;
+    UPROPERTY() FName ArmorId;
+};
+
+
 UCLASS()
 class DONTDROP_API UDDGameInstance : public UAdvancedFriendsGameInstance
 {
@@ -56,6 +70,43 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
     FName GameLevelName = TEXT("Lvl_ThirdPerson");
 
+public:
+    void RequestLeaveSession();   // 세션 정리 후 메인 레벨로
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Session")
+    FName MainMenuLevelName = TEXT("L_MainMenu"); 
+
+public:
+    // ---------- 장비 (규동님 데이터 테이블) ----------
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    TSoftObjectPtr<UDataTable> WeaponTable;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    TSoftObjectPtr<UDataTable> ArmorTable;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    FName DefaultWeaponId = TEXT("Bat");
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DD|Equipment")
+    FName DefaultArmorId = TEXT("Medium");
+
+    const FDDWeaponRow* FindWeaponRow(FName WeaponId) const;   // 없으면 nullptr
+    const FDDArmorRow* FindArmorRow(FName ArmorId) const;
+
+public:
+    // 서버 전용. 참가자 키 기준으로 장비 저장, 조회
+    void SaveLoadout(const APlayerState* PlayerState, FName WeaponId, FName ArmorId);
+    bool FindLoadout(const APlayerState* PlayerState, FDDEquipmentLoadout& OutLoadout) const;
+
+    // 게임 레벨에서 서준님이 부를 함수. 저장된 장비(없으면 기본 장비)를 입힘
+    bool ApplySavedLoadout(APawn* Pawn) const;
+
+    // 인터페이스 호출 공용 함수 (로비 PlayerState도 이걸 씀)
+    static bool ApplyEquipment(APawn* Pawn, FName WeaponId, FName ArmorId);
+
+    bool IsValidWeaponId(FName WeaponId) const;
+    bool IsValidArmorId(FName ArmorId) const;
+
 protected:
     // ---------- BP에서 세션 노드로 채울 이벤트 ----------
     UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Create Session"))
@@ -67,6 +118,14 @@ protected:
     UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Join Session"))
     void BP_RequestJoinSession(const FBlueprintSessionResult& SessionResult);
 
+    UFUNCTION(BlueprintImplementableEvent, Category = "DD|Session", meta = (DisplayName = "On Request Leave Session"))
+    void BP_RequestLeaveSession();
+
 private:
     bool bRequestCancelled = false;
+
+    FString GetLoadoutKey(const APlayerState* PlayerState) const;
+
+    UPROPERTY()
+    TMap<FString, FDDEquipmentLoadout> SavedLoadouts;
 };

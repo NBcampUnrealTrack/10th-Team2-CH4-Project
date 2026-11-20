@@ -22,13 +22,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (Units = "cm"))
 	float FallHeight = -500.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall")
+	bool bDetectUpperHeight = true;
+	// Absolute world-space Z of the pawn center, matching FallHeight's coordinate system.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (Units = "cm", EditCondition = "bDetectUpperHeight"))
+	float UpperHeight = 10000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall")
 	bool bDetectPlatformDistance = true;
 	// Horizontal distance from pawn center to the nearest remaining platform bounds.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (ClampMin = "1", Units = "cm", EditCondition = "bDetectPlatformDistance"))
 	float MaxPlatformDistance = 1000.f;
 
 private:
-	friend struct FDDFallDetectorTestAccess;
 	bool IsTooFarFromPlatforms(const FVector& Location, const TArray<FBox>& PlatformBounds) const;
 	FTimerHandle FallCheckTimer;
 

@@ -11,6 +11,8 @@ public class DontDrop : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"Niagara",
+            "ProceduralMeshComponent",
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
@@ -19,12 +21,14 @@ public class DontDrop : ModuleRules
 			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
-			"AdvancedSessions",       // AdvancedFriendsGameInstance
+            "SlateCore",
+            "AdvancedSessions",       // AdvancedFriendsGameInstance
 			"OnlineSubsystem",
-			"OnlineSubsystemUtils"    // FBlueprintSessionResult
-	});
+			"OnlineSubsystemUtils",    // FBlueprintSessionResult
+            "MediaAssets",
+    });
 
-        PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline" });
+        PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline", "LevelSequence", "MovieScene" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

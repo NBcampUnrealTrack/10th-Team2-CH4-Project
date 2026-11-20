@@ -8,8 +8,10 @@
 
 #include "Character/PlayerDataRow.h"
 #include "Character/PlayerMovementTuningRow.h"
+#include "Character/CharacterAppearanceRow.h"
 
 #include "Combat/ArmorComponent.h"
+#include "Combat/CombatEquipmentInterface.h"
 
 #include "DontDropCharacter.generated.h"
 
@@ -20,6 +22,7 @@ struct FInputActionValue;
 struct FInputActionInstance;
 class UCombatComponent;
 class UKnockbackComponent;
+class APlayerState;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
@@ -27,8 +30,16 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
  *  A simple player-controllable third person character
  *  Implements a controllable orbiting camera
  */
+USTRUCT()
+struct FCharacterAppearanceComponents
+{
+    GENERATED_BODY()
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<USkeletalMeshComponent>> Meshes;
+};
+
 UCLASS(abstract)
-class ADontDropCharacter : public ACharacter
+class ADontDropCharacter : public ACharacter, public ICombatEquipmentInterface
 {
 	GENERATED_BODY()
 
@@ -52,9 +63,19 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
 	FDataTableRowHandle PlayerMovementTuning;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Data")
+    FDataTableRowHandle DefaultAppearanceRow;
+
+    UPROPERTY(Transient)
+    TMap<FName, FCharacterAppearanceComponents> AppearancePartComponents;
+
+	// 외형 테이블 행과 방어구 부위 연결
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance|Armor")
+	TMap<FName, EDDArmorPart> ArmorAppearanceParts;
+
 	// 전투 컴포넌트
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
-	UCombatComponent* CombatComponent = nullptr;
+	UCombatComponent* CombatComponent = nullptr;	
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UArmorComponent* ArmorComponent = nullptr;
@@ -80,6 +101,21 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* BlockAction;
 private:
+    // Pawn-owned appearance; no dependency on the removed character PlayerState.
+    UPROPERTY(ReplicatedUsing=OnRep_AppearanceSelections)
+    TArray<FCharacterAppearanceSelection> AppearanceSelections;
+    UFUNCTION()
+    void OnRep_AppearanceSelections();
+    void RefreshAppearance();
+    bool UpdateAppearanceMeshes(const TArray<FCharacterAppearanceSelection>& Selections,
+        bool bValidateRequestedSelections, TArray<FCharacterAppearanceSelection>& AppliedSelections);
+    UFUNCTION(Server, Reliable)
+    void ServerApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+    UFUNCTION()
+    void HandleBlockMovementChanged(bool bBlocking);
+    float BlockMoveSpeedMultiplier = 0.1f;
+    float BlockAccelerationMultiplier = 0.1f;
+
 	// ApplyCharacterData에서 테이블 값 또는 구조체 기본값을 저장합니다.
 	float BaseMaxWalkSpeed {};
 	float BaseMaxAcceleration {};
@@ -93,13 +129,12 @@ private:
 	float BaseRotationRateYaw {};
 
 	float WeightSpeedReductionFactor {};
+	float WeightAccelerationReductionFactor {};
 	float WeightGroundBrakingReductionFactor {};
 	float WeightFallingBrakingReductionFactor {};
 	float WeightGroundFrictionReductionFactor {};
 	float WeightFallingFrictionReductionFactor {};
 	float WeightGravityIncreaseFactor {};
-	float BlockMoveSpeedMultiplier {};
-	float BlockAccelerationMultiplier {};
 	float MinSpeed {};
 	float StartMoveSpeed {};
 	float AccelerationTime {};
@@ -116,7 +151,14 @@ private:
 public:
 
 	/** Constructor */
-	ADontDropCharacter();	
+	ADontDropCharacter();
+    // Server getter only; the CombatComponent owns all hit-history data.
+    UFUNCTION(BlueprintPure, Category="Combat|Hit")
+    bool GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const;
+    virtual bool InitializeCombatEquipment_Implementation(FName WeaponID, FName ArmorID) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UFUNCTION(BlueprintCallable, Category="Appearance")
+    void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);	
 
 protected:
 
@@ -131,6 +173,13 @@ protected:
 	void HandleArmorStateChanged(const FArmorSnapshot& State);
 
 protected:
+
+	// 남아 있는 방어구 외형 표시
+	UPROPERTY() TObjectPtr<UMaterialInterface> LightArmorShell;
+	UPROPERTY() TObjectPtr<UMaterialInterface> HeavyArmorShell;
+	FName AppliedArmorColorID;
+	void RefreshArmorColor();
+	void UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts);
 
 	// 방어구 무게로 속도, 공중 감속도, 마찰력, 중력을 갱신합니다.
 	void ApplyArmorWeightToMovement(float ArmorWeight);
@@ -148,14 +197,12 @@ protected:
 	void Look(const FInputActionValue& Value);
 
 	void Attack();
+    void StopAttack();
 
 	void StartBlock();
 
 	void StopBlock();
 
-	//캐릭터 BP -> ABP 순서로 에니메이션을 실행
-	UFUNCTION(BlueprintImplementableEvent, Category = "Input")
-	void BPAttack();
 public:
 
 	/** Handles move inputs from either controls or UI interfaces */

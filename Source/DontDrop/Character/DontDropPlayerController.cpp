@@ -10,15 +10,144 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/Pawn.h"
 #include "Combat/CombatComponent.h"
+#include "Combat/ArmorComponent.h"
+#include "Combat/CombatEquipmentInterface.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Net/UnrealNetwork.h"
+#include "System/DDLobbyGameMode.h"
+#include "System/DDMatchIntroComponent.h"
+
+ADontDropPlayerController::ADontDropPlayerController()
+{
+	MatchIntro = CreateDefaultSubobject<UDDMatchIntroComponent>(TEXT("MatchIntro"));
+}
+
+void ADontDropPlayerController::ClientEnterLobby_Implementation()
+{
+	MatchIntro->StopIntro(false);
+	LobbyWorld = GetWorld();
+	InitializedLobbyPawn.Reset();
+	MatchSpectateTarget = nullptr;
+	ReportedReadyPawn.Reset();
+	ChangeState(NAME_Playing);
+	if (bMatchInputLocked)
+	{
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+		bMatchInputLocked = false;
+	}
+	bAutoManageActiveCameraTarget = true;
+	FinishLobbyPossession();
+}
+
+void ADontDropPlayerController::FinishLobbyPossession()
+{
+	APawn* LobbyPawn = GetPawn();
+	if (!IsValid(LobbyPawn) || LobbyPawn->GetController() != this || InitializedLobbyPawn.Get() == LobbyPawn) return;
+	ResetIgnoreInputFlags();
+	bMatchInputLocked = false;
+	ChangeState(NAME_Playing);
+	bAutoManageActiveCameraTarget = true;
+	SetViewTarget(LobbyPawn);
+	InitializedLobbyPawn = LobbyPawn;
+}
+
+void ADontDropPlayerController::AcknowledgePossession(APawn* P)
+{
+	Super::AcknowledgePossession(P);
+	if (LobbyWorld.Get() == GetWorld()) FinishLobbyPossession();
+}
 
 void ADontDropPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADontDropPlayerController, MatchSpectateTarget);
+    DOREPLIFETIME(ADontDropPlayerController, SelectedLobbyWeaponID);
+    DOREPLIFETIME(ADontDropPlayerController, SelectedLobbyArmorID);
+}
+
+void ADontDropPlayerController::InitializeEquipment(FName WeaponID, FName ArmorID)
+{
+    if (IsLocalController() || HasAuthority()) ServerInitializeEquipment(WeaponID, ArmorID);
+}
+
+void ADontDropPlayerController::ServerInitializeEquipment_Implementation(FName WeaponID, FName ArmorID)
+{
+    ADDLobbyGameMode* Lobby = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>();
+    const EDDLobbyWeaponResult Result = Lobby
+        ? Lobby->TryInitializeEquipment(this, WeaponID, ArmorID) : EDDLobbyWeaponResult::NotInLobby;
+    ClientInitializeEquipmentResult(WeaponID, ArmorID, Result);
+}
+
+void ADontDropPlayerController::ClientInitializeEquipmentResult_Implementation(FName WeaponID, FName ArmorID, EDDLobbyWeaponResult Result)
+{
+    if (Result == EDDLobbyWeaponResult::Success)
+    {
+        SelectedLobbyWeaponID = WeaponID;
+        SelectedLobbyArmorID = ArmorID;
+    }
+    OnInitializeEquipmentResult.Broadcast(WeaponID, ArmorID, Result);
+}
+
+void ADontDropPlayerController::RequestLobbyWeaponSelection(FName NewWeaponID)
+{
+    if (IsLocalController() || HasAuthority()) ServerSelectLobbyWeapon(NewWeaponID);
+}
+
+void ADontDropPlayerController::ServerSelectLobbyWeapon_Implementation(FName NewWeaponID)
+{
+    ADDLobbyGameMode* Lobby = GetWorld()->GetAuthGameMode<ADDLobbyGameMode>();
+    const EDDLobbyWeaponResult Result = Lobby
+        ? Lobby->TryApplyLobbyWeaponSelection(this, NewWeaponID) : EDDLobbyWeaponResult::NotInLobby;
+    ClientLobbyWeaponSelectionResult(NewWeaponID, Result);
+}
+
+void ADontDropPlayerController::ClientLobbyWeaponSelectionResult_Implementation(FName RequestedWeaponID, EDDLobbyWeaponResult Result)
+{
+    // Give the UI the confirmed value immediately, independent of replication ordering.
+    if (Result == EDDLobbyWeaponResult::Success) SelectedLobbyWeaponID = RequestedWeaponID;
+    OnLobbyWeaponSelectionResult.Broadcast(RequestedWeaponID, Result);
+}
+
+void ADontDropPlayerController::OnPossess(APawn* InPawn)
+{
+    Super::OnPossess(InPawn);
+    // Component BeginPlay may still initialize default equipment during possession.
+    GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ApplySelectedLobbyWeaponToPawn);
+}
+
+void ADontDropPlayerController::ApplySelectedLobbyWeaponToPawn()
+{
+    if (!HasAuthority() || SelectedLobbyWeaponID.IsNone() || !GetPawn()) return;
+    if (UCombatComponent* Combat = GetPawn()->FindComponentByClass<UCombatComponent>())
+    {
+        if (!SelectedLobbyArmorID.IsNone())
+        {
+            UArmorComponent* Armor = GetPawn()->FindComponentByClass<UArmorComponent>();
+            if (Combat->WeaponID != SelectedLobbyWeaponID || !Armor || Armor->ArmorID != SelectedLobbyArmorID)
+            {
+                if (!GetPawn()->GetClass()->ImplementsInterface(UCombatEquipmentInterface::StaticClass())
+                    || !ICombatEquipmentInterface::Execute_InitializeCombatEquipment(GetPawn(), SelectedLobbyWeaponID, SelectedLobbyArmorID))
+                    UE_LOG(LogTemp, Warning, TEXT("Could not apply lobby equipment %s / %s"), *SelectedLobbyWeaponID.ToString(), *SelectedLobbyArmorID.ToString());
+            }
+            return;
+        }
+        if (Combat->WeaponID != SelectedLobbyWeaponID && !Combat->InitializeWeapon(SelectedLobbyWeaponID))
+            UE_LOG(LogTemp, Warning, TEXT("Could not apply lobby weapon %s to %s"), *SelectedLobbyWeaponID.ToString(), *GetNameSafe(GetPawn()));
+    }
+}
+
+void ADontDropPlayerController::SeamlessTravelTo(APlayerController* NewPC)
+{
+    Super::SeamlessTravelTo(NewPC);
+    if (ADontDropPlayerController* Target = Cast<ADontDropPlayerController>(NewPC))
+    {
+        Target->SelectedLobbyWeaponID = SelectedLobbyWeaponID;
+        Target->SelectedLobbyArmorID = SelectedLobbyArmorID;
+        Target->ForceNetUpdate();
+    }
 }
 
 void ADontDropPlayerController::SetMatchSpectateTarget(APawn* Target)
@@ -31,6 +160,7 @@ void ADontDropPlayerController::SetMatchSpectateTarget(APawn* Target)
 
 void ADontDropPlayerController::OnRep_MatchSpectateTarget()
 {
+	if (MatchIntro->IsIntroActive()) return;
 	if (IsValid(MatchSpectateTarget))
 	{
 		bAutoManageActiveCameraTarget = false;
@@ -65,9 +195,23 @@ void ADontDropPlayerController::SetupInputComponent()
 
 void ADontDropPlayerController::PollArenaState()
 {
+	const AGameStateBase* WorldState = GetWorld()->GetGameState();
+	if (LobbyWorld.Get() == GetWorld()
+		|| (WorldState && WorldState->GetDefaultGameMode<ADDLobbyGameMode>()))
+	{
+		LobbyWorld = GetWorld();
+		MatchIntro->StopIntro(false);
+		FinishLobbyPossession();
+		return; // Never apply arena waiting/result input locks in the lobby.
+	}
+	// Wait for the replicated mode class before applying arena rules on remote clients.
+	if (!WorldState || !WorldState->GetDefaultGameMode<ADDMatchGameMode>()) return;
 	ADDGameState* State = GetWorld()->GetGameState<ADDGameState>();
 	if (!State || !PlayerState) return;
 	const FMatchStateData Data = State->GetMatchData();
+	if (Data.Phase == EMatchPhase::Lobby && bAutomaticallyReportArenaReady) NotifyArenaReady();
+	MatchIntro->UpdateIntro(Data, State->GetServerWorldTimeSeconds());
+	if (MatchIntro->IsIntroActive()) return;
 	const FPlayerMatchResult* Me = Data.Players.FindByPredicate([this](const FPlayerMatchResult& P)
 	{
 		return P.PlayerId == PlayerState->GetPlayerId();
@@ -76,11 +220,10 @@ void ADontDropPlayerController::PollArenaState()
 	const bool bLockInput = !bAlive;
 	if (bLockInput != bMatchInputLocked)
 	{
-		SetIgnoreMoveInput(bLockInput);
-		SetIgnoreLookInput(bLockInput);
+		//SetIgnoreMoveInput(bLockInput);
+		//SetIgnoreLookInput(bLockInput);
 		bMatchInputLocked = bLockInput;
 	}
-	if (Data.Phase == EMatchPhase::Lobby && bAutomaticallyReportArenaReady) NotifyArenaReady();
 	if (bAlive && GetPawn())
 	{
 		const bool bRestorePawnCamera = !bAutoManageActiveCameraTarget;
@@ -97,6 +240,8 @@ void ADontDropPlayerController::PollArenaState()
 
 void ADontDropPlayerController::StartMatchPolling()
 {
+	MatchIntro->StopIntro(false);
+	if (LobbyWorld.Get() != GetWorld()) InitializedLobbyPawn.Reset();
 	ReportedReadyPawn.Reset();
 	if (bMatchInputLocked)
 	{
@@ -111,6 +256,7 @@ void ADontDropPlayerController::PostSeamlessTravel()
 {
 	Super::PostSeamlessTravel();
 	StartMatchPolling();
+    if (HasAuthority()) GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ApplySelectedLobbyWeaponToPawn);
 }
 
 void ADontDropPlayerController::ReceivedPlayer()
@@ -152,6 +298,7 @@ void ADontDropPlayerController::ServerSpectateNextPlayer_Implementation()
 
 void ADontDropPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	MatchIntro->StopIntro(false);
 	GetWorldTimerManager().ClearTimer(MatchPollTimer);
 	Super::EndPlay(EndPlayReason);
 }

@@ -1,12 +1,16 @@
 ﻿#include "UI/DDNoticePopupWidget.h"
-#include "UI/DDUISubsystem.h"
+#include "UI/DDButtonWidget.h"
 #include "Components/TextBlock.h"
-#include "Components/Button.h"
+
 
 void UDDNoticePopupWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-	ConfirmButton->OnClicked.AddDynamic(this, &UDDNoticePopupWidget::HandleConfirmClicked);
+
+	if (ConfirmButton)
+	{
+		ConfirmButton->OnClicked.AddDynamic(this, &ThisClass::HandleConfirmClicked);
+	}
 }
 
 void UDDNoticePopupWidget::SetMessage(const FText& Message)
@@ -16,8 +20,5 @@ void UDDNoticePopupWidget::SetMessage(const FText& Message)
 
 void UDDNoticePopupWidget::HandleConfirmClicked()
 {
-	if (UDDUISubsystem* UISubsystem = GetUISubsystem())
-	{
-		UISubsystem->CloseTopPopup();
-	}
+	RequestClose();  
 }

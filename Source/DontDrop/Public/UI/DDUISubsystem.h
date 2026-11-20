@@ -5,15 +5,19 @@
 #include "CoreMinimal.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "UI/DDUITypes.h"
+#include "Engine/EngineBaseTypes.h" 
 #include "DDUISubsystem.generated.h"
 
 class UDDBaseWidget;
 class UDDGameInstance; 
 class AGameStateBase;
 class ADDGameState;
+class UNetDriver;
 struct FBlueprintSessionResult;
 struct FMatchStateData;
 
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDKillLogAdded, const FDDKillLogEntry&);
 UCLASS()
 class DONTDROP_API UDDUISubsystem : public ULocalPlayerSubsystem
 {
@@ -26,16 +30,19 @@ public:
 
 	void RefreshScreen();							// 상태로 화면 다시 결정
 	void ShowConnectingScreen();					// 접속 대기 화면 (신호)
-	void ShowEquipmentSelect(bool bIsChangeMode);	// 구현예정
-	void CloseEquipmentSelect();					// 구현예정
 	UDDBaseWidget* ShowPopup(EDDPopup PopupType);	// 팝업 열기
 	void CloseTopPopup();							// 가장 위 팝업 닫기
 	void ShowNotice(const FText& Message);			// 범용 알림
 	void StartCreateSession(const FString& RoomName);   // 접속 대기 화면 + 세션 생성 요청
 	void CancelConnecting();                            // 요청 취소 + 메인 화면
 	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
+	void LeaveSession();							 // 로비 or 게임에서 메인으로 나가기
+	EDDScreen GetCurrentScreen() const { return CurrentScreen; }
 
-	
+	FOnDDKillLogAdded OnKillLogAdded;
+	const TArray<FDDKillLogEntry>& GetRecentKillLogs() const { return RecentKillLogs; }
+
+
 
 #if !UE_BUILD_SHIPPING
 	void DebugForceScreen(EDDScreen NewScreen);
@@ -50,6 +57,16 @@ private:
 	void UnbindGameData();                                // 이전 레벨 구독 정리
 	void HandleMatchStateChanged(const FMatchStateData& MatchData);
 	bool IsLocalPlayerEliminated(const FMatchStateData& MatchData) const;
+
+	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
+	void HandlePostLoadMap(UWorld* LoadedWorld);
+	void HandleArrivedAtWorld(UWorld* World);
+	bool IsMyWorld(const UWorld* World) const;
+	void SetPendingFailReason(EDDConnectFailReason Reason);
+	void ShowPendingFailReason();
+	static FText GetFailReasonText(EDDConnectFailReason Reason);
+
 	// void HandleConnectResult(EFailConnect Result); // 구현 예정
 	EDDScreen DecideScreen() const;
 	void ShowScreen(EDDScreen NewScreen);
@@ -79,8 +96,32 @@ private:
 	TWeakObjectPtr<UWorld> GameStateWaitingWorld;   // GameState 도착을 기다리는 월드
 	FDelegateHandle GameStateSetHandle;
 
-	// TObjectPtr<UDDEquipmentSelectWidget> EquipmentSelectWidget;		// 구현 예정
-	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
-	// EFailConnect PendingFailReason;									// 구현 예정
+	EDDConnectFailReason PendingFailReason = EDDConnectFailReason::None;
+	bool bIsLeaving = false;   // 스스로 나가는 중에는 에러 알림 안 함
 
+	FDelegateHandle NetworkFailureHandle;
+	FDelegateHandle TravelFailureHandle;
+
+	TWeakObjectPtr<UWorld> LastArrivedWorld;
+	FDelegateHandle PostLoadMapHandle;
+
+	void BindUIInput(APlayerController* PlayerController);
+	void HandleMenuInput();
+	void HandleEquipmentInput();
+	void HandleReadyInput();
+
+	TWeakObjectPtr<UInputComponent> BoundInputComponent;
+
+	TWeakObjectPtr<APlayerController> LastArrivedController;
+
+	void UpdateKillLog(const FMatchStateData& MatchData, bool bSilent);
+	void ResetKillLog();
+
+	TSet<int32> KnownEliminatedPlayerIds;
+	int32 KillLogRoundId = INDEX_NONE;
+	TArray<FDDKillLogEntry> RecentKillLogs;
+
+	static constexpr int32 MaxRecentKillLogs = 5;
+
+	// TObjectPtr<UDDEventBannerWidget> EventBanner;					// 구현 예정
 };

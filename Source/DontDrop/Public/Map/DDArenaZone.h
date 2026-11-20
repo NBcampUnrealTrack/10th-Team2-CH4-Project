@@ -7,6 +7,7 @@
 
 class UStaticMeshComponent;
 class UMaterialInterface;
+class UPrimitiveComponent;
 
 UCLASS()
 class DONTDROP_API ADDArenaZone : public AActor
@@ -38,12 +39,12 @@ protected:
 
 private:
 	friend class ADDHexArenaBuilder;
-	friend struct FDDArenaTestAccess;
 	UPROPERTY(ReplicatedUsing = OnRep_ZoneData)
 	FZoneStateData ZoneData;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OriginalMaterials;
 	bool bAppearanceCached = false;
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, ECollisionEnabled::Type> SavedCollisionModes;
 	UFUNCTION()
 	void OnRep_ZoneData();
 	void ApplyZoneState();
