@@ -14,7 +14,8 @@ enum class EDDScreen : uint8
     Waiting     UMETA(DisplayName = "도착 대기"),
     InGame      UMETA(DisplayName = "인게임 HUD"),
     Spectate    UMETA(DisplayName = "관전"),
-    Result      UMETA(DisplayName = "결과")
+    Result      UMETA(DisplayName = "결과"),
+    FinalResult UMETA(DisplayName = "최종 결과")
 };
 
 // 팝업 레이어: 여러 개가 쌓일 수 있음

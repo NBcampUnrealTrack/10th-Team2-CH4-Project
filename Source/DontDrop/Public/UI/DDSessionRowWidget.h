@@ -19,6 +19,7 @@ public:
     void SetSession(const FBlueprintSessionResult& InSessionResult);   // 줄 내용 채우기
 
     /** 빈 자리가 없는 방인지 (목록 정렬에도 사용) */
+    static int32 GetCurrentPlayers(const FBlueprintSessionResult& InSessionResult);
     static bool IsSessionFull(const FBlueprintSessionResult& InSessionResult);
 
 protected:
