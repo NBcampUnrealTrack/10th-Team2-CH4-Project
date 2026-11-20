@@ -24,8 +24,9 @@ public class DontDrop : ModuleRules
             "SlateCore",
             "AdvancedSessions",       // AdvancedFriendsGameInstance
 			"OnlineSubsystem",
-			"OnlineSubsystemUtils"    // FBlueprintSessionResult
-	});
+			"OnlineSubsystemUtils",    // FBlueprintSessionResult
+            "MediaAssets",
+    });
 
         PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline", "LevelSequence", "MovieScene" });
 		if (Target.bBuildEditor)
