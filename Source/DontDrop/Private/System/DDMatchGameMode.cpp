@@ -454,14 +454,21 @@ bool ADDMatchGameMode::RequestReturnToLobby()
 	if (!HasAuthority() || MatchData.Phase != EMatchPhase::FinalResult || bReturningToLobby) return false;
 	const UDDGameInstance* Instance = GetGameInstance<UDDGameInstance>();
 	const FString Lobby = Instance ? Instance->LobbyLevelName.ToString() : TEXT("/Game/Level/L_Lobby");
-	FString Package;
-	if (Lobby.IsEmpty() || Lobby == TEXT("None") || !FPackageName::SearchForPackageOnDisk(Lobby, &Package))
+	// Cooked builds cannot reliably discover packages by short name.
+	// Preserve the short GameInstance name used by UI screen detection.
+	FString Package = FPackageName::ObjectPathToPackageName(Lobby);
+	if (!Package.IsEmpty() && Package != TEXT("None") && FPackageName::IsShortPackageName(Package))
+	{
+		Package = TEXT("/Game/Level/") + Package;
+	}
+	if (!FPackageName::IsValidLongPackageName(Package) || !FPackageName::DoesPackageExist(Package))
 	{
 		UE_LOG(LogDDMatch, Error, TEXT("Lobby return failed: map not found: %s"), *Lobby);
 		return false;
 	}
 	bReturningToLobby = true;
 	GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
+	UE_LOG(LogDDMatch, Log, TEXT("Returning to lobby: %s (NetMode=%d)"), *Package, static_cast<int32>(GetNetMode()));
 	const bool bAccepted = GetWorld()->ServerTravel(Package);
 	if (!bAccepted)
 	{
