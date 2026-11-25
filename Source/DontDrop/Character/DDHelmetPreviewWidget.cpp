@@ -1,0 +1,72 @@
+#include "DDHelmetPreviewWidget.h"
+#include "DontDropCharacter.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+	const FName HelmetRow(TEXT("Helmet"));
+	const TCHAR* const HelmetLabels[] = { TEXT("기본 투구"), TEXT("중절모"), TEXT("왕관") };
+#if !UE_BUILD_SHIPPING
+	FAutoConsoleCommandWithWorld OpenHelmetPreview(TEXT("DD.HelmetUI"), TEXT("Open the local helmet selection panel."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+			if (!PC || !PC->IsLocalController() || !Cast<ADontDropCharacter>(PC->GetPawn())) return;
+			TArray<UUserWidget*> Existing;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, Existing, UDDHelmetPreviewWidget::StaticClass(), true);
+			if (Existing.IsEmpty())
+				if (auto* Panel = CreateWidget<UDDHelmetPreviewWidget>(PC)) Panel->AddToPlayerScreen(100);
+		}));
+#endif
+}
+
+void UDDHelmetPreviewWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (auto* Character = Cast<ADontDropCharacter>(GetOwningPlayerPawn()))
+		for (const auto& Choice : Character->GetAppearanceSelections())
+			if (Choice.RowName == HelmetRow && Choice.PartIndex >= 0 && Choice.PartIndex < 3) SelectedIndex = Choice.PartIndex;
+	if (auto* PC = GetOwningPlayer())
+	{
+		bPreviousCursor = PC->bShowMouseCursor;
+		PC->SetShowMouseCursor(true);
+	}
+}
+
+void UDDHelmetPreviewWidget::NativeDestruct()
+{
+	if (auto* PC = GetOwningPlayer()) PC->SetShowMouseCursor(bPreviousCursor);
+	Super::NativeDestruct();
+}
+
+void UDDHelmetPreviewWidget::ApplySelection()
+{
+	auto* Character = Cast<ADontDropCharacter>(GetOwningPlayerPawn());
+	if (!Character) return;
+	auto Choices = Character->GetAppearanceSelections();
+	auto* Helmet = Choices.FindByPredicate([](const auto& Entry){ return Entry.RowName == HelmetRow; });
+	if (!Helmet) Helmet = &Choices.AddDefaulted_GetRef();
+	Helmet->RowName = HelmetRow;
+	Helmet->PartIndex = SelectedIndex;
+	Character->ApplyAppearanceSelections(Choices);
+}
+
+TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
+{
+	auto Buttons = SNew(SVerticalBox);
+	Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return FText::Format(NSLOCTEXT("DDHelmet","Selection","선택: {0}"), FText::FromString(HelmetLabels[SelectedIndex])); })];
+	for (int32 Index = 0; Index < 3; ++Index)
+		Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(FText::FromString(HelmetLabels[Index])).OnClicked_Lambda([this,Index]{ SelectedIndex = Index; return FReply::Handled(); })];
+	Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(NSLOCTEXT("DDHelmet","Apply","적용")).OnClicked_Lambda([this]{ ApplySelection(); return FReply::Handled(); })];
+	Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(NSLOCTEXT("DDHelmet","Reset","기본 투구로 초기화")).OnClicked_Lambda([this]{ SelectedIndex = 0; ApplySelection(); return FReply::Handled(); })];
+	Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(NSLOCTEXT("DDHelmet","Close","닫기")).OnClicked_Lambda([this]{ RemoveFromParent(); return FReply::Handled(); })];
+	return SNew(SBox).Visibility(EVisibility::SelfHitTestInvisible).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(24)[SNew(SBorder).Padding(10)[Buttons]];
+}
