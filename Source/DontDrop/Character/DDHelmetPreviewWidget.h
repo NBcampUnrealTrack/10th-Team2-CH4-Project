@@ -13,6 +13,7 @@ protected:
 	virtual void NativeDestruct() override;
 private:
 	int32 SelectedIndex = 0;
+	int32 FaceIndex = 0;
 	bool bPreviousCursor = false;
 	void ApplySelection();
 };
