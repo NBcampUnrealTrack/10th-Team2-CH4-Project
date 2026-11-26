@@ -89,8 +89,10 @@ void ADDFallDetector::CheckFallenPlayers()
 			continue;
 		}
 
-		if (Pawn->GetActorLocation().Z <= FallHeight
-			|| IsTooFarFromPlatforms(Pawn->GetActorLocation(), PlatformBounds))
+		const FVector Location = Pawn->GetActorLocation();
+		if (Location.Z <= FallHeight
+			|| (bDetectUpperHeight && FMath::IsFinite(UpperHeight) && Location.Z >= UpperHeight)
+			|| IsTooFarFromPlatforms(Location, PlatformBounds))
 		{
 			FallenPlayers.Add(TWeakObjectPtr<APlayerState>(PlayerState));
 		}

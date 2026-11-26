@@ -1,4 +1,4 @@
-#include "UI/DDUISubsystem.h"
+﻿#include "UI/DDUISubsystem.h"
 #include "UI/DDUISettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
@@ -319,9 +319,12 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 	const FMatchStateData MatchData = DDGameState->GetMatchData();
 	switch (MatchData.Phase)
 	{
-	case EMatchPhase::FinalResult:
+	//case EMatchPhase::FinalResult:
 	case EMatchPhase::Result:
 		return EDDScreen::Result;
+
+	case EMatchPhase::FinalResult:
+		return EDDScreen::FinalResult;   // 빠지면 default(Waiting)로 떨어짐
 
 	case EMatchPhase::Intro:
 		return EDDScreen::None; // Hide waiting UI during the camera fade and intro.
