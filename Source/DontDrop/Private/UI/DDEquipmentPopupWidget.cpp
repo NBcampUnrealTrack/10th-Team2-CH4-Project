@@ -1,4 +1,4 @@
-﻿#include "UI/DDEquipmentPopupWidget.h"
+#include "UI/DDEquipmentPopupWidget.h"
 #include "UI/DDButtonWidget.h"
 #include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
@@ -78,6 +78,9 @@ TArray<FDDItemCardData> UDDEquipmentPopupWidget::MakeWeaponCardData() const
 	// 행 순서 = 데이터 테이블에 적힌 순서
 	for (const FName& RowName : Table->GetRowNames())
 	{
+        // Keep prototype weapons console-only until the UI team adds their selection cards.
+        if (RowName == TEXT("Unarmed") || RowName == TEXT("ChargeShield")
+            || RowName == TEXT("TerrainHammer")) { continue; }
 		// 서버가 거절할 장비는 처음부터 보여주지 않는다 (서버와 같은 검증 함수)
 		if (!GameInstance->IsValidWeaponId(RowName))
 		{

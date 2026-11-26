@@ -63,7 +63,8 @@ ADontDropCharacter::ADontDropCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
-	CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("CombatComponent"));
+	PrimaryActorTick.bCanEverTick = true;
+    CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("CombatComponent"));
 	KnockbackComponent = CreateDefaultSubobject<UKnockbackComponent>(TEXT("KnockbackComponent"));
 	ArmorComponent = CreateDefaultSubobject<UArmorComponent>(TEXT("ArmorComponent"));
 
@@ -79,6 +80,8 @@ bool ADontDropCharacter::InitializeCombatEquipment_Implementation(FName WeaponID
 void ADontDropCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+    SetActorTickEnabled(true);
+    if (CombatComponent) { GetCharacterMovement()->AddTickPrerequisiteComponent(CombatComponent); }
 
 	// 화면 밖 본 갱신과 이동 후 그림자 갱신
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
@@ -89,6 +92,7 @@ void ADontDropCharacter::BeginPlay()
     if (CombatComponent)
     {
         CombatComponent->OnBlockStateChanged.AddUniqueDynamic(this, &ADontDropCharacter::HandleBlockMovementChanged);
+        CombatComponent->OnAttackStateChanged.AddUniqueDynamic(this, &ADontDropCharacter::HandleAttackMovementChanged);
         HandleBlockMovementChanged(CombatComponent->IsBlocking());
     }
 
@@ -156,8 +160,9 @@ void ADontDropCharacter::ServerApplyAppearanceSelections_Implementation(const TA
 
 void ADontDropCharacter::HandleBlockMovementChanged(bool bBlocking)
 {
-    GetCharacterMovement()->bOrientRotationToMovement = !bBlocking;
-	GetCharacterMovement()->bUseControllerDesiredRotation = bBlocking;
+    const bool bCharging = CombatComponent && CombatComponent->IsShieldCharging();
+    GetCharacterMovement()->bOrientRotationToMovement = !bBlocking && !bCharging;
+	GetCharacterMovement()->bUseControllerDesiredRotation = bBlocking || bCharging;
 
     ApplyArmorWeightToMovement(ArmorComponent ? ArmorComponent->CurrentWeight : 0.f);
 }
@@ -390,6 +395,12 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
     GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed * (bBlocking ? BlockMoveSpeedMultiplier : 1.f);
     const float WeightedAcceleration = FMath::Max(BaseMaxAcceleration - ArmorWeight * WeightAccelerationReductionFactor, 0.f);
     GetCharacterMovement()->MaxAcceleration = WeightedAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
+    if (CombatComponent && CombatComponent->IsShieldCharging())
+    {
+        const FDDWeaponRow Weapon = CombatComponent->GetWeaponData();
+        GetCharacterMovement()->MaxWalkSpeed *= FMath::Clamp(Weapon.ChargeSpeedMultiplier, 1.f, 3.f);
+        GetCharacterMovement()->MaxAcceleration *= FMath::Clamp(Weapon.ChargeAccelerationMultiplier, 1.f, 3.f);
+    }
 	// 무게에 따른 지상 감속도 적용
 	float NewBrakingDecelerationWalking = BaseBrakingDecelerationWalking + (ArmorWeight * WeightGroundBrakingReductionFactor);
 	NewBrakingDecelerationWalking = FMath::Max(NewBrakingDecelerationWalking, 0.f);
@@ -506,12 +517,14 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
 		
 		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ADontDropCharacter::DoJumpStart);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Started, this, &ADontDropCharacter::StartMoving);
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Move);
+        EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Completed, this, &ADontDropCharacter::StopSteering);
+        EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Canceled, this, &ADontDropCharacter::StopSteering);
 
 		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ADontDropCharacter::Look);
@@ -532,6 +545,7 @@ void ADontDropCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 void ADontDropCharacter::StartMoving(const FInputActionInstance& Instance)
 {
+    if (CombatComponent && CombatComponent->IsShieldCharging()) { return; }
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	if (!Controller || IsMoveInputIgnored() || !Movement->IsMovingOnGround()
 		|| Movement->Velocity.SizeSquared2D() > 1.f)
@@ -559,6 +573,11 @@ void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 {
 	// input is a Vector2D
 	FVector2D MovementVector = Instance.GetValue().Get<FVector2D>();
+    if (CombatComponent && CombatComponent->IsShieldCharging())
+    {
+        ChargeSteering = FMath::Clamp(MovementVector.X, -1.f, 1.f);
+        return;
+    }
 
     if (AccelerationTime > 0.0f)
     {
@@ -577,6 +596,7 @@ void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 
 void ADontDropCharacter::Look(const FInputActionValue& Value)
 {
+    if (CombatComponent && CombatComponent->IsShieldCharging()) { return; }
 	// input is a Vector2D
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
@@ -620,6 +640,7 @@ void ADontDropCharacter::StopBlock()
 
 void ADontDropCharacter::DoMove(float Right, float Forward)
 {
+    if (CombatComponent && CombatComponent->IsShieldCharging()) { ChargeSteering = FMath::Clamp(Right, -1.f, 1.f); return; }
 	if (GetController() != nullptr)
 	{
 		// find out which way is forward
@@ -640,6 +661,7 @@ void ADontDropCharacter::DoMove(float Right, float Forward)
 
 void ADontDropCharacter::DoJumpStart()
 {
+    if (CombatComponent && CombatComponent->IsShieldCharging()) { return; }
 	// signal the character to jump
 	Jump();
 }
@@ -655,4 +677,46 @@ bool ADontDropCharacter::GetLastHitInfo(APlayerState*& OutAttacker, double& OutS
     OutAttacker = nullptr;
     OutServerHitTime = 0.0;
     return CombatComponent && CombatComponent->GetLastHitInfo(OutAttacker, OutServerHitTime);
+}
+
+void ADontDropCharacter::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UpdateChargeMovement(DeltaSeconds);
+}
+
+void ADontDropCharacter::HandleAttackMovementChanged(const FDDAttackState& State)
+{
+    UpdateChargeMovement(0.f);
+}
+
+void ADontDropCharacter::StopSteering() { ChargeSteering = 0.f; }
+
+void ADontDropCharacter::UpdateChargeMovement(float DeltaSeconds)
+{
+    const bool bCharging = CombatComponent && CombatComponent->IsShieldCharging();
+    const int32 CurrentID = CombatComponent ? CombatComponent->GetAttackState().AttackID : INDEX_NONE;
+    if (bCharging != bChargeMovementApplied || (bCharging && CurrentID != ChargeMovementAttackID))
+    {
+        bChargeMovementApplied = bCharging;
+        ChargeMovementAttackID = CurrentID;
+        ChargeSteering = 0.f;
+        if (bCharging && Controller)
+        {
+            ChargeCameraRotation = Controller->GetControlRotation();
+            ChargeCameraRotation.Yaw = CombatComponent->GetAttackState().SwingYaw;
+            ChargeCameraRotation.Roll = 0.f;
+        }
+        HandleBlockMovementChanged(CombatComponent && CombatComponent->IsBlocking());
+    }
+    if (!bCharging || !Controller || !IsLocallyControlled()) { return; }
+    const FDDWeaponRow Weapon = CombatComponent->GetWeaponData();
+    ChargeCameraRotation.Yaw = FRotator::NormalizeAxis(ChargeCameraRotation.Yaw
+        + ChargeSteering * FMath::Clamp(Weapon.ChargeTurnRate, 0.f, 180.f) * DeltaSeconds);
+    Controller->SetControlRotation(ChargeCameraRotation);
+    // CharacterMovement handles acceleration, collisions and network movement prediction.
+    if (!IsMoveInputIgnored() && CombatComponent->GetAttackState().Phase == EAttackState::Active)
+    {
+        AddMovementInput(FRotator(0.f, ChargeCameraRotation.Yaw, 0.f).Vector(), 1.f);
+    }
 }

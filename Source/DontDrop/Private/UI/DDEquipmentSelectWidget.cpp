@@ -1,4 +1,4 @@
-﻿#include "UI/DDEquipmentSelectWidget.h"
+#include "UI/DDEquipmentSelectWidget.h"
 #include "UI/DDEquipmentCardWidget.h"
 #include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
@@ -63,6 +63,9 @@ void UDDEquipmentSelectWidget::BuildCards(UPanelWidget* Panel, const UDataTable*
 
     for (const FName& RowName : Table->GetRowNames())
     {
+        // Keep prototype weapons console-only until the UI team adds their selection cards.
+        if (Panel == WeaponListPanel && (RowName == TEXT("Unarmed")
+            || RowName == TEXT("ChargeShield") || RowName == TEXT("TerrainHammer"))) { continue; }
         UDDEquipmentCardWidget* Card = CreateWidget<UDDEquipmentCardWidget>(this, CardClass);
         if (!Card)
         {
