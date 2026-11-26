@@ -39,7 +39,25 @@ void UDDHUDWidget::NativePreConstruct()
         }
     }
 
-    // 탈락 배너: 코랄 바탕 + 어두운 글자, 살짝 기울임
+    // 라운드: 생존자 수와 같은 알약 판, 흰 글자
+    if (Border_Round)
+    {
+        Border_Round->SetBrush(Style->MakeRoundedBrush(HudFill, 26.f));
+        Border_Round->SetPadding(FMargin(22.f, 8.f));
+    }
+    if (RoundText)
+    {
+        FSlateFontInfo Font = Style->TitleFont.HasValidFont() ? Style->TitleFont : RoundText->GetFont();
+        Font.Size = 26;
+        RoundText->SetFont(Font);
+        RoundText->SetColorAndOpacity(FSlateColor(Style->TextMain));
+        if (IsDesignTime())
+        {
+            RoundText->SetText(FText::FromString(TEXT("2 / 3")));
+        }
+    }
+
+    // 배너: 바탕색은 ShowBanner에서 종류별로 (라운드 노랑 / 탈락 코랄), 살짝 기울임
     if (Border_Banner && BannerText)
     {
         const FDDButtonColors* Danger = Style->ButtonColors.Find(EDDButtonStyle::Danger);
@@ -118,8 +136,19 @@ void UDDHUDWidget::BindData()
     }
 
     CachedGameState = GameState;
-    RefreshPlayers(GameState->GetMatchData());
+    const FMatchStateData MatchData = GameState->GetMatchData();
+    RefreshPlayers(MatchData);
+    RefreshRound(MatchData);
     MatchStateHandle = GameState->OnMatchStateChanged.AddUObject(this, &UDDHUDWidget::HandleMatchStateChanged);
+
+    // 라운드 시작 배너 (HUD는 라운드마다 새로 열리므로 여기서 한 번)
+    if (MatchData.TotalRounds > 1 && MatchData.RoundNumber > 0)
+    {
+        ShowBanner(MatchData.RoundNumber >= MatchData.TotalRounds
+            ? LOCTEXT("FinalRoundBanner", "마지막 라운드!")
+            : FText::Format(LOCTEXT("RoundBanner", "라운드 {0}"), FText::AsNumber(MatchData.RoundNumber)),
+            /*bRoundBanner*/ true);
+    }
 }
 
 void UDDHUDWidget::UnbindData()
@@ -140,6 +169,23 @@ void UDDHUDWidget::UnbindData()
 void UDDHUDWidget::HandleMatchStateChanged(const FMatchStateData& MatchData)
 {
     RefreshPlayers(MatchData);
+    RefreshRound(MatchData);
+}
+
+void UDDHUDWidget::RefreshRound(const FMatchStateData& MatchData)
+{
+    // 라운드가 하나뿐이거나 값이 아직 없으면 숨김
+    const bool bShowRound = MatchData.TotalRounds > 1 && MatchData.RoundNumber > 0;
+    UWidget* RoundWidget = Border_Round ? static_cast<UWidget*>(Border_Round.Get()) : static_cast<UWidget*>(RoundText.Get());
+    if (RoundWidget)
+    {
+        RoundWidget->SetVisibility(bShowRound ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    }
+    if (RoundText && bShowRound)
+    {
+        RoundText->SetText(FText::Format(LOCTEXT("RoundCount", "{0} / {1}"),
+            FText::AsNumber(MatchData.RoundNumber), FText::AsNumber(MatchData.TotalRounds)));
+    }
 }
 
 int32 UDDHUDWidget::GetLocalPlayerId() const
@@ -210,15 +256,22 @@ void UDDHUDWidget::HandleKillLogAdded(const FDDKillLogEntry& Entry)
     const FText Victim = FText::FromString(Entry.VictimName);
     ShowBanner(Entry.bDisconnected
         ? FText::Format(LOCTEXT("BannerDisconnected", "{0} 연결 끊김"), Victim)
-        : FText::Format(LOCTEXT("BannerEliminated", "{0} 탈락!"), Victim));
+        : FText::Format(LOCTEXT("BannerEliminated", "{0} 탈락!"), Victim),
+        /*bRoundBanner*/ false);
 }
 
-void UDDHUDWidget::ShowBanner(const FText& Message)
+void UDDHUDWidget::ShowBanner(const FText& Message, bool bRoundBanner)
 {
     if (!Border_Banner || !BannerText)
     {
         return;
     }
+
+    // 라운드 시작 = 노랑, 탈락 = 코랄
+    const UDDUIStyle* Style = UDDUIStyle::Get();
+    const FDDButtonColors* Danger = Style->ButtonColors.Find(EDDButtonStyle::Danger);
+    const FLinearColor Fill = bRoundBanner ? Style->Accent : (Danger ? Danger->Fill : Style->Accent);
+    Border_Banner->SetBrush(Style->MakeRoundedBrush(Fill));
 
     // 연달아 떨어지면 마지막 사람으로 다시 시작
     BannerText->SetText(Message);

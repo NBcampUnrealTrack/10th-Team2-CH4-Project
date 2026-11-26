@@ -22,14 +22,23 @@ UDDMatchIntroComponent::UDDMatchIntroComponent()
 void UDDMatchIntroComponent::StartMapSequence(const FMatchStateData& Data, float ServerTime)
 {
 	ULevelSequence* Sequence = Data.IntroSequence.LoadSynchronous();
-	if (!Sequence) return;
+	if (!Sequence)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[DDIntro] Failed to load intro sequence: %s"), *Data.IntroSequence.ToSoftObjectPath().ToString());
+		return;
+	}
 	FMovieSceneSequencePlaybackSettings Settings;
 	Settings.FinishCompletionStateOverride = EMovieSceneCompletionModeOverride::ForceRestoreState;
 	Settings.bPauseAtEnd = true;
 	ALevelSequenceActor* CreatedActor = nullptr;
 	SequencePlayer = ULevelSequencePlayer::CreateLevelSequencePlayer(this, Sequence, Settings, CreatedActor);
 	SequenceActor = CreatedActor;
-	if (!SequencePlayer) return;
+	if (!SequencePlayer)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[DDIntro] Failed to create sequence player: %s"), *Sequence->GetPathName());
+		return;
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DDIntro] Loaded intro sequence: %s"), *Sequence->GetPathName());
 	CreatedActor->SetReplicatePlayback(false);
 	CreatedActor->SetReplicates(false);
 	const float MapDuration = FMath::Max(.1f, Data.IntroMapEndServerTime - Data.IntroStartServerTime);

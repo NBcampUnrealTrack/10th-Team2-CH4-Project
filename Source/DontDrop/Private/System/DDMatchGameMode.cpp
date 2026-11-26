@@ -1,4 +1,4 @@
-﻿#include "System/DDMatchGameMode.h"
+#include "System/DDMatchGameMode.h"
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -28,6 +28,11 @@ ADDMatchGameMode::ADDMatchGameMode()
 	ArenaIntroSequence = TSoftObjectPtr<ULevelSequence>(FSoftObjectPath(TEXT("/Game/LevelSequence/LS_ArenaIntro.LS_ArenaIntro")));
 }
 
+TSubclassOf<APlayerController> ADDMatchGameMode::GetPlayerControllerClassToSpawnForSeamlessTravel(APlayerController* PreviousPlayerController)
+{
+    return PlayerControllerClass;
+}
+
 void ADDMatchGameMode::BeginPlay()
 {
 	Super::BeginPlay();
@@ -36,6 +41,7 @@ void ADDMatchGameMode::BeginPlay()
 		if (const UDDMatchTravelSubsystem* Travel = Instance->GetSubsystem<UDDMatchTravelSubsystem>())
 		{
 			ExpectedParticipantKeys = Travel->GetExpectedParticipants();
+
 		}
 	}
 	PublishMatchState();
@@ -132,7 +138,8 @@ bool ADDMatchGameMode::RequestStartRound()
 	for (APlayerState* PS : Candidates)
 	{
 		FPlayerMatchResult Result;
-		Result.PlayerId = PS->GetPlayerId();
+		Result.ParticipantKey = UDDMatchTravelSubsystem::GetParticipantKey(PS);
+        Result.PlayerId = PS->GetPlayerId();
 		Result.PlayerName = PS->GetPlayerName();
 		const int32 Index = PlayerResults.Add(Result);
 		ParticipantIndices.Add(TWeakObjectPtr<APlayerState>(PS), Index);
@@ -194,10 +201,7 @@ void ADDMatchGameMode::BeginRound()
 		APlayerController* PC = It->Get();
 		if (PC && IsParticipantAlive(PC->PlayerState)) SetPawnCombatActive(PC->GetPawn(), true);
 	}
-	if (GetGameInstance())
-	{
-		if (UDDMatchTravelSubsystem* Travel = GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>()) Travel->ClearPendingMatch();
-	}
+
 	PublishMatchState();
 	if (IsValid(Arena) && Arena->IsArenaReady())
 	{
@@ -290,7 +294,20 @@ void ADDMatchGameMode::FinishRound(const FMatchResult& InResult)
 {
 	if (!HasAuthority() || !IsRoundInProgress()) return;
 	MatchData.Result = InResult;
-	MatchData.Result.bIsFinal = true;
+	MatchData.Result.bIsFinal = false;
+    for (FPlayerMatchResult& Player : MatchData.Result.Players)
+    {
+        for (const FPlayerMatchResult& Victim : InResult.Players)
+            if (Victim.KillerPlayerId == Player.PlayerId && Victim.PlayerId != Player.PlayerId) ++Player.Kills;
+        Player.Points = (PlacementPoints.IsValidIndex(Player.Rank - 1) ? PlacementPoints[Player.Rank - 1] : 0) + Player.Kills * FMath::Max(0, PointsPerKill);
+    }
+    UDDMatchTravelSubsystem* Travel = GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>();
+    Travel->RecordRound(MatchData.Result);
+    for (FPlayerMatchResult& Player : MatchData.Result.Players)
+    {
+        const FPlayerMatchResult* Total = Travel->GetStandings().FindByPredicate([&](const FPlayerMatchResult& Entry) { return Entry.ParticipantKey == Player.ParticipantKey; });
+        if (Total) Player.TotalScore = Total->TotalScore;
+    }
 	MatchData.Phase = EMatchPhase::Result;
 	const float Delay = FMath::IsFinite(ResultDisplayDuration) ? FMath::Max(.1f, ResultDisplayDuration) : 10.f;
 	MatchData.PhaseEndServerTime = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds() + Delay;
@@ -337,7 +354,15 @@ void ADDMatchGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 		}
 		return;
 	}
-	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+    if (NewPlayer && NewPlayer->PlayerState)
+    {
+        NewPlayer->PlayerState->SetIsOnlyASpectator(false);
+        NewPlayer->PlayerState->SetIsSpectator(false);
+        NewPlayer->ChangeState(NAME_Playing);
+        NewPlayer->ClientGotoState(NAME_Playing);
+        if (ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(NewPlayer)) PC->SetMatchSpectateTarget(nullptr);
+    }
+    Super::HandleStartingNewPlayer_Implementation(NewPlayer);
 	if (NewPlayer) SetPawnCombatActive(NewPlayer->GetPawn(), false);
 }
 
@@ -346,7 +371,13 @@ bool ADDMatchGameMode::IsRoundInProgress() const { return MatchData.Phase == EMa
 
 void ADDMatchGameMode::PublishMatchState()
 {
-	MatchData.AlivePlayerCount = AliveParticipants.Num();
+	if (const UDDMatchTravelSubsystem* Travel = GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>())
+    {
+        MatchData.RoundNumber = Travel->GetRoundIndex() + 1;
+        MatchData.TotalRounds = FMath::Max(1, Travel->GetRoundMaps().Num());
+        MatchData.Standings = Travel->GetStandings();
+    }
+    MatchData.AlivePlayerCount = AliveParticipants.Num();
 	MatchData.Players = PlayerResults;
 	MatchData.ExpectedPlayerCount = GetRequiredPlayerCount();
 	if (MatchData.Phase == EMatchPhase::Lobby)
@@ -376,31 +407,81 @@ void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 // Team assignment and lobby travel will be integrated separately.
 void ADDMatchGameMode::EvaluateTeamResult() {}
+bool ADDMatchGameMode::RequestAdvanceResult()
+{
+    if (!HasAuthority() || bReturningToLobby) return false;
+    if (MatchData.Phase == EMatchPhase::FinalResult) return RequestReturnToLobby();
+    if (MatchData.Phase != EMatchPhase::Result) return false;
+    UDDMatchTravelSubsystem* Travel = GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>();
+    TArray<FString> Connected;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (const APlayerController* PC = It->Get())
+            if (IsExpectedParticipant(PC->PlayerState)) Connected.Add(UDDMatchTravelSubsystem::GetParticipantKey(PC->PlayerState));
+    const int32 Next = Connected.Num() >= 2 ? Travel->GetRoundIndex() + 1 : Travel->GetRoundMaps().Num();
+    if (!Travel->GetRoundMaps().IsValidIndex(Next))
+    {
+        GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
+        MatchData.Phase = EMatchPhase::FinalResult;
+        MatchData.Result.bIsFinal = true;
+        Travel->FinalizeSeries();
+        MatchData.Result.Players = Travel->GetStandings();
+        MatchData.Result.WinnerPlayerId = INDEX_NONE;
+        MatchData.Result.bDraw = Travel->GetStandings().Num() > 1 && Travel->GetStandings()[1].FinalRank == 1;
+        if (!MatchData.Result.bDraw && !Travel->GetStandings().IsEmpty()) MatchData.Result.WinnerPlayerId = Travel->GetStandings()[0].PlayerId;
+        const float Delay = FMath::IsFinite(FinalResultDisplayDuration) ? FMath::Max(.1f, FinalResultDisplayDuration) : 10.f;
+        MatchData.PhaseEndServerTime = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds() + Delay;
+        PublishMatchState();
+        GetWorldTimerManager().SetTimer(ReturnLobbyTimer, this, &ThisClass::ReturnToLobby, Delay, false);
+        return true;
+    }
+    FString Package;
+    if (!FPackageName::SearchForPackageOnDisk(Travel->GetRoundMaps()[Next].ToString(), &Package)) return false;
+    bReturningToLobby = true;
+    Travel->SetRoundIndex(Next);
+    if (!GetWorld()->ServerTravel(Package))
+    {
+        Travel->SetRoundIndex(Next - 1);
+        bReturningToLobby = false;
+        return false;
+    }
+    Travel->RetainConnectedParticipants(Connected);
+    GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
+    return true;
+}
+
 bool ADDMatchGameMode::RequestReturnToLobby()
 {
-	if (!HasAuthority() || MatchData.Phase != EMatchPhase::Result || bReturningToLobby) return false;
+	if (!HasAuthority() || MatchData.Phase != EMatchPhase::FinalResult || bReturningToLobby) return false;
 	const UDDGameInstance* Instance = GetGameInstance<UDDGameInstance>();
 	const FString Lobby = Instance ? Instance->LobbyLevelName.ToString() : TEXT("/Game/Level/L_Lobby");
-	FString Package;
-	if (Lobby.IsEmpty() || Lobby == TEXT("None") || !FPackageName::SearchForPackageOnDisk(Lobby, &Package))
+	// Cooked builds cannot reliably discover packages by short name.
+	// Preserve the short GameInstance name used by UI screen detection.
+	FString Package = FPackageName::ObjectPathToPackageName(Lobby);
+	if (!Package.IsEmpty() && Package != TEXT("None") && FPackageName::IsShortPackageName(Package))
+	{
+		Package = TEXT("/Game/Level/") + Package;
+	}
+	if (!FPackageName::IsValidLongPackageName(Package) || !FPackageName::DoesPackageExist(Package))
 	{
 		UE_LOG(LogDDMatch, Error, TEXT("Lobby return failed: map not found: %s"), *Lobby);
 		return false;
 	}
 	bReturningToLobby = true;
 	GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
+	UE_LOG(LogDDMatch, Log, TEXT("Returning to lobby: %s (NetMode=%d)"), *Package, static_cast<int32>(GetNetMode()));
 	const bool bAccepted = GetWorld()->ServerTravel(Package);
 	if (!bAccepted)
 	{
 		bReturningToLobby = false;
 		UE_LOG(LogDDMatch, Error, TEXT("Lobby ServerTravel rejected: %s"), *Package);
 	}
+	if (bAccepted) GetGameInstance()->GetSubsystem<UDDMatchTravelSubsystem>()->ClearPendingMatch();
 	return bAccepted;
 }
 
 void ADDMatchGameMode::ReturnToLobby()
 {
-	RequestReturnToLobby();
+	RequestAdvanceResult();
 }
 
 int32 ADDMatchGameMode::GetRequiredPlayerCount() const
