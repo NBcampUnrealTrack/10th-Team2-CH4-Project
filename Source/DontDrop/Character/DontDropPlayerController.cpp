@@ -18,10 +18,19 @@
 #include "Net/UnrealNetwork.h"
 #include "System/DDLobbyGameMode.h"
 #include "System/DDMatchIntroComponent.h"
+#include "System/DDUnlockSubsystem.h"
 
 ADontDropPlayerController::ADontDropPlayerController()
 {
 	MatchIntro = CreateDefaultSubobject<UDDMatchIntroComponent>(TEXT("MatchIntro"));
+}
+
+void ADontDropPlayerController::ClientRecordUnlockResult_Implementation(const FGuid& MatchId, int32 Kills, bool bWon)
+{
+    if (UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(GetLocalPlayer()))
+    {
+        Unlocks->RecordMatchResult(MatchId, Kills, bWon);
+    }
 }
 
 void ADontDropPlayerController::ClientEnterLobby_Implementation()

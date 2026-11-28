@@ -428,6 +428,25 @@ bool ADDMatchGameMode::RequestAdvanceResult()
         MatchData.Result.WinnerPlayerId = INDEX_NONE;
         MatchData.Result.bDraw = Travel->GetStandings().Num() > 1 && Travel->GetStandings()[1].FinalRank == 1;
         if (!MatchData.Result.bDraw && !Travel->GetStandings().IsEmpty()) MatchData.Result.WinnerPlayerId = Travel->GetStandings()[0].PlayerId;
+        if (Travel->GetMatchId().IsValid())
+        {
+            for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+            {
+                ADontDropPlayerController* PC = Cast<ADontDropPlayerController>(It->Get());
+                if (!PC || !IsExpectedParticipant(PC->PlayerState)) continue;
+
+                const FString Key = UDDMatchTravelSubsystem::GetParticipantKey(PC->PlayerState);
+                const FPlayerMatchResult* Player = MatchData.Result.Players.FindByPredicate([&Key](const FPlayerMatchResult& Entry)
+                {
+                    return Entry.ParticipantKey == Key;
+                });
+                if (Player)
+                {
+                    const bool bWon = !MatchData.Result.bDraw && Player->FinalRank == 1;
+                    PC->ClientRecordUnlockResult(Travel->GetMatchId(), Player->Kills, bWon);
+                }
+            }
+        }
         const float Delay = FMath::IsFinite(FinalResultDisplayDuration) ? FMath::Max(.1f, FinalResultDisplayDuration) : 10.f;
         MatchData.PhaseEndServerTime = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds() + Delay;
         PublishMatchState();

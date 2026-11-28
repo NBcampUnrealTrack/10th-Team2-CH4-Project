@@ -32,12 +32,13 @@ bool UDDMatchTravelSubsystem::PrepareMatchFromLobby(const TArray<APlayerState*>&
         RoundMaps.Swap(Index, FMath::RandRange(0, Index));
     RoundIndex = 0; Standings.Reset(); LastScoredRound = INDEX_NONE;
     ExpectedParticipants = MoveTemp(Keys);
+    MatchId = FGuid::NewGuid();
 	return true;
 }
 
 void UDDMatchTravelSubsystem::ClearPendingMatch()
 {
-	if (GetWorld() && GetWorld()->GetNetMode() != NM_Client) { ExpectedParticipants.Reset(); RoundMaps.Reset(); RoundIndex = 0; Standings.Reset(); LastScoredRound = INDEX_NONE; }
+	if (GetWorld() && GetWorld()->GetNetMode() != NM_Client) { ExpectedParticipants.Reset(); RoundMaps.Reset(); RoundIndex = 0; Standings.Reset(); LastScoredRound = INDEX_NONE; MatchId.Invalidate(); }
 }
 
 void UDDMatchTravelSubsystem::RecordRound(const FMatchResult& Result)
