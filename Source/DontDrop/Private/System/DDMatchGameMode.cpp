@@ -275,12 +275,35 @@ void ADDMatchGameMode::ProcessPendingEliminations()
 void ADDMatchGameMode::EvaluateSoloResult()
 {
 	if (!IsRoundInProgress() || AliveParticipants.Num() > 1) return;
+	FinishSoloRound(AliveParticipants.IsEmpty());
+}
+
+void ADDMatchGameMode::OnArenaShrinkCompleted(const ADDArenaManager* CompletedArena, int32 RoundId)
+{
+	if (!HasAuthority() || !IsRoundInProgress() || CompletedArena != Arena.Get() || RoundId != MatchData.RoundId
+		|| GetWorldTimerManager().TimerExists(ShrinkDrawTimer)) return;
+
+	constexpr float SecondsAfterShrink = 120.f;
+	GetWorldTimerManager().SetTimer(ShrinkDrawTimer, this, &ThisClass::HandleShrinkDrawTimeout, SecondsAfterShrink, false);
+}
+
+void ADDMatchGameMode::HandleShrinkDrawTimeout()
+{
+	if (!IsRoundInProgress()) return;
+
+	// Resolve falls already queued on this frame before declaring a draw.
+	ProcessPendingEliminations();
+	if (IsRoundInProgress()) FinishSoloRound(true);
+}
+
+void ADDMatchGameMode::FinishSoloRound(bool bDraw)
+{
 	FMatchResult Result;
-	Result.bDraw = AliveParticipants.IsEmpty();
-	for (const int32 WinnerIndex : AliveParticipants)
+	Result.bDraw = bDraw;
+	for (const int32 Index : AliveParticipants)
 	{
-		PlayerResults[WinnerIndex].Rank = 1;
-		Result.WinnerPlayerId = PlayerResults[WinnerIndex].PlayerId;
+		PlayerResults[Index].Rank = 1;
+		if (!bDraw) Result.WinnerPlayerId = PlayerResults[Index].PlayerId;
 	}
 	Result.Players = PlayerResults;
 	Result.Players.Sort([](const FPlayerMatchResult& A, const FPlayerMatchResult& B)
@@ -313,6 +336,7 @@ void ADDMatchGameMode::FinishRound(const FMatchResult& InResult)
 	MatchData.PhaseEndServerTime = GetGameState<ADDGameState>()->GetServerWorldTimeSeconds() + Delay;
 	GetWorldTimerManager().SetTimer(ReturnLobbyTimer, this, &ThisClass::ReturnToLobby, Delay, false);
 	GetWorldTimerManager().ClearTimer(EliminationTimer);
+	GetWorldTimerManager().ClearTimer(ShrinkDrawTimer);
 	PendingEliminations.Reset();
 	if (IsValid(Arena)) Arena->StopShrink();
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -402,6 +426,7 @@ void ADDMatchGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(ReturnLobbyTimer);
 	GetWorldTimerManager().ClearTimer(PIEStartTimer);
 	GetWorldTimerManager().ClearTimer(EliminationTimer);
+	GetWorldTimerManager().ClearTimer(ShrinkDrawTimer);
 	Super::EndPlay(EndPlayReason);
 }
 

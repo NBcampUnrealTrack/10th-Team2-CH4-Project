@@ -125,6 +125,10 @@ void ADDArenaManager::AdvanceShrinkAt(float ServerTime)
 			if (CurrentRing >= RingOrder.Num())
 			{
 				StopShrink();
+				if (ADDMatchGameMode* Mode = GetWorld()->GetAuthGameMode<ADDMatchGameMode>())
+				{
+					Mode->OnArenaShrinkCompleted(this, ShrinkData.RoundId);
+				}
 				return;
 			}
 			ShrinkData.Phase = EShrinkPhase::Waiting;
