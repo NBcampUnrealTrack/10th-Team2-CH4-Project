@@ -28,7 +28,7 @@ public class DontDrop : ModuleRules
             "MediaAssets",
     });
 
-        PrivateDependencyModuleNames.AddRange(new string[] { "CoreOnline", "LevelSequence", "MovieScene" });
+        PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "CoreOnline", "LevelSequence", "MovieScene" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
