@@ -113,6 +113,13 @@ private:
     void ServerApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
     UFUNCTION()
     void HandleBlockMovementChanged(bool bBlocking);
+    UFUNCTION() void HandleAttackMovementChanged(const FDDAttackState& State);
+    void UpdateChargeMovement(float DeltaSeconds);
+    void StopSteering();
+    float ChargeSteering = 0.f;
+    FRotator ChargeCameraRotation = FRotator::ZeroRotator;
+    bool bChargeMovementApplied = false;
+    int32 ChargeMovementAttackID = INDEX_NONE;
     float BlockMoveSpeedMultiplier = 0.1f;
     float BlockAccelerationMultiplier = 0.1f;
 
@@ -149,6 +156,7 @@ private:
 	*/
 
 public:
+    virtual void Tick(float DeltaSeconds) override;
 
 	/** Constructor */
 	ADontDropCharacter();

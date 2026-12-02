@@ -1,4 +1,4 @@
-﻿#include "UI/DDEquipmentSelectWidget.h"
+#include "UI/DDEquipmentSelectWidget.h"
 #include "UI/DDEquipmentCardWidget.h"
 #include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"

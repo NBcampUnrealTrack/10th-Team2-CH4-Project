@@ -90,6 +90,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeWeapon(FName NewWeaponID);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanInitializeWeapon(FName NewWeaponID) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanAttack() const;
+    UFUNCTION(BlueprintPure, Category="Combat") bool IsShieldCharging() const;
+    UFUNCTION(BlueprintPure, Category="Combat") bool IsTerrainCharging() const;
+    UFUNCTION(BlueprintPure, Category="Combat") float GetTerrainChargeProgress() const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool IsInCounterWindow() const;
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") void EndAttack();
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") void CancelAttack();
@@ -154,7 +157,10 @@ private:
     UPROPERTY(Replicated) double ParryAttackLockedUntil = 0.0;
     void ResetSpecialCombatState();
     TSet<TWeakObjectPtr<AActor>> HitActors;
-    bool bSpinHeld = false;
+    bool bSpinHeld = false; // Held spin or shield rush.
+    bool bTerrainHeld = false;
+    bool bTerrainStruck = false;
+    void DestroyForwardTerrain();
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
     float LastSwingProgress = 0.f;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
