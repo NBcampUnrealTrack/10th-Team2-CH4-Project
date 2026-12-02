@@ -19,7 +19,7 @@ namespace
             { TEXT("Cape_Bronze"), EDDCosmeticSlot::Cape, EDDUnlockStat::Kills, 10 },
             { TEXT("Cape_Silver"), EDDCosmeticSlot::Cape, EDDUnlockStat::Kills, 20 },
             { TEXT("Cape_Gold"), EDDCosmeticSlot::Cape, EDDUnlockStat::Kills, 30 },
-            { TEXT("Hat_TopHat"), EDDCosmeticSlot::Hat, EDDUnlockStat::Wins, 3 },
+            { TEXT("Hat_TopHat"), EDDCosmeticSlot::Hat, EDDUnlockStat::Wins, 5 },
             { TEXT("Hat_Santa"), EDDCosmeticSlot::Hat, EDDUnlockStat::Wins, 5 },
             { TEXT("Hat_Crown"), EDDCosmeticSlot::Hat, EDDUnlockStat::Wins, 10 },
         };
@@ -35,9 +35,9 @@ namespace
     }
 }
 
-int32 UDDUnlockSubsystem::GetRequiredWeaponWins(FName WeaponId)
+int32 UDDUnlockSubsystem::GetRequiredWeaponMatches(FName WeaponId)
 {
-    static const TMap<FName, int32> RequiredWins = {
+    static const TMap<FName, int32> RequiredMatches = {
         { TEXT("Bat"), 0 },
         { TEXT("WoodHammer"), 1 },
         { TEXT("ToyHammer"), 3 },
@@ -47,19 +47,36 @@ int32 UDDUnlockSubsystem::GetRequiredWeaponWins(FName WeaponId)
         { TEXT("Glove"), 20 },
     };
 
-    const int32* Wins = RequiredWins.Find(WeaponId);
+    const int32* Wins = RequiredMatches.Find(WeaponId);
     return Wins ? *Wins : INDEX_NONE;
 }
 
 bool UDDUnlockSubsystem::CanSelectWeapon(const APlayerController* Player, FName WeaponId)
 {
-    const int32 RequiredWins = GetRequiredWeaponWins(WeaponId);
-    if (RequiredWins == INDEX_NONE) return false;
-    if (RequiredWins == 0) return true;
+    const int32 RequiredMatches = GetRequiredWeaponMatches(WeaponId);
+    if (RequiredMatches == INDEX_NONE) return false;
+    if (RequiredMatches == 0) return true;
 
     UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(
         Player ? Player->GetLocalPlayer() : nullptr);
-    return Unlocks && Unlocks->GetProgress(EDDUnlockStat::Wins) >= RequiredWins;
+    return Unlocks && Unlocks->GetProgress(EDDUnlockStat::MatchesPlayed) >= RequiredMatches;
+}
+
+int32 UDDUnlockSubsystem::GetRequiredFaceKills(int32 FaceIndex)
+{
+    // Matches the Face row order in DT_DD_CharacterAppearance.
+    static constexpr int32 RequiredKills[] = { 0, 10, 20, 30 };
+    return FaceIndex >= 0 && FaceIndex < UE_ARRAY_COUNT(RequiredKills) ? RequiredKills[FaceIndex] : INDEX_NONE;
+}
+
+int32 UDDUnlockSubsystem::GetRequiredHelmetWins(int32 HelmetIndex)
+{
+    // Matches the Helmet row order in DT_DD_CharacterAppearance.
+    static const FName HelmetIds[] = { NAME_None, TEXT("Hat_TopHat"), TEXT("Hat_Crown") };
+    if (HelmetIndex == 0) return 0;
+    if (HelmetIndex < 0 || HelmetIndex >= UE_ARRAY_COUNT(HelmetIds)) return INDEX_NONE;
+    const FDDCosmeticUnlockRule* Rule = FindRule(HelmetIds[HelmetIndex]);
+    return Rule ? Rule->RequiredCount : INDEX_NONE;
 }
 
 TArray<FDDCosmeticUnlockRule> UDDUnlockSubsystem::GetUnlockRules() const
@@ -76,6 +93,7 @@ int32 UDDUnlockSubsystem::GetProgress(EDDUnlockStat Stat)
     {
     case EDDUnlockStat::Kills: return Save->LifetimeKills;
     case EDDUnlockStat::Wins: return Save->LifetimeWins;
+    case EDDUnlockStat::MatchesPlayed: return Save->RecordedMatchIds.Num();
     default: return 0;
     }
 }
@@ -120,7 +138,7 @@ bool UDDUnlockSubsystem::SetEquippedCosmetic(EDDCosmeticSlot Slot, FName ItemId)
 
 void UDDUnlockSubsystem::RecordMatchResult(const FGuid& MatchId, int32 Kills, bool bWon)
 {
-    if (!MatchId.IsValid() || Kills < 0 || (Kills == 0 && !bWon)) return;
+    if (!MatchId.IsValid() || Kills < 0) return;
 
     UDDUnlockSaveGame* Save = GetProfile();
     if (!Save || Save->RecordedMatchIds.Contains(MatchId)) return;

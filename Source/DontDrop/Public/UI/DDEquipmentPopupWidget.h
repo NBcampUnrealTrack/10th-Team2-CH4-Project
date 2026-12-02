@@ -15,8 +15,12 @@
 #include "DDEquipmentPopupWidget.generated.h"
 
 class UHorizontalBox;
+class UTextBlock;
 class UTexture2D;
 class UDDButtonWidget;
+class UDDUnlockSubsystem;
+class UDDHelmetPreviewWidget;
+class UWidgetSwitcher;
 class ADDLobbyPlayerState;
 enum class EDDEquipRejectReason : uint8;
 
@@ -26,6 +30,7 @@ class DONTDROP_API UDDEquipmentPopupWidget : public UDDPopupWidget
 	GENERATED_BODY()
 
 protected:
+	virtual void HandleCloseRequested() override;
 	virtual void NativeOnInitialized() override;	// 버튼 연결 + 카드 생성 (한 번)
 	virtual void BindData() override;				// 열릴 때: 장착 상태 읽기 + PlayerState 구독
 	virtual void UnbindData() override;				// 닫힐 때: 구독 해제
@@ -57,6 +62,26 @@ protected:
 	TObjectPtr<UDDButtonWidget> Btn_Confirm;
 
 private:
+	void CreateCustomizationPage();
+	UFUNCTION()
+	void OpenCustomization();
+	void CloseCustomization();
+	UPROPERTY(Transient)
+	TObjectPtr<UWidgetSwitcher> EquipmentPages;
+	UPROPERTY(Transient)
+	TObjectPtr<UDDHelmetPreviewWidget> CustomizationPage;
+	FText EquipmentTitle;
+
+	void CreateProgressText();
+
+	UFUNCTION()
+	void RefreshProgressText();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ProgressText;
+
+	TWeakObjectPtr<UDDUnlockSubsystem> BoundUnlocks;
+
 	/** 테이블 → 카드 데이터 (검증을 통과한 행만) */
 	TArray<FDDItemCardData> MakeWeaponCardData() const;
 	TArray<FDDItemCardData> MakeArmorCardData() const;

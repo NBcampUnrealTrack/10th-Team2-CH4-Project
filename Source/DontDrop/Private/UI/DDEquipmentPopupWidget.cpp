@@ -1,13 +1,21 @@
 #include "UI/DDEquipmentPopupWidget.h"
 #include "UI/DDButtonWidget.h"
+#include "UI/DDPopupFrameWidget.h"
 #include "UI/DDUISubsystem.h"
+#include "Character/DDHelmetPreviewWidget.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyPlayerState.h"
 #include "System/DDUnlockSubsystem.h"
 #include "Combat/DDCombatTypes.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/DataTable.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
 
@@ -29,11 +37,136 @@ void UDDEquipmentPopupWidget::NativeOnInitialized()
 	// 장비 목록은 게임 중에 바뀌지 않으므로 카드는 한 번만 만든다
 	BuildCards(MakeWeaponCardData(), HBox_Weapons, WeaponCards);
 	BuildCards(MakeArmorCardData(), HBox_Armors, ArmorCards);
+	CreateProgressText();
+	CreateCustomizationPage();
+}
+
+void UDDEquipmentPopupWidget::CreateCustomizationPage()
+{
+	static const FName ContentSlot(TEXT("Slot_Content"));
+	UWidget* EquipmentPage = Frame ? Frame->GetContentForSlot(ContentSlot) : nullptr;
+	if (!WidgetTree || !EquipmentPage || !Btn_Confirm) return;
+
+	UWidget* ArmorSection = HBox_Armors;
+	while (ArmorSection && !Cast<UVerticalBox>(ArmorSection->GetParent()))
+	{
+		ArmorSection = ArmorSection->GetParent();
+	}
+	if (!ArmorSection) return;
+	UVerticalBox* ArmorColumn = CastChecked<UVerticalBox>(ArmorSection->GetParent());
+
+	CustomizationPage = WidgetTree->FindWidget<UDDHelmetPreviewWidget>(TEXT("CharacterAppearance"));
+	if (!CustomizationPage)
+	{
+		CustomizationPage = CreateWidget<UDDHelmetPreviewWidget>(GetOwningPlayer());
+	}
+	UDDButtonWidget* CustomizeButton = CreateWidget<UDDButtonWidget>(GetOwningPlayer(), Btn_Confirm->GetClass());
+	if (!CustomizationPage || !CustomizeButton) return;
+
+	CustomizeButton->SetButtonStyle(EDDButtonStyle::Neutral);
+	CustomizeButton->SetLabel(LOCTEXT("Customization", "커스터마이징"));
+	CustomizeButton->OnClicked.AddDynamic(this, &ThisClass::OpenCustomization);
+	if (UVerticalBoxSlot* ButtonSlot = Cast<UVerticalBoxSlot>(ArmorColumn->InsertChildAt(
+		ArmorColumn->GetChildIndex(ArmorSection) + 1, CustomizeButton)))
+	{
+		ButtonSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+		ButtonSlot->SetHorizontalAlignment(HAlign_Left);
+	}
+
+	CustomizationPage->RemoveFromParent();
+	CustomizationPage->SetOwningPlayer(GetOwningPlayer());
+	CustomizationPage->OnBackRequested.BindUObject(this, &ThisClass::CloseCustomization);
+	EquipmentTitle = Frame->GetTitle();
+	EquipmentPages = WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass());
+	Frame->SetContentForSlot(ContentSlot, EquipmentPages);
+	EquipmentPages->AddChild(EquipmentPage);
+	EquipmentPages->AddChild(CustomizationPage);
+	EquipmentPages->SetActiveWidget(EquipmentPage);
+}
+
+void UDDEquipmentPopupWidget::OpenCustomization()
+{
+	if (!EquipmentPages || !CustomizationPage || bWaitingForServer) return;
+	CustomizationPage->ReadAppearanceSelection();
+	EquipmentPages->SetActiveWidget(CustomizationPage);
+	Frame->SetTitle(LOCTEXT("Customization", "커스터마이징"));
+	Frame->SetKeyboardFocus();
+}
+
+void UDDEquipmentPopupWidget::CloseCustomization()
+{
+	EquipmentPages->SetActiveWidgetIndex(0);
+	Frame->SetTitle(EquipmentTitle);
+	Frame->SetKeyboardFocus();
+}
+
+void UDDEquipmentPopupWidget::HandleCloseRequested()
+{
+	if (EquipmentPages && EquipmentPages->GetActiveWidget() == CustomizationPage)
+	{
+		CloseCustomization();
+		return;
+	}
+	Super::HandleCloseRequested();
+}
+
+void UDDEquipmentPopupWidget::CreateProgressText()
+{
+	// Place the summary above the equipment columns in the existing popup layout.
+	TSet<const UWidget*> ArmorAncestors;
+	for (const UWidget* Armor = HBox_Armors; Armor; Armor = Armor->GetParent())
+	{
+		ArmorAncestors.Add(Armor);
+	}
+	UVerticalBox* ProgressContainer = nullptr;
+	UWidget* EquipmentSection = nullptr;
+	for (UWidget* Child = HBox_Weapons; Child && Child->GetParent(); Child = Child->GetParent())
+	{
+		UVerticalBox* Column = Cast<UVerticalBox>(Child->GetParent());
+		if (!Column) continue;
+		const bool bContainsBothColumns = ArmorAncestors.Contains(Column);
+		if (!ProgressContainer || bContainsBothColumns)
+		{
+			ProgressContainer = Column;
+			EquipmentSection = Child;
+		}
+		if (bContainsBothColumns) break;
+	}
+	if (!WidgetTree || !ProgressContainer) return;
+
+	ProgressText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("EquipmentProgressText"));
+	const UDDUIStyle* Style = UDDUIStyle::Get();
+	FSlateFontInfo Font = Style->BodyFont.HasValidFont() ? Style->BodyFont : ProgressText->GetFont();
+	Font.Size = 16;
+	ProgressText->SetFont(Font);
+	ProgressText->SetColorAndOpacity(FSlateColor(Style->TextSub));
+	ProgressText->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UVerticalBoxSlot* ProgressSlot = Cast<UVerticalBoxSlot>(ProgressContainer->InsertChildAt(
+		ProgressContainer->GetChildIndex(EquipmentSection), ProgressText)))
+	{
+		ProgressSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+	}
+}
+
+void UDDEquipmentPopupWidget::RefreshProgressText()
+{
+	if (!ProgressText) return;
+	UDDUnlockSubsystem* Unlocks = BoundUnlocks.Get();
+	ProgressText->SetText(FText::Format(LOCTEXT("EquipmentProgress", "누적 승리 {0}회   |   킬 {1}회   |   플레이 {2}회"),
+		Unlocks ? Unlocks->GetProgress(EDDUnlockStat::Wins) : 0,
+		Unlocks ? Unlocks->GetProgress(EDDUnlockStat::Kills) : 0,
+		Unlocks ? Unlocks->GetProgress(EDDUnlockStat::MatchesPlayed) : 0));
 }
 
 void UDDEquipmentPopupWidget::BindData()
 {
 	Super::BindData();
+	if (UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(GetOwningLocalPlayer()))
+	{
+		BoundUnlocks = Unlocks;
+		Unlocks->OnUnlockProfileChanged.AddUniqueDynamic(this, &ThisClass::RefreshProgressText);
+	}
+	RefreshProgressText();
 
 	// 내 PlayerState 구독: 장비가 바뀌면 / 거절되면 알림
 	if (ADDLobbyPlayerState* LobbyPlayerState = GetMyLobbyPlayerState())
@@ -52,6 +185,12 @@ void UDDEquipmentPopupWidget::BindData()
 
 void UDDEquipmentPopupWidget::UnbindData()
 {
+	if (UDDUnlockSubsystem* Unlocks = BoundUnlocks.Get())
+	{
+		Unlocks->OnUnlockProfileChanged.RemoveDynamic(this, &ThisClass::RefreshProgressText);
+	}
+	BoundUnlocks.Reset();
+
 	if (ADDLobbyPlayerState* LobbyPlayerState = BoundPlayerState.Get())
 	{
 		LobbyPlayerState->OnEquipmentChanged.Remove(EquipmentChangedHandle);
@@ -189,9 +328,9 @@ void UDDEquipmentPopupWidget::RefreshCards()
 		const FName Id = Card->GetCardData().ItemId;
 		const bool bUnlocked = UDDUnlockSubsystem::CanSelectWeapon(GetOwningPlayer(), Id);
 		Card->SetRenderOpacity(bUnlocked ? 1.f : 0.55f);
-		const int32 RequiredWins = UDDUnlockSubsystem::GetRequiredWeaponWins(Id);
-		Card->SetToolTipText(!bUnlocked && RequiredWins > 0
-			? FText::Format(LOCTEXT("WeaponWinsRequired", "누적 {0}승 달성 시 해금"), RequiredWins)
+		const int32 RequiredMatches = UDDUnlockSubsystem::GetRequiredWeaponMatches(Id);
+		Card->SetToolTipText(!bUnlocked && RequiredMatches > 0
+			? FText::Format(LOCTEXT("WeaponMatchesRequired", "누적 {0}판 플레이 시 해금"), RequiredMatches)
 			: FText::GetEmpty());
 		Card->SetSelected(Id == SelectedWeaponId);
 		Card->SetEquipped(Id == EquippedWeaponId);
@@ -247,9 +386,9 @@ void UDDEquipmentPopupWidget::HandleCardClicked(UDDItemCardWidget* ClickedCard)
 		{
 			if (UDDUISubsystem* UISubsystem = GetUISubsystem())
 			{
-				const int32 RequiredWins = UDDUnlockSubsystem::GetRequiredWeaponWins(ClickedId);
-				UISubsystem->ShowNotice(RequiredWins > 0
-					? FText::Format(LOCTEXT("WeaponWinsRequired", "누적 {0}승 달성 시 해금"), RequiredWins)
+				const int32 RequiredMatches = UDDUnlockSubsystem::GetRequiredWeaponMatches(ClickedId);
+				UISubsystem->ShowNotice(RequiredMatches > 0
+					? FText::Format(LOCTEXT("WeaponMatchesRequired", "누적 {0}판 플레이 시 해금"), RequiredMatches)
 					: LOCTEXT("WeaponLocked", "아직 선택할 수 없는 무기예요."));
 			}
 			return;

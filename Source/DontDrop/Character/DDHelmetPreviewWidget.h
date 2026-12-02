@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
+#include "Styling/SlateTypes.h"
 #include "DDHelmetPreviewWidget.generated.h"
 
 UCLASS(Blueprintable)
@@ -22,8 +23,12 @@ protected:
 	void SelectFace(int32 Index);
 public:
 	void OpenPreview();
+	void ReadAppearanceSelection();
+	FSimpleDelegate OnBackRequested;
 private:
+	FButtonStyle AppearanceButtonStyle;
 	bool CanSelectHelmet(int32 Index) const;
+	bool CanSelectFace(int32 Index) const;
 	bool bStandalonePreview = false;
 	bool bPreviousCursor = false;
 	UFUNCTION(BlueprintCallable, Category="Appearance", meta=(AllowPrivateAccess="true"))

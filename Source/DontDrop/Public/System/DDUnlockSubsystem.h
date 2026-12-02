@@ -19,7 +19,8 @@ UENUM(BlueprintType)
 enum class EDDUnlockStat : uint8
 {
     Kills,
-    Wins
+    Wins,
+    MatchesPlayed
 };
 
 USTRUCT(BlueprintType)
@@ -48,8 +49,10 @@ class DONTDROP_API UDDUnlockSubsystem : public ULocalPlayerSubsystem
     GENERATED_BODY()
 
 public:
-    static int32 GetRequiredWeaponWins(FName WeaponId);
+    static int32 GetRequiredWeaponMatches(FName WeaponId);
     static bool CanSelectWeapon(const APlayerController* Player, FName WeaponId);
+    static int32 GetRequiredFaceKills(int32 FaceIndex);
+    static int32 GetRequiredHelmetWins(int32 HelmetIndex);
 
     UFUNCTION(BlueprintPure, Category = "DD|Unlocks")
     TArray<FDDCosmeticUnlockRule> GetUnlockRules() const;

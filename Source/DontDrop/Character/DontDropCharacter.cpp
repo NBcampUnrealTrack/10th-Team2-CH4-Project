@@ -142,16 +142,24 @@ void ADontDropCharacter::OnRep_AppearanceSelections()
 
 bool ADontDropCharacter::CanSelectHelmet(int32 Index) const
 {
-    if (Index == 0) return true;
-
-    // These IDs follow the Helmet row order in DT_DD_CharacterAppearance.
-    static const FName HelmetUnlockIds[] = { NAME_None, TEXT("Hat_TopHat"), TEXT("Hat_Crown") };
-    if (Index < 0 || Index >= UE_ARRAY_COUNT(HelmetUnlockIds)) return false;
+    const int32 RequiredWins = UDDUnlockSubsystem::GetRequiredHelmetWins(Index);
+    if (RequiredWins <= 0) return RequiredWins == 0;
 
     const APlayerController* PlayerController = Cast<APlayerController>(GetController());
     UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(
         PlayerController ? PlayerController->GetLocalPlayer() : nullptr);
-    return Unlocks && Unlocks->IsCosmeticUnlocked(HelmetUnlockIds[Index]);
+    return Unlocks && Unlocks->GetProgress(EDDUnlockStat::Wins) >= RequiredWins;
+}
+
+bool ADontDropCharacter::CanSelectFace(int32 Index) const
+{
+    const int32 RequiredKills = UDDUnlockSubsystem::GetRequiredFaceKills(Index);
+    if (RequiredKills <= 0) return RequiredKills == 0;
+
+    const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+    UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(
+        PlayerController ? PlayerController->GetLocalPlayer() : nullptr);
+    return Unlocks && Unlocks->GetProgress(EDDUnlockStat::Kills) >= RequiredKills;
 }
 
 void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections)
@@ -160,9 +168,11 @@ void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppear
     if (IsLocallyControlled())
     {
         static const FName HelmetRowName(TEXT("Helmet"));
+        static const FName FaceRowName(TEXT("Face"));
         for (const FCharacterAppearanceSelection& Selection : Selections)
         {
             if (Selection.RowName == HelmetRowName && !CanSelectHelmet(Selection.PartIndex)) return;
+            if (Selection.RowName == FaceRowName && !CanSelectFace(Selection.PartIndex)) return;
         }
     }
 

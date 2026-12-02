@@ -78,7 +78,7 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
     }
 
     const APlayerController* Player = GetPlayerController();
-    if (UDDUnlockSubsystem::GetRequiredWeaponWins(InWeaponId) == INDEX_NONE ||
+    if (UDDUnlockSubsystem::GetRequiredWeaponMatches(InWeaponId) == INDEX_NONE ||
         (Player && Player->GetLocalPlayer() && !UDDUnlockSubsystem::CanSelectWeapon(Player, InWeaponId)))
     {
         ClientEquipmentRejected(EDDEquipRejectReason::WeaponLocked);
