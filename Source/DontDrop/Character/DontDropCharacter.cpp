@@ -159,10 +159,10 @@ void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppear
     // Unlock progress lives in the owning local player's profile.
     if (IsLocallyControlled())
     {
-        static const FName HelmetRow(TEXT("Helmet"));
+        static const FName HelmetRowName(TEXT("Helmet"));
         for (const FCharacterAppearanceSelection& Selection : Selections)
         {
-            if (Selection.RowName == HelmetRow && !CanSelectHelmet(Selection.PartIndex)) return;
+            if (Selection.RowName == HelmetRowName && !CanSelectHelmet(Selection.PartIndex)) return;
         }
     }
 
