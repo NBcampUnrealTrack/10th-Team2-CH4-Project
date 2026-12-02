@@ -158,7 +158,8 @@ public:
     virtual bool InitializeCombatEquipment_Implementation(FName WeaponID, FName ArmorID) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UFUNCTION(BlueprintCallable, Category="Appearance")
-    void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);	
+    void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+	const TArray<FCharacterAppearanceSelection>& GetAppearanceSelections() const { return AppearanceSelections; }	
 
 protected:
 
