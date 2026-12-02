@@ -23,6 +23,7 @@ protected:
 public:
 	void OpenPreview();
 private:
+	bool CanSelectHelmet(int32 Index) const;
 	bool bStandalonePreview = false;
 	bool bPreviousCursor = false;
 	UFUNCTION(BlueprintCallable, Category="Appearance", meta=(AllowPrivateAccess="true"))

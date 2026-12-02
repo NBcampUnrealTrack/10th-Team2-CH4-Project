@@ -8,6 +8,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
@@ -16,6 +17,7 @@
 #include "Combat/CombatComponent.h"
 #include "Combat/KnockbackComponent.h"
 #include "System/DDMatchGameMode.h"
+#include "System/DDUnlockSubsystem.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
@@ -138,8 +140,32 @@ void ADontDropCharacter::OnRep_AppearanceSelections()
     if (HasActorBegunPlay()) RefreshAppearance();
 }
 
+bool ADontDropCharacter::CanSelectHelmet(int32 Index) const
+{
+    if (Index == 0) return true;
+
+    // These IDs follow the Helmet row order in DT_DD_CharacterAppearance.
+    static const FName HelmetUnlockIds[] = { NAME_None, TEXT("Hat_TopHat"), TEXT("Hat_Crown") };
+    if (Index < 0 || Index >= UE_ARRAY_COUNT(HelmetUnlockIds)) return false;
+
+    const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+    UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(
+        PlayerController ? PlayerController->GetLocalPlayer() : nullptr);
+    return Unlocks && Unlocks->IsCosmeticUnlocked(HelmetUnlockIds[Index]);
+}
+
 void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections)
 {
+    // Unlock progress lives in the owning local player's profile.
+    if (IsLocallyControlled())
+    {
+        static const FName HelmetRow(TEXT("Helmet"));
+        for (const FCharacterAppearanceSelection& Selection : Selections)
+        {
+            if (Selection.RowName == HelmetRow && !CanSelectHelmet(Selection.PartIndex)) return;
+        }
+    }
+
     if (!HasAuthority())
     {
         if (IsLocallyControlled()) ServerApplyAppearanceSelections(Selections);

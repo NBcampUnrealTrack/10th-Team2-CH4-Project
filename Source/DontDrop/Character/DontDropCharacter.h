@@ -167,6 +167,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UFUNCTION(BlueprintCallable, Category="Appearance")
     void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+    bool CanSelectHelmet(int32 Index) const;
 	const TArray<FCharacterAppearanceSelection>& GetAppearanceSelections() const { return AppearanceSelections; }	
 
 protected:

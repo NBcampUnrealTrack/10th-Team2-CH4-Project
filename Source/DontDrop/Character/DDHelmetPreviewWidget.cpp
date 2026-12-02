@@ -34,7 +34,13 @@ namespace
 
 void UDDHelmetPreviewWidget::SelectHelmet(int32 Index)
 {
-	if (Index >= 0 && Index < UE_ARRAY_COUNT(HelmetLabels)) SelectedIndex = Index;
+	if (CanSelectHelmet(Index)) SelectedIndex = Index;
+}
+
+bool UDDHelmetPreviewWidget::CanSelectHelmet(int32 Index) const
+{
+	const auto* Character = Cast<ADontDropCharacter>(GetOwningPlayerPawn());
+	return Character && Character->CanSelectHelmet(Index);
 }
 
 void UDDHelmetPreviewWidget::SelectFace(int32 Index)
@@ -56,7 +62,7 @@ void UDDHelmetPreviewWidget::NativeConstruct()
 		for (const auto& Choice : Character->GetAppearanceSelections())
 			{
 			if (Choice.RowName == FaceRow && Choice.PartIndex >= 0 && Choice.PartIndex < 4) FaceIndex = Choice.PartIndex;
-			if (Choice.RowName == HelmetRow && Choice.PartIndex >= 0 && Choice.PartIndex < 3) SelectedIndex = Choice.PartIndex;
+			if (Choice.RowName == HelmetRow && Character->CanSelectHelmet(Choice.PartIndex)) SelectedIndex = Choice.PartIndex;
 		}
 	if (auto* PC = GetOwningPlayer(); bStandalonePreview && PC)
 	{
@@ -75,7 +81,7 @@ void UDDHelmetPreviewWidget::NativeDestruct()
 void UDDHelmetPreviewWidget::ApplySelection()
 {
 	auto* Character = Cast<ADontDropCharacter>(GetOwningPlayerPawn());
-	if (!Character) return;
+	if (!Character || !Character->CanSelectHelmet(SelectedIndex)) return;
 	auto Choices = Character->GetAppearanceSelections();
 	auto* Helmet = Choices.FindByPredicate([](const auto& Entry){ return Entry.RowName == HelmetRow; });
 	if (!Helmet) Helmet = &Choices.AddDefaulted_GetRef();
@@ -97,8 +103,16 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 	}
 	auto Buttons = SNew(SVerticalBox);
 	Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return FText::Format(NSLOCTEXT("DDHelmet","Selection","선택: {0}"), FText::FromString(HelmetLabels[SelectedIndex])); })];
-	for (int32 Index = 0; Index < 3; ++Index)
-		Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(FText::FromString(HelmetLabels[Index])).OnClicked_Lambda([this,Index]{ SelectedIndex = Index; return FReply::Handled(); })];
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(HelmetLabels); ++Index)
+	{
+		Buttons->AddSlot().AutoHeight()
+		[
+			SNew(SButton)
+			.Text(FText::FromString(HelmetLabels[Index]))
+			.IsEnabled_Lambda([this, Index] { return CanSelectHelmet(Index); })
+			.OnClicked_Lambda([this, Index] { SelectHelmet(Index); return FReply::Handled(); })
+		];
+	}
 	Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("표정: %s"), FaceLabels[FaceIndex])); })];
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(FaceLabels); ++Index)
 		Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(FText::FromString(FaceLabels[Index])).OnClicked_Lambda([this,Index]{ FaceIndex = Index; return FReply::Handled(); })];
