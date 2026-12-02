@@ -41,7 +41,10 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") FName DefaultWeaponID = TEXT("Bat");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, TObjectPtr<UStaticMesh>> WeaponMeshes;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName WeaponSocket = TEXT("HandGrip_R");
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName ChargeShieldSocket = TEXT("lowerarm_l");
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName TerrainHammerSocket = TEXT("lowerarm_r");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, FTransform> WeaponGripOffsets;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> TerrainHammerMaterial;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> SwingTrailMaterial;
     UPROPERTY(BlueprintAssignable, Category="Combat") FCombatAttackStateChanged OnAttackStateChanged;

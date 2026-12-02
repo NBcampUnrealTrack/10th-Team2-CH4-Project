@@ -155,9 +155,14 @@ UCombatComponent::UCombatComponent()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> LightMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Melee/Toy_Hammer/SM_Toy_Hammer_Basic.SM_Toy_Hammer_Basic"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> HeavyMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Melee/Toy_Hammer/SM_Toy_Hammer_Ultimate.SM_Toy_Hammer_Ultimate"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> SpinMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Melee/Toy_Hammer/SM_Toy_Hammer_Improved.SM_Toy_Hammer_Improved"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> ChargeShieldMesh(TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Shields/Toilet_Seat/SM_ToiletSeat_Normal.SM_ToiletSeat_Normal"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> TerrainSteel(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Silver.M_DD_Equipment_Silver"));
     WeaponMeshes.Add(TEXT("Bat"), LightMesh.Object);
     WeaponMeshes.Add(TEXT("WoodHammer"), HeavyMesh.Object);
     WeaponMeshes.Add(TEXT("ToyHammer"), SpinMesh.Object);
+    WeaponMeshes.Add(TEXT("ChargeShield"), ChargeShieldMesh.Object);
+    WeaponMeshes.Add(TEXT("TerrainHammer"), HeavyMesh.Object);
+    TerrainHammerMaterial = TerrainSteel.Object;
     WeaponGripOffsets.Add(TEXT("Bat"), FTransform::Identity);
     WeaponGripOffsets.Add(TEXT("WoodHammer"), FTransform::Identity);
     WeaponGripOffsets.Add(TEXT("ToyHammer"), FTransform::Identity);
@@ -209,26 +214,30 @@ void UCombatComponent::OnRep_WeaponID()
         if (EquippedWeaponMesh) { EquippedWeaponMesh->SetStaticMesh(nullptr); }
         return;
     }
-    if (!WeaponMeshes.Contains(WeaponID) && EquippedWeapon.WeaponType == EDDWeaponType::ChargeShield)
-    {
-        WeaponMeshes.Add(WeaponID, LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Funny_Weapons_Free/Static_Meshes/Funny_Shields/Toilet_Seat/SM_ToiletSeat_Normal.SM_ToiletSeat_Normal")));
-    }
-    if (!WeaponMeshes.Contains(WeaponID) && EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer)
-    {
-        if (const TObjectPtr<UStaticMesh>* Hammer = WeaponMeshes.Find(TEXT("WoodHammer"))) { WeaponMeshes.Add(WeaponID, *Hammer); }
-    }
+    const bool bChargeShield = EquippedWeapon.WeaponType == EDDWeaponType::ChargeShield;
+    const bool bTerrainHammer = EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer;
     const TObjectPtr<UStaticMesh>* FoundMesh = WeaponMeshes.Find(WeaponID);
+    if (!FoundMesh && bChargeShield)
+    {
+        FoundMesh = WeaponMeshes.Find(TEXT("ChargeShield"));
+    }
+    if (!FoundMesh && bTerrainHammer)
+    {
+        FoundMesh = WeaponMeshes.Find(TEXT("TerrainHammer"));
+    }
     if (!FoundMesh || !FoundMesh->Get())
     {
         if (EquippedWeaponMesh) { EquippedWeaponMesh->SetStaticMesh(nullptr); }
         return;
     }
     USkeletalMeshComponent* Body = Character->GetMesh();
-    const FName Socket = Body->DoesSocketExist(WeaponSocket) ? WeaponSocket : FName(TEXT("hand_r"));
+    const FName PreferredSocket = bChargeShield ? ChargeShieldSocket : bTerrainHammer ? TerrainHammerSocket : WeaponSocket;
+    const FName HandBone = bChargeShield ? TEXT("hand_l") : TEXT("hand_r");
+    const FName Socket = Body->DoesSocketExist(PreferredSocket) ? PreferredSocket : HandBone;
     if (!Body->DoesSocketExist(Socket))
     {
         if (EquippedWeaponMesh) { EquippedWeaponMesh->SetStaticMesh(nullptr); }
-        UE_LOG(LogTemp, Warning, TEXT("Weapon visual: no right-hand socket on %s"), *GetNameSafe(Character));
+        UE_LOG(LogTemp, Warning, TEXT("Weapon visual: socket %s missing on %s"), *Socket.ToString(), *GetNameSafe(Character));
         return;
     }
     if (!EquippedWeaponMesh)
@@ -242,8 +251,39 @@ void UCombatComponent::OnRep_WeaponID()
     }
     EquippedWeaponMesh->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
     EquippedWeaponMesh->SetStaticMesh(FoundMesh->Get());
+    EquippedWeaponMesh->EmptyOverrideMaterials();
+    if (bTerrainHammer && TerrainHammerMaterial)
+    {
+        EquippedWeaponMesh->SetMaterial(0, TerrainHammerMaterial);
+    }
+
     const FTransform* Offset = WeaponGripOffsets.Find(WeaponID);
-    EquippedWeaponMesh->SetRelativeTransform(Offset ? *Offset : FTransform::Identity);
+    FTransform Grip = FTransform::Identity;
+    if (Offset)
+    {
+        Grip = *Offset;
+    }
+    else if (bChargeShield)
+    {
+        // Seat the inside rim in the left palm, with the shield extending outward.
+        const FQuat Rotation = FRotationMatrix::MakeFromZY(
+            FVector(-1.f, 0.03f, 0.03f), FVector(0.04f, 0.38f, 0.93f)).ToQuat();
+        const FVector Scale(0.82f);
+        const FVector RimGrip(-24.f, 8.f, 0.f);
+        // Both Guardian gloves are skinned to their respective forearm bones.
+        const FVector LeftPalm(38.6f, -27.8f, 30.4f);
+        Grip = FTransform(Rotation, LeftPalm - Rotation.RotateVector(RimGrip * Scale), Scale);
+    }
+    else if (bTerrainHammer)
+    {
+        const FVector Scale(1.22f, 1.22f, 0.70f);
+        const FVector HandleGrip(0.f, 0.f, 7.f);
+        const FVector RightPalm(-38.6f, 27.8f, -30.4f);
+        const FQuat Rotation = FRotationMatrix::MakeFromZY(
+            FVector(0.02f, 0.93f, -0.38f), FVector(-0.04f, -0.38f, -0.93f)).ToQuat();
+        Grip = FTransform(Rotation, RightPalm - Rotation.RotateVector(HandleGrip * Scale), Scale);
+    }
+    EquippedWeaponMesh->SetRelativeTransform(Grip);
 }
 
 void UCombatComponent::CreateDefaultTablesIfMissing()
