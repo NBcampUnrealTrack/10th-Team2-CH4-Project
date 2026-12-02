@@ -74,8 +74,10 @@ private:
 
 	void CreateProgressText();
 
-	UFUNCTION()
 	void RefreshProgressText();
+
+	UFUNCTION()
+	void HandleUnlockProfileChanged();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ProgressText;

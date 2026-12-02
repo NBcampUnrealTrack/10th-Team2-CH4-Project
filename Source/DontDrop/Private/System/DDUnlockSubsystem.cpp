@@ -3,10 +3,63 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "System/DDUnlockSaveGame.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDDUnlocks, Log, All);
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs GDDSetProgressCommand(
+    TEXT("DD.SetProgress"),
+    TEXT("Override local PIE progress. Usage: DD.SetProgress <Kills> <MatchesPlayed> <Wins> or DD.SetProgress reset"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&UDDUnlockSubsystem::SetDebugProgressFromConsole));
+
+void UDDUnlockSubsystem::SetDebugProgressFromConsole(const TArray<FString>& Args, UWorld* World)
+{
+    UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(
+        World && World->WorldType == EWorldType::PIE ? World->GetFirstLocalPlayerFromController() : nullptr);
+    if (!Unlocks)
+    {
+        UE_LOG(LogDDUnlocks, Warning, TEXT("DD.SetProgress requires a local PIE player."));
+        return;
+    }
+
+    if (Args.Num() == 1 && Args[0].Equals(TEXT("reset"), ESearchCase::IgnoreCase))
+    {
+        Unlocks->DebugProgress.Reset();
+        Unlocks->OnUnlockProfileChanged.Broadcast();
+        UE_LOG(LogDDUnlocks, Log, TEXT("DD.SetProgress: showing the current PIE profile again."));
+        return;
+    }
+
+    FDebugProgress Progress;
+    int32* Counts[] = { &Progress.Kills, &Progress.MatchesPlayed, &Progress.Wins };
+    if (Args.Num() != UE_ARRAY_COUNT(Counts))
+    {
+        UE_LOG(LogDDUnlocks, Warning, TEXT("Usage: DD.SetProgress <Kills> <MatchesPlayed> <Wins> or DD.SetProgress reset"));
+        return;
+    }
+
+    for (int32 Index = 0; Index < Args.Num(); ++Index)
+    {
+        const TCHAR* Value = *Args[Index];
+        TCHAR* End = nullptr;
+        const int64 Count = FCString::Strtoi64(Value, &End, 10);
+        if (End == Value || *End != TEXT('\0') || Count < 0 || Count > MAX_int32)
+        {
+            UE_LOG(LogDDUnlocks, Warning, TEXT("DD.SetProgress requires three non-negative whole numbers."));
+            return;
+        }
+        *Counts[Index] = static_cast<int32>(Count);
+    }
+
+    Unlocks->DebugProgress = Progress;
+    Unlocks->OnUnlockProfileChanged.Broadcast();
+    UE_LOG(LogDDUnlocks, Log, TEXT("DD.SetProgress: %d kills, %d matches played, %d wins."),
+        Progress.Kills, Progress.MatchesPlayed, Progress.Wins);
+}
+#endif
 
 namespace
 {
@@ -86,6 +139,19 @@ TArray<FDDCosmeticUnlockRule> UDDUnlockSubsystem::GetUnlockRules() const
 
 int32 UDDUnlockSubsystem::GetProgress(EDDUnlockStat Stat)
 {
+#if !UE_BUILD_SHIPPING
+    if (DebugProgress.IsSet() && IsPIE())
+    {
+        switch (Stat)
+        {
+        case EDDUnlockStat::Kills: return DebugProgress->Kills;
+        case EDDUnlockStat::Wins: return DebugProgress->Wins;
+        case EDDUnlockStat::MatchesPlayed: return DebugProgress->MatchesPlayed;
+        default: return 0;
+        }
+    }
+#endif
+
     const UDDUnlockSaveGame* Save = GetProfile();
     if (!Save) return 0;
 

@@ -158,13 +158,19 @@ void UDDEquipmentPopupWidget::RefreshProgressText()
 		Unlocks ? Unlocks->GetProgress(EDDUnlockStat::MatchesPlayed) : 0));
 }
 
+void UDDEquipmentPopupWidget::HandleUnlockProfileChanged()
+{
+	RefreshProgressText();
+	RefreshCards();
+}
+
 void UDDEquipmentPopupWidget::BindData()
 {
 	Super::BindData();
 	if (UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(GetOwningLocalPlayer()))
 	{
 		BoundUnlocks = Unlocks;
-		Unlocks->OnUnlockProfileChanged.AddUniqueDynamic(this, &ThisClass::RefreshProgressText);
+		Unlocks->OnUnlockProfileChanged.AddUniqueDynamic(this, &ThisClass::HandleUnlockProfileChanged);
 	}
 	RefreshProgressText();
 
@@ -187,7 +193,7 @@ void UDDEquipmentPopupWidget::UnbindData()
 {
 	if (UDDUnlockSubsystem* Unlocks = BoundUnlocks.Get())
 	{
-		Unlocks->OnUnlockProfileChanged.RemoveDynamic(this, &ThisClass::RefreshProgressText);
+		Unlocks->OnUnlockProfileChanged.RemoveDynamic(this, &ThisClass::HandleUnlockProfileChanged);
 	}
 	BoundUnlocks.Reset();
 

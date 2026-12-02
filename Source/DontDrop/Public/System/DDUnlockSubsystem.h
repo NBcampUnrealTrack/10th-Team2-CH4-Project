@@ -49,6 +49,10 @@ class DONTDROP_API UDDUnlockSubsystem : public ULocalPlayerSubsystem
     GENERATED_BODY()
 
 public:
+#if !UE_BUILD_SHIPPING
+    static void SetDebugProgressFromConsole(const TArray<FString>& Args, UWorld* World);
+#endif
+
     static int32 GetRequiredWeaponMatches(FName WeaponId);
     static bool CanSelectWeapon(const APlayerController* Player, FName WeaponId);
     static int32 GetRequiredFaceKills(int32 FaceIndex);
@@ -85,4 +89,15 @@ private:
     TObjectPtr<UDDUnlockSaveGame> Profile;
 
     bool bLoadAttempted = false;
+
+#if !UE_BUILD_SHIPPING
+    struct FDebugProgress
+    {
+        int32 Kills = 0;
+        int32 MatchesPlayed = 0;
+        int32 Wins = 0;
+    };
+
+    TOptional<FDebugProgress> DebugProgress;
+#endif
 };
