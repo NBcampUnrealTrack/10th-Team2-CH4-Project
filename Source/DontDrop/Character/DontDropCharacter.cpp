@@ -23,6 +23,11 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
 
+namespace
+{
+    constexpr float ChargeViewBlendDuration = 0.25f;
+}
+
 void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 {
 	// Kill Z may destroy the pawn before the next FallDetector timer fires.
@@ -718,7 +723,20 @@ bool ADontDropCharacter::GetLastHitInfo(APlayerState*& OutAttacker, double& OutS
 void ADontDropCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    ChargeViewBlendRemaining = FMath::Max(0.f, ChargeViewBlendRemaining - DeltaSeconds);
     UpdateChargeMovement(DeltaSeconds);
+}
+
+FRotator ADontDropCharacter::GetViewRotation() const
+{
+    FRotator ViewRotation = Super::GetViewRotation();
+    if (ChargeViewBlendRemaining > 0.f && IsLocallyControlled())
+    {
+        const float Remaining = ChargeViewBlendRemaining / ChargeViewBlendDuration;
+        const float ViewOffset = ChargeViewStartYawOffset * FMath::SmoothStep(0.f, 1.f, Remaining);
+        ViewRotation.Yaw = FRotator::NormalizeAxis(ViewRotation.Yaw + ViewOffset);
+    }
+    return ViewRotation;
 }
 
 void ADontDropCharacter::HandleAttackMovementChanged(const FDDAttackState& State)
@@ -739,9 +757,17 @@ void ADontDropCharacter::UpdateChargeMovement(float DeltaSeconds)
         ChargeSteering = 0.f;
         if (bCharging && Controller)
         {
+            const double PreviousViewYaw = GetViewRotation().Yaw;
             ChargeCameraRotation = Controller->GetControlRotation();
             ChargeCameraRotation.Yaw = CombatComponent->GetAttackState().SwingYaw;
             ChargeCameraRotation.Roll = 0.f;
+
+            if (IsLocallyControlled())
+            {
+                // Keep the charge's control yaw immediate and blend only the camera view.
+                ChargeViewStartYawOffset = FMath::FindDeltaAngleDegrees(ChargeCameraRotation.Yaw, PreviousViewYaw);
+                ChargeViewBlendRemaining = ChargeViewBlendDuration;
+            }
         }
         HandleBlockMovementChanged(CombatComponent && CombatComponent->IsBlocking());
     }

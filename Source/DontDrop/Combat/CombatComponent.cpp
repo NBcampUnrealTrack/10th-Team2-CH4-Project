@@ -388,11 +388,12 @@ void UCombatComponent::RequestAttack()
 {
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Character->IsLocallyControlled()) { return; }
-    if (Character->HasAuthority()) { StartAttack(); }
-    else { ServerRequestAttack(); }
+    const float ViewYaw = Character->GetViewRotation().Yaw;
+    if (Character->HasAuthority()) { StartAttack(ViewYaw); }
+    else { ServerRequestAttack(ViewYaw); }
 }
 
-void UCombatComponent::ServerRequestAttack_Implementation() { StartAttack(); }
+void UCombatComponent::ServerRequestAttack_Implementation(float ViewYaw) { StartAttack(ViewYaw); }
 
 void UCombatComponent::RequestStopAttack()
 {
@@ -467,15 +468,17 @@ void UCombatComponent::OnRep_BlockState()
     OnBlockStateChanged.Broadcast(bIsBlocking);
 }
 
-void UCombatComponent::StartAttack()
+void UCombatComponent::StartAttack(float ViewYaw)
 {
     if (!GetOwner() || !GetOwner()->HasAuthority() || !CanAttack()) { return; }
     ActiveWeapon = EquippedWeapon;
     bPlayedSwingSound = false;
     NextSwingSoundTime = 0.0;
     LastSwingProgress = 0.f;
-    AttackData.SwingYaw = GetOwner()->GetActorRotation().Yaw;
-    bSpinHeld = ActiveWeapon.WeaponType == EDDWeaponType::Spin || ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield;
+    const bool bChargeShield = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield;
+    AttackData.SwingYaw = bChargeShield && FMath::IsFinite(ViewYaw)
+        ? FRotator::NormalizeAxis(ViewYaw) : GetOwner()->GetActorRotation().Yaw;
+    bSpinHeld = ActiveWeapon.WeaponType == EDDWeaponType::Spin || bChargeShield;
     bTerrainHeld = ActiveWeapon.WeaponType == EDDWeaponType::TerrainHammer;
     bTerrainStruck = false;
     HitActors.Reset();

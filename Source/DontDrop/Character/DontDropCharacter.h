@@ -118,6 +118,8 @@ private:
     void StopSteering();
     float ChargeSteering = 0.f;
     FRotator ChargeCameraRotation = FRotator::ZeroRotator;
+    float ChargeViewStartYawOffset = 0.f;
+    float ChargeViewBlendRemaining = 0.f;
     bool bChargeMovementApplied = false;
     int32 ChargeMovementAttackID = INDEX_NONE;
     float BlockMoveSpeedMultiplier = 0.1f;
@@ -157,6 +159,7 @@ private:
 
 public:
     virtual void Tick(float DeltaSeconds) override;
+    virtual FRotator GetViewRotation() const override;
 
 	/** Constructor */
 	ADontDropCharacter();

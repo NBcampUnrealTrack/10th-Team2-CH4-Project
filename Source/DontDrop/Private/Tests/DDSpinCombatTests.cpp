@@ -14,7 +14,7 @@
 struct FDDSpinTestAccess
 {
     static void Block(UCombatComponent* C) { C->SetBlocking(true); }
-    static void Start(UCombatComponent* C) { C->StartAttack(); }
+    static void Start(UCombatComponent* C) { C->StartAttack(90.f); }
     static void Stop(UCombatComponent* C) { C->ServerStopAttack_Implementation(); }
     static void Check(UCombatComponent* C) { C->UpdateAttackPhase(); if (C->AttackData.Phase == EAttackState::Active) C->PerformHitCheck(); }
 };
@@ -59,6 +59,7 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     ACharacter* Outside = Spawn(FVector(400,0,0));
     auto Durability = [](ACharacter* C) { return C->FindComponentByClass<UArmorComponent>()->CurrentDurability; };
     FDDSpinTestAccess::Start(Combat);
+    TestEqual(TEXT("Spin keeps the actor's facing direction"), Combat->GetAttackState().SwingYaw, 0.f);
     World->Tick(LEVELTICK_All, 0.04f);
     FDDSpinTestAccess::Check(Combat);
     for (ACharacter* Target : Targets) TestEqual(TEXT("Every direction takes 20 damage"), Durability(Target), 280.f);
@@ -146,6 +147,15 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Latest attacker replaces previous attacker"), VictimCombat->GetLastHitInfo(Recorded, HitTime) && Recorded == NewAuthor);
     NewAuthor->Destroy();
     TestFalse(TEXT("Destroyed attacker is not dereferenced"), VictimCombat->GetLastHitInfo(Recorded, HitTime));
+
+    Combat->EndAttack();
+    TestTrue(TEXT("Equip charge shield"), Combat->InitializeWeapon(TEXT("ChargeShield")));
+    for (int32 Frame = 0; Frame < 3; ++Frame) { World->Tick(LEVELTICK_All, 0.25f); }
+    PC->SetControlRotation(FRotator(-25.f, 90.f, 0.f));
+    Attacker->SetActorRotation(FRotator::ZeroRotator);
+    Combat->RequestAttack();
+    TestTrue(TEXT("Charge shield started"), Combat->GetAttackState().Phase == EAttackState::Windup);
+    TestEqual(TEXT("Charge shield starts toward the local view yaw"), Combat->GetAttackState().SwingYaw, 90.f);
     World->DestroyWorld(false);
     GEngine->DestroyWorldContext(World);
     return true;

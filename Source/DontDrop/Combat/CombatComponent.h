@@ -120,7 +120,7 @@ protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     UFUNCTION() void OnRep_WeaponID();
-    UFUNCTION(Server, Reliable) void ServerRequestAttack();
+    UFUNCTION(Server, Reliable) void ServerRequestAttack(float ViewYaw);
     UFUNCTION(Server, Reliable) void ServerStopAttack();
     UFUNCTION() void OnRep_AttackState();
     UFUNCTION(NetMulticast, Unreliable) void MulticastHitEffect(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried);
@@ -168,7 +168,7 @@ private:
 
     void CreateDefaultTablesIfMissing();
     double ServerTime() const;
-    void StartAttack();
+    void StartAttack(float ViewYaw);
     bool CanMaintainAttack() const;
     bool IsBlockingAttackFrom(const AActor* Attacker) const;
     void UpdateAttackPhase();

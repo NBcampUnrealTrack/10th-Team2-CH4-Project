@@ -20,7 +20,7 @@ protected:
 
 	// 월드 좌표 기준 낙하 높이. Pawn의 중심 Z가 이 값 이하이면 탈락 요청.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall", meta = (Units = "cm"))
-	float FallHeight = -500.0f;
+	float FallHeight = -500.0f; 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Fall")
 	bool bDetectUpperHeight = true;
 	// Absolute world-space Z of the pawn center, matching FallHeight's coordinate system.
