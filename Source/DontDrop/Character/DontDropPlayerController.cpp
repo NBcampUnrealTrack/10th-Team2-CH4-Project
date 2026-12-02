@@ -79,6 +79,11 @@ void ADontDropPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 
 void ADontDropPlayerController::InitializeEquipment(FName WeaponID, FName ArmorID)
 {
+    if (IsLocalController() && !UDDUnlockSubsystem::CanSelectWeapon(this, WeaponID))
+    {
+        OnInitializeEquipmentResult.Broadcast(WeaponID, ArmorID, EDDLobbyWeaponResult::WeaponLocked);
+        return;
+    }
     if (IsLocalController() || HasAuthority()) ServerInitializeEquipment(WeaponID, ArmorID);
 }
 
@@ -102,6 +107,11 @@ void ADontDropPlayerController::ClientInitializeEquipmentResult_Implementation(F
 
 void ADontDropPlayerController::RequestLobbyWeaponSelection(FName NewWeaponID)
 {
+    if (IsLocalController() && !UDDUnlockSubsystem::CanSelectWeapon(this, NewWeaponID))
+    {
+        OnLobbyWeaponSelectionResult.Broadcast(NewWeaponID, EDDLobbyWeaponResult::WeaponLocked);
+        return;
+    }
     if (IsLocalController() || HasAuthority()) ServerSelectLobbyWeapon(NewWeaponID);
 }
 

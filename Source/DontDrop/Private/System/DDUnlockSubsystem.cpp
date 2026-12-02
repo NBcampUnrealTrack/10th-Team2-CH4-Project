@@ -2,6 +2,7 @@
 
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "System/DDUnlockSaveGame.h"
 
@@ -32,6 +33,33 @@ namespace
             return Rule.ItemId == ItemId;
         });
     }
+}
+
+int32 UDDUnlockSubsystem::GetRequiredWeaponWins(FName WeaponId)
+{
+    static const TMap<FName, int32> RequiredWins = {
+        { TEXT("Bat"), 0 },
+        { TEXT("WoodHammer"), 1 },
+        { TEXT("ToyHammer"), 3 },
+        { TEXT("Unarmed"), 5 },
+        { TEXT("ChargeShield"), 10 },
+        { TEXT("TerrainHammer"), 15 },
+        { TEXT("Glove"), 20 },
+    };
+
+    const int32* Wins = RequiredWins.Find(WeaponId);
+    return Wins ? *Wins : INDEX_NONE;
+}
+
+bool UDDUnlockSubsystem::CanSelectWeapon(const APlayerController* Player, FName WeaponId)
+{
+    const int32 RequiredWins = GetRequiredWeaponWins(WeaponId);
+    if (RequiredWins == INDEX_NONE) return false;
+    if (RequiredWins == 0) return true;
+
+    UDDUnlockSubsystem* Unlocks = ULocalPlayer::GetSubsystem<UDDUnlockSubsystem>(
+        Player ? Player->GetLocalPlayer() : nullptr);
+    return Unlocks && Unlocks->GetProgress(EDDUnlockStat::Wins) >= RequiredWins;
 }
 
 TArray<FDDCosmeticUnlockRule> UDDUnlockSubsystem::GetUnlockRules() const

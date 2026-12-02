@@ -5,6 +5,7 @@
 #include "DDUnlockSubsystem.generated.h"
 
 class ADontDropPlayerController;
+class APlayerController;
 class UDDUnlockSaveGame;
 
 UENUM(BlueprintType)
@@ -47,6 +48,9 @@ class DONTDROP_API UDDUnlockSubsystem : public ULocalPlayerSubsystem
     GENERATED_BODY()
 
 public:
+    static int32 GetRequiredWeaponWins(FName WeaponId);
+    static bool CanSelectWeapon(const APlayerController* Player, FName WeaponId);
+
     UFUNCTION(BlueprintPure, Category = "DD|Unlocks")
     TArray<FDDCosmeticUnlockRule> GetUnlockRules() const;
 

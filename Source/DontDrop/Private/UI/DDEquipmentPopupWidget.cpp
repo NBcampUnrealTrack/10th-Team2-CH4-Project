@@ -3,6 +3,7 @@
 #include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyPlayerState.h"
+#include "System/DDUnlockSubsystem.h"
 #include "Combat/DDCombatTypes.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -186,6 +187,12 @@ void UDDEquipmentPopupWidget::RefreshCards()
 	for (UDDItemCardWidget* Card : WeaponCards)
 	{
 		const FName Id = Card->GetCardData().ItemId;
+		const bool bUnlocked = UDDUnlockSubsystem::CanSelectWeapon(GetOwningPlayer(), Id);
+		Card->SetRenderOpacity(bUnlocked ? 1.f : 0.55f);
+		const int32 RequiredWins = UDDUnlockSubsystem::GetRequiredWeaponWins(Id);
+		Card->SetToolTipText(!bUnlocked && RequiredWins > 0
+			? FText::Format(LOCTEXT("WeaponWinsRequired", "누적 {0}승 달성 시 해금"), RequiredWins)
+			: FText::GetEmpty());
 		Card->SetSelected(Id == SelectedWeaponId);
 		Card->SetEquipped(Id == EquippedWeaponId);
 	}
@@ -236,6 +243,17 @@ void UDDEquipmentPopupWidget::HandleCardClicked(UDDItemCardWidget* ClickedCard)
 	const FName ClickedId = ClickedCard->GetCardData().ItemId;
 	if (WeaponCards.Contains(ClickedCard))
 	{
+		if (!UDDUnlockSubsystem::CanSelectWeapon(GetOwningPlayer(), ClickedId))
+		{
+			if (UDDUISubsystem* UISubsystem = GetUISubsystem())
+			{
+				const int32 RequiredWins = UDDUnlockSubsystem::GetRequiredWeaponWins(ClickedId);
+				UISubsystem->ShowNotice(RequiredWins > 0
+					? FText::Format(LOCTEXT("WeaponWinsRequired", "누적 {0}승 달성 시 해금"), RequiredWins)
+					: LOCTEXT("WeaponLocked", "아직 선택할 수 없는 무기예요."));
+			}
+			return;
+		}
 		SelectedWeaponId = ClickedId;
 	}
 	else if (ArmorCards.Contains(ClickedCard))
@@ -266,7 +284,7 @@ void UDDEquipmentPopupWidget::HandleConfirmClicked()
 
 	// 바로 닫지 않고 서버 결과를 기다린다 → 성공은 HandleEquipmentChanged, 실패는 HandleEquipmentRejected
 	SetWaitingForServer(true);
-	LobbyPlayerState->ServerSelectEquipment(SelectedWeaponId, SelectedArmorId);
+	LobbyPlayerState->RequestSelectEquipment(SelectedWeaponId, SelectedArmorId);
 }
 
 void UDDEquipmentPopupWidget::HandleEquipmentChanged()
@@ -291,6 +309,9 @@ void UDDEquipmentPopupWidget::HandleEquipmentRejected(EDDEquipRejectReason Reaso
 	FText Message;
 	switch (Reason)
 	{
+	case EDDEquipRejectReason::WeaponLocked:
+		Message = LOCTEXT("WeaponLocked", "아직 선택할 수 없는 무기예요.");
+		break;
 	case EDDEquipRejectReason::Ready:
 		Message = LOCTEXT("RejectReady", "준비를 취소해야 장비를 바꿀 수 있어요");
 		break;
