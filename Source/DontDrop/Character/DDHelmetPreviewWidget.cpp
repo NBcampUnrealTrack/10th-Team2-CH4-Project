@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SButton.h"
+#include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -95,15 +96,43 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 		const auto* RootPanel = Cast<UPanelWidget>(WidgetTree->RootWidget);
 		if (!RootPanel || RootPanel->GetChildrenCount() > 0) return Super::RebuildWidget();
 	}
-	auto Buttons = SNew(SVerticalBox);
-	Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return FText::Format(NSLOCTEXT("DDHelmet","Selection","선택: {0}"), FText::FromString(HelmetLabels[SelectedIndex])); })];
-	for (int32 Index = 0; Index < 3; ++Index)
-		Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(FText::FromString(HelmetLabels[Index])).OnClicked_Lambda([this,Index]{ SelectedIndex = Index; return FReply::Handled(); })];
-	Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("표정: %s"), FaceLabels[FaceIndex])); })];
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(FaceLabels); ++Index)
-		Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(FText::FromString(FaceLabels[Index])).OnClicked_Lambda([this,Index]{ FaceIndex = Index; return FReply::Handled(); })];
-	Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(NSLOCTEXT("DDHelmet","Apply","적용")).OnClicked_Lambda([this]{ ApplySelection(); return FReply::Handled(); })];
-	Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(NSLOCTEXT("DDHelmet","Reset","기본 투구로 초기화")).OnClicked_Lambda([this]{ SelectedIndex = 0; ApplySelection(); return FReply::Handled(); })];
-	if (bStandalonePreview) Buttons->AddSlot().AutoHeight()[SNew(SButton).Text(NSLOCTEXT("DDHelmet","Close","닫기")).OnClicked_Lambda([this]{ RemoveFromParent(); return FReply::Handled(); })];
-	return SNew(SBox).Visibility(EVisibility::SelfHitTestInvisible).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(24)[SNew(SBorder).Padding(10)[Buttons]];
+	const FLinearColor Accent(0.12f, 0.78f, 0.88f);
+	auto Content = SNew(SVerticalBox);
+	Content->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
+	[
+		SNew(STextBlock).Text(NSLOCTEXT("DDHelmet","Title","캐릭터 외형"))
+		.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15)).ColorAndOpacity(Accent)
+	];
+
+	auto AddSelector = [&](FText Label, bool bHelmet)
+	{
+		auto Step = [this, bHelmet](int32 Direction)
+		{
+			const int32 Count = bHelmet ? UE_ARRAY_COUNT(HelmetLabels) : UE_ARRAY_COUNT(FaceLabels);
+			const int32 Current = bHelmet ? SelectedIndex : FaceIndex;
+			const int32 Next = (Current + Count + Direction) % Count;
+			if (bHelmet) SelectHelmet(Next);
+			else SelectFace(Next);
+			return FReply::Handled();
+		};
+		Content->AddSlot().AutoHeight().Padding(0, 4)[SNew(STextBlock).Text(Label)];
+		Content->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).ContentPadding(FMargin(9,4)).Text(FText::FromString(TEXT("◀"))).OnClicked_Lambda([Step]{return Step(-1);})]
+			+ SHorizontalBox::Slot().FillWidth(1).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 12)).Text_Lambda([this,bHelmet]{return FText::FromString(bHelmet ? HelmetLabels[SelectedIndex] : FaceLabels[FaceIndex]);})]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).ContentPadding(FMargin(9,4)).Text(FText::FromString(TEXT("▶"))).OnClicked_Lambda([Step]{return Step(1);})]
+		];
+	};
+	AddSelector(NSLOCTEXT("DDHelmet","Headwear","머리 장식"), true);
+	AddSelector(NSLOCTEXT("DDHelmet","Expression","표정"), false);
+	Content->AddSlot().AutoHeight().Padding(0,6,0,3)[SNew(SButton).HAlign(HAlign_Center).ContentPadding(6).ButtonColorAndOpacity(Accent)
+		.Text(NSLOCTEXT("DDHelmet","ApplyAppearance","외형 적용")).OnClicked_Lambda([this]{ ApplySelection(); return FReply::Handled(); })];
+	Content->AddSlot().AutoHeight()[SNew(SButton).HAlign(HAlign_Center).Text(NSLOCTEXT("DDHelmet","Reset","기본 투구로 초기화")).OnClicked_Lambda([this]{ SelectHelmet(0); ApplySelection(); return FReply::Handled(); })];
+	if (bStandalonePreview)
+		Content->AddSlot().AutoHeight().Padding(0,3)[SNew(SButton).HAlign(HAlign_Center).Text(NSLOCTEXT("DDHelmet","Close","닫기")).OnClicked_Lambda([this]{ RemoveFromParent(); return FReply::Handled(); })];
+	return SNew(SBox).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(FMargin(8))
+	[SNew(SBox).WidthOverride(204)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+	.BorderBackgroundColor(FLinearColor(.025f,.035f,.075f,.96f)).Padding(12)[Content]]];
 }
