@@ -22,6 +22,7 @@ struct FInputActionValue;
 struct FInputActionInstance;
 class UCombatComponent;
 class UKnockbackComponent;
+class UChargeMovementComponent;
 class APlayerState;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -83,6 +84,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UKnockbackComponent* KnockbackComponent = nullptr;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	UChargeMovementComponent* ChargeMovementComponent = nullptr;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* JumpAction;
@@ -113,13 +117,7 @@ private:
     void ServerApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
     UFUNCTION()
     void HandleBlockMovementChanged(bool bBlocking);
-    UFUNCTION() void HandleAttackMovementChanged(const FDDAttackState& State);
-    void UpdateChargeMovement(float DeltaSeconds);
-    void StopSteering();
-    float ChargeSteering = 0.f;
-    FRotator ChargeCameraRotation = FRotator::ZeroRotator;
-    bool bChargeMovementApplied = false;
-    int32 ChargeMovementAttackID = INDEX_NONE;
+    void HandleChargeMovementChanged();
     float BlockMoveSpeedMultiplier = 0.1f;
     float BlockAccelerationMultiplier = 0.1f;
 
@@ -156,7 +154,6 @@ private:
 	*/
 
 public:
-    virtual void Tick(float DeltaSeconds) override;
 
 	/** Constructor */
 	ADontDropCharacter();

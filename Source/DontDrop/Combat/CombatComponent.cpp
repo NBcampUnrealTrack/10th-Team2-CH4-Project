@@ -186,6 +186,7 @@ void UCombatComponent::BeginPlay()
 
 void UCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ClearTerrainWarnings();
     if (SwingTrail) { SwingTrail->DestroyComponent(); SwingTrail = nullptr; }
     if (EquippedWeaponMesh) { EquippedWeaponMesh->DestroyComponent(); EquippedWeaponMesh = nullptr; }
     Super::EndPlay(EndPlayReason);
@@ -299,12 +300,12 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
 {
     const float Values[] = { R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
-        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.AttackArcDegrees, R.TrailWidth, R.TrailLineWidth, R.TrailLifetime, R.ChargeSpeedMultiplier, R.ChargeAccelerationMultiplier, R.ChargeTurnRate, R.FullChargeTime };
+        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.AttackArcDegrees, R.TrailWidth, R.TrailLineWidth, R.TrailLifetime, R.ChargeSpeedMultiplier, R.ChargeAccelerationMultiplier, R.ChargeTurnRate, R.FullChargeTime, R.ChargeDamagePerSpeed };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
     const bool bSupportedType = R.WeaponType == EDDWeaponType::Light
         || R.WeaponType == EDDWeaponType::Heavy || R.WeaponType == EDDWeaponType::Spin
         || R.WeaponType == EDDWeaponType::Unarmed || R.WeaponType == EDDWeaponType::ChargeShield || R.WeaponType == EDDWeaponType::TerrainHammer;
-    return bSupportedType && R.ChargeSpeedMultiplier >= 1.f && R.ChargeSpeedMultiplier <= 3.f
+    return bSupportedType && R.ChargeDamagePerSpeed >= 0.f && R.ChargeSpeedMultiplier >= 1.f && R.ChargeSpeedMultiplier <= 3.f
         && R.ChargeAccelerationMultiplier >= 1.f && R.ChargeAccelerationMultiplier <= 3.f
         && R.ChargeTurnRate >= 0.f && R.ChargeTurnRate <= 180.f && R.FullChargeTime >= 0.1f
         && R.Windup >= 0 && R.ActiveTime > 0
@@ -507,6 +508,11 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         PerformHitCheck();
     }
     UpdateSwingTrail();
+    if (GetOwner()->HasAuthority() && ServerTime() >= NextTerrainWarningUpdate)
+    {
+        UpdateTerrainWarnings();
+        NextTerrainWarningUpdate = ServerTime() + 0.1;
+    }
 }
 
 bool UCombatComponent::IsBlockingAttackFrom(const AActor* Attacker) const
@@ -526,6 +532,10 @@ void UCombatComponent::PerformHitCheck()
 {
     AActor* Attacker = GetOwner();
     const int32 CheckedAttackID = AttackData.AttackID;
+    // Use server velocity at contact; jumping/falling speed adds no rush damage.
+    const float SpeedBonusDamage = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield
+        ? Attacker->GetVelocity().Size2D() * ActiveWeapon.ChargeDamagePerSpeed : 0.f;
+    const float BaseArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage + SpeedBonusDamage;
     const FVector Start = Attacker->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight);
     const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CombatHitCheck), false, Attacker);
     FCollisionObjectQueryParams Objects;
@@ -618,7 +628,7 @@ void UCombatComponent::PerformHitCheck()
         // Capture before knockback moves the target. Initial overlaps have no reliable contact point.
         const FVector ImpactLocation = Hit.bStartPenetrating || Hit.ImpactPoint.ContainsNaN()
             ? Target->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight) : FVector(Hit.ImpactPoint);
-        // A successful parry is a contact, but applies neither durability damage nor launch.
+        // The defender takes no damage or launch; shield parries reflect the incoming attack.
         bool bParried = bBlocked && TargetCombat->ParryWindowEnd >= ServerTime();
 #if !UE_BUILD_SHIPPING
         bParried |= TargetCombat->bDebugForceParry;
@@ -626,7 +636,20 @@ void UCombatComponent::PerformHitCheck()
         if (bParried)
         {
             TargetCombat->ParryWindowEnd = -1.0;
-            TargetCombat->bHasStoredParryBuff = true;
+            const bool bReflect = TargetCombat->EquippedWeapon.WeaponType == EDDWeaponType::ChargeShield;
+            TargetCombat->bHasStoredParryBuff = !bReflect;
+            // Snapshot before cancellation/delegates can change attack or equipment state.
+            const FDDWeaponRow IncomingWeapon = ActiveWeapon;
+            bool bIncomingCounter = TargetCombat->IsInCounterWindow();
+#if !UE_BUILD_SHIPPING
+            bIncomingCounter |= bDebugForceCounter;
+#endif
+            const float IncomingDamageMultiplier = (bIncomingCounter ? CounterDamageMultiplier : 1.f)
+                * (bHasStoredParryBuff ? ParryDamageMultiplier : 1.f);
+            const float IncomingArmorDamage = BaseArmorDamage * IncomingDamageMultiplier;
+            const float IncomingKnockbackMultiplier = (bIncomingCounter ? CounterKnockbackMultiplier : 1.f)
+                * (bHasStoredParryBuff ? ParryKnockbackMultiplier : 1.f);
+            if (bReflect) { bHasStoredParryBuff = false; }
             Target->ForceNetUpdate();
             ParryAttackLockedUntil = ServerTime() + TargetCombat->ParryAttackLockDuration;
             CancelAttack();
@@ -635,6 +658,11 @@ void UCombatComponent::PerformHitCheck()
             PlayConfirmedHitSound(ImpactLocation, 0.f, true);
             OnServerHitConfirmed.Broadcast(CheckedAttackID, Target, Hit);
             OnServerHitWithArmorSnapshot.Broadcast(CheckedAttackID, Target, Hit, PreHitArmor);
+            if (bReflect && IsValid(TargetCombat) && IsValid(Attacker))
+            {
+                TargetCombat->ReflectParriedAttack(this, IncomingWeapon,
+                    IncomingArmorDamage, IncomingKnockbackMultiplier);
+            }
             break;
         }
         bool bCounter = TargetCombat->IsInCounterWindow();
@@ -652,7 +680,7 @@ void UCombatComponent::PerformHitCheck()
         const float DamageMultiplier = (bBlocked ? BlockDamageMultiplier : 1.f)
             * (bCounter ? CounterDamageMultiplier : 1.f)
             * (bEnhanced ? ParryDamageMultiplier : 1.f);
-        const float ArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage * DamageMultiplier;
+        const float ArmorDamage = BaseArmorDamage * DamageMultiplier;
         if (IsValid(TargetArmor)) { TargetArmor->ApplyDurabilityDamage(ArmorDamage); }
         if (!IsValid(Target) || !IsValid(TargetCombat)) { continue; }
         const FArmorSnapshot PostHitArmor = IsValid(TargetArmor) ? TargetArmor->GetPreHitSnapshot() : PreHitArmor;
@@ -785,6 +813,7 @@ void UCombatComponent::NotifyAttackStateChanged()
     // Gameplay publishes state; animation/UI systems subscribe and choose presentation.
     UpdateAttackEffect();
     OnAttackStateChanged.Broadcast(AttackData);
+    if (GetOwner()->HasAuthority()) { UpdateTerrainWarnings(); }
 }
 
 void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried)
@@ -1085,12 +1114,12 @@ float UCombatComponent::GetTerrainChargeProgress() const
         / FMath::Max(0.1f, EquippedWeapon.FullChargeTime), 0.f, 1.f) : 0.f;
 }
 
-void UCombatComponent::DestroyForwardTerrain()
+TSet<ADDArenaZone*> UCombatComponent::FindForwardTerrainZones() const
 {
     ACharacter* Character = Cast<ACharacter>(GetOwner());
-    if (!Character || !Character->HasAuthority()) { return; }
+    if (!Character || !GetWorld()) { return {}; }
     const FVector Foot = Character->GetActorLocation() - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-    const FVector Forward = FRotator(0.f, AttackData.SwingYaw, 0.f).Vector();
+    const FVector Forward = FRotator(0.f, bTerrainHeld ? Character->GetActorRotation().Yaw : AttackData.SwingYaw, 0.f).Vector();
     FCollisionQueryParams Params(SCENE_QUERY_STAT(TerrainHammer), false, Character);
     FHitResult Underfoot;
     GetWorld()->LineTraceSingleByChannel(Underfoot, Foot + FVector(0,0,30), Foot - FVector(0,0,120), ECC_Visibility, Params);
@@ -1112,12 +1141,77 @@ void UCombatComponent::DestroyForwardTerrain()
         ADDArenaZone* Zone = Cast<ADDArenaZone>(Ground.GetActor());
         if (IsValid(Zone) && Zone != StandingZone && Zone->GetZoneData().State != EZoneState::Collapsed) { Zones.Add(Zone); }
     }
-    for (ADDArenaZone* Zone : Zones)
+    return Zones;
+}
+
+void UCombatComponent::ClearTerrainWarnings()
+{
+    for (const TWeakObjectPtr<ADDArenaZone>& Zone : WarnedTerrainZones)
     {
-        Zone->CollapseZone(); // Existing replicated collapse, collision removal and round reset.
+        if (Zone.IsValid()) { Zone->SetHammerWarning(GetOwner(), false); }
     }
+    WarnedTerrainZones.Reset();
+}
+
+void UCombatComponent::UpdateTerrainWarnings()
+{
+    if (!GetOwner()->HasAuthority()) { return; }
+    if (!bTerrainHeld || !IsTerrainCharging() || !CanMaintainAttack())
+    {
+        ClearTerrainWarnings();
+        return;
+    }
+    const TSet<ADDArenaZone*> CurrentZones = FindForwardTerrainZones();
+    for (const TWeakObjectPtr<ADDArenaZone>& Zone : WarnedTerrainZones)
+    {
+        if (Zone.IsValid() && !CurrentZones.Contains(Zone.Get())) { Zone->SetHammerWarning(GetOwner(), false); }
+    }
+    WarnedTerrainZones.Reset();
+    for (ADDArenaZone* Zone : CurrentZones)
+    {
+        Zone->SetHammerWarning(GetOwner(), true);
+        WarnedTerrainZones.Add(Zone);
+    }
+}
+
+void UCombatComponent::DestroyForwardTerrain()
+{
+    ACharacter* Character = Cast<ACharacter>(GetOwner());
+    if (!Character || !Character->HasAuthority()) { return; }
+    const TSet<ADDArenaZone*> Zones = FindForwardTerrainZones();
+    ClearTerrainWarnings();
+    for (ADDArenaZone* Zone : Zones) { Zone->CollapseZone(); }
     if (!Zones.IsEmpty())
     {
-        PlayConfirmedHitSound(Foot + Forward * FMath::Min(100.f, Range), ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage, false);
+        PlayConfirmedHitSound(Character->GetActorLocation(), ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage, false);
     }
+}
+
+void UCombatComponent::ReflectParriedAttack(UCombatComponent* IncomingCombat, const FDDWeaponRow& IncomingWeapon,
+    float ArmorDamage, float KnockbackMultiplier)
+{
+    ACharacter* Reflector = Cast<ACharacter>(GetOwner());
+    ACharacter* Attacker = IncomingCombat ? Cast<ACharacter>(IncomingCombat->GetOwner()) : nullptr;
+    if (!Reflector || !Reflector->HasAuthority() || !Attacker || !IncomingCombat->CanMaintainAttack()) { return; }
+    UArmorComponent* Armor = Attacker->FindComponentByClass<UArmorComponent>();
+    const FArmorSnapshot Before = Armor ? Armor->GetPreHitSnapshot() : FArmorSnapshot{};
+    IncomingCombat->RecordLastHit(Reflector->GetPlayerState());
+    const FVector Impact = Attacker->GetActorLocation() + FVector(0, 0, IncomingWeapon.TraceHeight);
+    if (Armor)
+    {
+        Armor->ApplyDurabilityDamage(ArmorDamage);
+    }
+    if (!IsValid(Attacker) || !IsValid(IncomingCombat)) { return; }
+    const FArmorSnapshot After = IsValid(Armor) ? Armor->GetPreHitSnapshot() : Before;
+    if (UKnockbackComponent* Knockback = Attacker->FindComponentByClass<UKnockbackComponent>())
+    {
+        const float WeightMultiplier = 1.f / (1.f + FMath::Max(0.f, Before.CurrentWeight) / KnockbackWeightReference);
+        Knockback->ApplyKnockback(Knockback->CalculateKnockbackDirection(Reflector->GetActorLocation()),
+            IncomingWeapon.HorizontalKnockback * KnockbackMultiplier * WeightMultiplier,
+            IncomingWeapon.VerticalKnockback * KnockbackMultiplier * WeightMultiplier);
+    }
+    const float Lost = FMath::Max(0.f, Before.CurrentDurability - After.CurrentDurability)
+        + FMath::Max(0.f, After.BodyAccumulatedDamage - Before.BodyAccumulatedDamage);
+    MulticastHitEffect(Impact, false, HitEffectScaling.Evaluate(Lost, After.RemainingParts.Num() < Before.RemainingParts.Num()), false);
+    PlayConfirmedHitSound(Impact, Lost, false);
 }

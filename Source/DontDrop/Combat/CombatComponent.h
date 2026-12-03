@@ -7,6 +7,7 @@
 #include "CombatComponent.generated.h"
 
 class ACharacter;
+class ADDArenaZone;
 class APlayerState;
 class UNiagaraSystem;
 class USoundBase;
@@ -64,7 +65,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01")) float CombatEffectScale = 1.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") FDDHitEffectScaleSettings HitEffectScaling;
 
-    // Multiplicative bonuses: counter + stored parry = x4 damage, x2.25 knockback.
+    // Non-shield parries store a bonus; ChargeShield instead reflects incoming damage/knockback.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float CounterDamageMultiplier = 2.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float ParryDamageMultiplier = 2.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float CounterKnockbackMultiplier = 1.5f;
@@ -156,11 +157,18 @@ private:
     double NextParryTime = 0.0;
     UPROPERTY(Replicated) double ParryAttackLockedUntil = 0.0;
     void ResetSpecialCombatState();
+    void ReflectParriedAttack(UCombatComponent* IncomingCombat, const FDDWeaponRow& IncomingWeapon,
+        float ArmorDamage, float KnockbackMultiplier);
     TSet<TWeakObjectPtr<AActor>> HitActors;
     bool bSpinHeld = false; // Held spin or shield rush.
     bool bTerrainHeld = false;
     bool bTerrainStruck = false;
     void DestroyForwardTerrain();
+    TSet<ADDArenaZone*> FindForwardTerrainZones() const;
+    void UpdateTerrainWarnings();
+    void ClearTerrainWarnings();
+    TSet<TWeakObjectPtr<ADDArenaZone>> WarnedTerrainZones;
+    double NextTerrainWarningUpdate = 0.0;
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
     float LastSwingProgress = 0.f;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
