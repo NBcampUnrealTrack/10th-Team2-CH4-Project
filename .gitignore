@@ -25,3 +25,7 @@ Saved/
 
 # Assets shared separately from Git
 
+
+# Tripo 생성 입력/결과 (원본 GLB는 레포에 넣지 않음)
+tools/tripo/input/
+tools/tripo/out/

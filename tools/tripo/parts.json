@@ -1,0 +1,73 @@
+{
+  "defaults": {
+    "model": "v3.1-20260211",
+    "texture": true,
+    "pbr": true,
+    "texture_quality": "standard",
+    "smart_low_poly": true
+  },
+  "stylePrompt": "Stylized low-poly game asset, chunky simple shapes, clean hand-crafted topology, flat painted colors, toy-like proportions, made to be worn by a stylized cartoon character in A-pose.",
+  "negativePrompt": "realistic, photoreal, high-frequency detail, noise, tiny details, text, logo, human body, character, base, pedestal",
+  "parts": {
+    "body": {
+      "mode": "multiview",
+      "note": "현재 몸 스크린샷으로 스타일 유지",
+      "views": { "front": "input/body/front.png", "left": "input/body/left.png", "back": "input/body/back.png" },
+      "options": { "face_limit": 8000 }
+    },
+    "armorA_helmet": {
+      "mode": "text",
+      "note": "세트 A: 둥근 판금 기사풍",
+      "prompt": "Armor set A helmet only: rounded knight great-helm, smooth bulbous steel dome, wide horizontal visor slit, small raised crest ridge on top, thick rolled rim at the neck, steel shell with gold trim bands. Hollow inside, sized to fit over a cartoon head.",
+      "options": { "face_limit": 4000 }
+    },
+    "armorA_chest": {
+      "mode": "text",
+      "note": "세트 A: 가슴판 + 양쪽 어깨/팔 보호대 한 덩어리",
+      "prompt": "Armor set A torso piece only: rounded knight breastplate and backplate with big dome pauldrons and segmented upper-arm and forearm guards on both arms, arms angled down about 45 degrees like an A-pose, steel shell with gold trim bands and round rivets. Hollow inside, no body.",
+      "options": { "face_limit": 5000 }
+    },
+    "armorA_legs": {
+      "mode": "text",
+      "note": "세트 A: 양다리 보호대",
+      "prompt": "Armor set A leg armor only: rounded knight tassets on the hips, thigh plates, big round knee cops and greaves with chunky sabatons on both legs, legs slightly apart, steel shell with gold trim bands. Hollow inside, no body.",
+      "options": { "face_limit": 5000 }
+    },
+    "armorB_helmet": {
+      "mode": "text",
+      "note": "세트 B: 가죽 + 금속 장식 모험가풍",
+      "prompt": "Armor set B helmet only: padded leather adventurer cap-helmet with a riveted metal brow band, short cheek flaps, small metal nose guard and a short feather plume on one side, brown leather with brass fittings. Hollow inside, sized to fit over a cartoon head.",
+      "options": { "face_limit": 3500 }
+    },
+    "armorB_chest": {
+      "mode": "text",
+      "note": "세트 B: 가죽 조끼 + 팔 보호대",
+      "prompt": "Armor set B torso piece only: layered leather jerkin with a brass-buckled cross strap, small leather shoulder pads with metal studs, leather bracers on both forearms, arms angled down about 45 degrees like an A-pose, brown leather with brass fittings. Hollow inside, no body.",
+      "options": { "face_limit": 4500 }
+    },
+    "armorB_legs": {
+      "mode": "text",
+      "note": "세트 B: 가죽 바지 보호대 + 부츠",
+      "prompt": "Armor set B leg armor only: leather belt with pouches and short leather tassets, quilted thigh wraps, metal-capped knee pads and tall leather boots with brass buckles on both legs, legs slightly apart, brown leather with brass fittings. Hollow inside, no body.",
+      "options": { "face_limit": 4500 }
+    },
+    "crown": {
+      "mode": "multiview",
+      "note": "현재 왕관 스크린샷으로 스타일 유지",
+      "views": { "front": "input/crown/front.png", "left": "input/crown/left.png", "back": "input/crown/back.png" },
+      "options": { "face_limit": 2000 }
+    },
+    "fedora": {
+      "mode": "multiview",
+      "note": "현재 페도라 스크린샷으로 스타일 유지",
+      "views": { "front": "input/fedora/front.png", "left": "input/fedora/left.png", "back": "input/fedora/back.png" },
+      "options": { "face_limit": 2000 }
+    },
+    "face_neutral": {
+      "mode": "image",
+      "note": "현재 기본 얼굴 정면 스크린샷 (맨 마지막에 진행)",
+      "image": "input/face_neutral/front.png",
+      "options": { "face_limit": 3000 }
+    }
+  }
+}
