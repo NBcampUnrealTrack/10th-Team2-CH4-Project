@@ -176,8 +176,7 @@ protected:
 protected:
 
 	// 남아 있는 방어구 외형 표시
-	UPROPERTY() TObjectPtr<UMaterialInterface> LightArmorShell;
-	UPROPERTY() TObjectPtr<UMaterialInterface> HeavyArmorShell;
+	// 방어구 색은 방어구 데이터 테이블(FDDArmorRow의 Appearance 항목)에서 읽습니다.
 	FName AppliedArmorColorID;
 	void RefreshArmorColor();
 	void UpdateArmorAppearance(const TArray<EDDArmorPart>& RemainingParts);
