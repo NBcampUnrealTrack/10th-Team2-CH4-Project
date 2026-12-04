@@ -355,6 +355,8 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 			USkeletalMesh* PartMesh = Meshes[MeshIndex];
 			if (PartComponent->GetSkeletalMeshAsset() != PartMesh)
 			{
+				// 이전 메시에 적용한 방어구 색 머티리얼이 새 메시에 남지 않게 지웁니다.
+				PartComponent->EmptyOverrideMaterials();
 				PartComponent->SetSkeletalMesh(PartMesh);
 				PartComponent->SetLeaderPoseComponent(BodyComponent, true);
 			}
