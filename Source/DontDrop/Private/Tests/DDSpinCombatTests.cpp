@@ -53,29 +53,36 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     APlayerState* HitAuthor = World->SpawnActor<APlayerState>();
     Attacker->SetPlayerState(HitAuthor);
     UCombatComponent* Combat = Attacker->FindComponentByClass<UCombatComponent>();
+    // Derive expectations from the equipped spin row so weapon balance changes do not break the test.
+    // Damage mirrors CombatComponent: HorizontalKnockback / KnockbackSpeedPerArmorDamage (10).
+    const FDDWeaponRow Spin = Combat->GetWeaponData();
+    TestTrue(TEXT("Spin weapon equipped"), Spin.WeaponType == EDDWeaponType::Spin);
+    const float SpinDamage = Spin.HorizontalKnockback / 10.f;
+    const float Dist = Spin.Range; // Target capsule surface sits inside the overlap sphere.
+    const float Full = 300.f;
     TArray<ACharacter*> Targets;
-    for (FVector P : { FVector(120,0,0), FVector(-120,0,0), FVector(0,120,0), FVector(0,-120,0) })
+    for (FVector P : { FVector(Dist,0,0), FVector(-Dist,0,0), FVector(0,Dist,0), FVector(0,-Dist,0) })
         Targets.Add(Spawn(P));
-    ACharacter* Outside = Spawn(FVector(400,0,0));
+    ACharacter* Outside = Spawn(FVector(Dist + 400.f,0,0));
     auto Durability = [](ACharacter* C) { return C->FindComponentByClass<UArmorComponent>()->CurrentDurability; };
     FDDSpinTestAccess::Start(Combat);
     TestEqual(TEXT("Spin keeps the actor's facing direction"), Combat->GetAttackState().SwingYaw, 0.f);
     World->Tick(LEVELTICK_All, 0.04f);
     FDDSpinTestAccess::Check(Combat);
-    for (ACharacter* Target : Targets) TestEqual(TEXT("Every direction takes 20 damage"), Durability(Target), 280.f);
+    for (ACharacter* Target : Targets) TestEqual(TEXT("Every direction takes spin damage"), Durability(Target), Full - SpinDamage);
     APlayerState* Recorded = nullptr; double HitTime = -1;
     TestTrue(TEXT("Confirmed hit records attacker on victim"), Targets[0]->FindComponentByClass<UCombatComponent>()->GetLastHitInfo(Recorded, HitTime));
     TestTrue(TEXT("Correct attacker PlayerState recorded"), Recorded == HitAuthor);
     TestTrue(TEXT("Recorded time uses server world clock"), FMath::IsNearlyEqual(HitTime, double(World->GetTimeSeconds()), .001));
     TestFalse(TEXT("Missed target has no hit history"), Outside->FindComponentByClass<UCombatComponent>()->GetLastHitInfo(Recorded, HitTime));
     TestTrue(TEXT("Empty getter clears output values"), Recorded == nullptr && HitTime == 0.0);
-    TestEqual(TEXT("Outside range untouched"), Durability(Outside), 300.f);
-    TestEqual(TEXT("No self damage"), Durability(Attacker), 300.f);
+    TestEqual(TEXT("Outside range untouched"), Durability(Outside), Full);
+    TestEqual(TEXT("No self damage"), Durability(Attacker), Full);
     FDDSpinTestAccess::Check(Combat);
-    for (ACharacter* Target : Targets) TestEqual(TEXT("No duplicate damage in same interval"), Durability(Target), 280.f);
+    for (ACharacter* Target : Targets) TestEqual(TEXT("No duplicate damage in same interval"), Durability(Target), Full - SpinDamage);
     World->Tick(LEVELTICK_All, 0.21f);
     FDDSpinTestAccess::Check(Combat);
-    for (ACharacter* Target : Targets) TestEqual(TEXT("Held attack hits again after interval"), Durability(Target), 260.f);
+    for (ACharacter* Target : Targets) TestEqual(TEXT("Held attack hits again after interval"), Durability(Target), Full - 2.f * SpinDamage);
 
     AActor* Wall = World->SpawnActor<AActor>();
     UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
@@ -86,16 +93,16 @@ bool FDDSpinCombatTest::RunTest(const FString& Parameters)
     Box->SetCollisionResponseToAllChannels(ECR_Ignore);
     Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     Box->RegisterComponent();
-    Wall->SetActorLocation(FVector(60,0,0));
+    Wall->SetActorLocation(FVector(Dist * 0.5f,0,0));
     World->Tick(LEVELTICK_All, 0.21f);
     FDDSpinTestAccess::Check(Combat);
-    TestEqual(TEXT("Wall blocks front target"), Durability(Targets[0]), 260.f);
-    TestEqual(TEXT("Back target still hit"), Durability(Targets[1]), 240.f);
+    TestEqual(TEXT("Wall blocks front target"), Durability(Targets[0]), Full - 2.f * SpinDamage);
+    TestEqual(TEXT("Back target still hit"), Durability(Targets[1]), Full - 3.f * SpinDamage);
     FDDSpinTestAccess::Stop(Combat);
     TestTrue(TEXT("Release ends attack immediately"), Combat->GetAttackState().Phase == EAttackState::Idle);
     World->Tick(LEVELTICK_All, 0.3f);
     FDDSpinTestAccess::Check(Combat);
-    TestEqual(TEXT("No hits after release"), Durability(Targets[1]), 240.f);
+    TestEqual(TEXT("No hits after release"), Durability(Targets[1]), Full - 3.f * SpinDamage);
     FDDSpinTestAccess::Start(Combat);
     Combat->SetCombatEnabled(false);
     TestTrue(TEXT("Combat disabled cancels held attack"), Combat->GetAttackState().Phase == EAttackState::Idle);
