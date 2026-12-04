@@ -1,6 +1,7 @@
 #include "Map/DDArenaZone.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -15,6 +16,8 @@ ADDArenaZone::ADDArenaZone()
 	PlatformMesh->SetCollisionProfileName(TEXT("BlockAll"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (Cube.Succeeded()) PlatformMesh->SetStaticMesh(Cube.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> HammerWarning(TEXT("/Game/CombatVFX/M_TerrainHammerWarning.M_TerrainHammerWarning"));
+    HammerWarningMaterial = HammerWarning.Object;
 }
 
 int32 ADDArenaZone::GetRingIndex() const { return RingIndex; }
@@ -41,6 +44,8 @@ void ADDArenaZone::CollapseZone()
 void ADDArenaZone::ResetZone()
 {
 	if (!HasAuthority()) return;
+    HammerWarningSources.Reset();
+    bHammerWarning = false;
 	ZoneData = FZoneStateData();
 	ApplyZoneState();
 	ForceNetUpdate();
@@ -56,6 +61,7 @@ void ADDArenaZone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADDArenaZone, ZoneData);
+    DOREPLIFETIME(ADDArenaZone, bHammerWarning);
 }
 
 void ADDArenaZone::OnRep_ZoneData() { ApplyZoneState(); }
@@ -95,10 +101,38 @@ void ADDArenaZone::ApplyZoneState()
 		}
 		SavedCollisionModes.Reset();
 	}
-	for (int32 Slot = 0; Slot < OriginalMaterials.Num(); ++Slot)
-	{
-		PlatformMesh->SetMaterial(Slot, ZoneData.State == EZoneState::Warning && WarningMaterial
-			? WarningMaterial.Get() : OriginalMaterials[Slot].Get());
-	}
+    ApplyWarningMaterials();
 	OnZoneStateUpdated(ZoneData);
+}
+
+void ADDArenaZone::ApplyWarningMaterials()
+{
+    UMaterialInterface* Override = bHammerWarning && HammerWarningMaterial ? HammerWarningMaterial.Get()
+        : (ZoneData.State == EZoneState::Warning ? WarningMaterial.Get() : nullptr);
+    for (int32 Slot = 0; Slot < OriginalMaterials.Num(); ++Slot)
+    {
+        PlatformMesh->SetMaterial(Slot, Override ? Override : OriginalMaterials[Slot].Get());
+    }
+}
+
+void ADDArenaZone::OnRep_HammerWarning()
+{
+    // Initial property replication may arrive before BeginPlay caches the base materials.
+    if (bAppearanceCached) { ApplyWarningMaterials(); }
+}
+
+void ADDArenaZone::SetHammerWarning(AActor* Source, bool bEnabled)
+{
+    if (!HasAuthority() || !Source) { return; }
+    for (auto It = HammerWarningSources.CreateIterator(); It; ++It)
+    {
+        if (!It->IsValid()) { It.RemoveCurrent(); }
+    }
+    if (bEnabled && ZoneData.State != EZoneState::Collapsed) { HammerWarningSources.Add(Source); }
+    else { HammerWarningSources.Remove(Source); }
+    const bool bNewWarning = !HammerWarningSources.IsEmpty();
+    if (bHammerWarning == bNewWarning) { return; }
+    bHammerWarning = bNewWarning;
+    OnRep_HammerWarning();
+    ForceNetUpdate();
 }
