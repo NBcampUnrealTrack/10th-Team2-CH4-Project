@@ -9,6 +9,7 @@
 #include "DDCombatTypes.generated.h"
 
 class USoundBase;
+class UMaterialInterface;
 
 UENUM(BlueprintType)
 enum class EDDWeaponType : uint8 { Light, Heavy, Spin, Unarmed, ChargeShield, TerrainHammer };
@@ -122,6 +123,17 @@ struct DONTDROP_API FDDArmorRow : public FTableRowBase
     // 0 disables blocking hits; 360 blocks from every direction.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Defense", meta=(ClampMin="0.0", ClampMax="360.0", Units="deg"))
     float GuardAngleDegrees = 120.f;
+
+    // 방어구 외형의 M_DD_Shell 슬롯을 교체할 머티리얼입니다. 비우면 메시의 원래 머티리얼을 사용합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Appearance")
+    TObjectPtr<UMaterialInterface> ShellMaterial = nullptr;
+
+    // ArmorTint 벡터 파라미터가 있는 방어구 머티리얼에 ShellTint 색을 적용합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Appearance")
+    bool bApplyShellTint = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Appearance", meta=(EditCondition="bApplyShellTint"))
+    FLinearColor ShellTint = FLinearColor::White;
 };
 
 USTRUCT(BlueprintType)
