@@ -22,6 +22,7 @@ struct FInputActionValue;
 struct FInputActionInstance;
 class UCombatComponent;
 class UKnockbackComponent;
+class UChargeMovementComponent;
 class APlayerState;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -83,6 +84,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cobat")
 	UKnockbackComponent* KnockbackComponent = nullptr;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	UChargeMovementComponent* ChargeMovementComponent = nullptr;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* JumpAction;
@@ -113,6 +117,7 @@ private:
     void ServerApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
     UFUNCTION()
     void HandleBlockMovementChanged(bool bBlocking);
+    void HandleChargeMovementChanged();
     float BlockMoveSpeedMultiplier = 0.1f;
     float BlockAccelerationMultiplier = 0.1f;
 
@@ -149,6 +154,7 @@ private:
 	*/
 
 public:
+    virtual FRotator GetViewRotation() const override;
 
 	/** Constructor */
 	ADontDropCharacter();
@@ -158,7 +164,10 @@ public:
     virtual bool InitializeCombatEquipment_Implementation(FName WeaponID, FName ArmorID) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     UFUNCTION(BlueprintCallable, Category="Appearance")
-    void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);	
+    void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+    bool CanSelectHelmet(int32 Index) const;
+    bool CanSelectFace(int32 Index) const;
+	const TArray<FCharacterAppearanceSelection>& GetAppearanceSelections() const { return AppearanceSelections; }	
 
 protected:
 

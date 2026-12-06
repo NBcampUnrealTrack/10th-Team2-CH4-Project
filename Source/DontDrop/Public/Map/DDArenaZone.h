@@ -22,6 +22,8 @@ public:
 	void BeginWarning(float CollapseServerTime);
 	void CollapseZone();
 	void ResetZone();
+	void SetHammerWarning(AActor* Source, bool bEnabled);
+	bool HasHammerWarning() const { return bHammerWarning; }
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
@@ -34,6 +36,8 @@ protected:
 	// Optional warning material, applied to all material slots.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena")
 	TObjectPtr<UMaterialInterface> WarningMaterial;
+    UPROPERTY(EditDefaultsOnly, Category="Arena|Hammer Warning")
+    TObjectPtr<UMaterialInterface> HammerWarningMaterial;
 	UFUNCTION(BlueprintImplementableEvent, Category = "Arena")
 	void OnZoneStateUpdated(const FZoneStateData& Data);
 
@@ -48,4 +52,8 @@ private:
 	UFUNCTION()
 	void OnRep_ZoneData();
 	void ApplyZoneState();
+    void ApplyWarningMaterials();
+    UFUNCTION() void OnRep_HammerWarning();
+    UPROPERTY(ReplicatedUsing=OnRep_HammerWarning) bool bHammerWarning = false;
+    TSet<TWeakObjectPtr<AActor>> HammerWarningSources;
 };

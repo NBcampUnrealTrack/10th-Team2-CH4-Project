@@ -48,6 +48,21 @@ FVector ADDHexArenaBuilder::GetCellOffset(int32 Q, int32 R) const
 	return CellLocation(Q, R, HexRadius, Gap);
 }
 
+void ADDHexArenaBuilder::BuildLayout(TMap<FIntPoint, int32>& CellRings) const
+{
+	for (int32 Q = -RingCount; Q <= RingCount; ++Q)
+	{
+		for (int32 R = -RingCount; R <= RingCount; ++R)
+		{
+			const int32 Distance = CellDistance(Q, R);
+			if (Distance <= RingCount)
+			{
+				CellRings.Add(FIntPoint(Q, R), RingCount - Distance);
+			}
+		}
+	}
+}
+
 bool ADDHexArenaBuilder::IsLayoutValid() const
 {
 	return FMath::IsFinite(HexRadius) && HexRadius >= 1.f;
@@ -77,39 +92,36 @@ void ADDHexArenaBuilder::GeneratePlatforms()
 		UE_LOG(LogDDHexArena, Warning, TEXT("Choose a hex mesh (or hex ArenaZone BP), valid positive scale/radius and 0-20 rings. Existing tiles were kept."));
 		return;
 	}
-	const FScopedTransaction Transaction(NSLOCTEXT("DDHexArena", "Generate", "Generate hex arena platforms"));
+	TMap<FIntPoint, int32> CellRings;
+	BuildLayout(CellRings);
+	const FScopedTransaction Transaction(NSLOCTEXT("DDHexArena", "Generate", "Generate arena platforms"));
 	Modify();
 	ClearOwnedPlatforms();
-	for (int32 Q = -RingCount; Q <= RingCount; ++Q)
+	for (const TPair<FIntPoint, int32>& Cell : CellRings)
 	{
-		for (int32 R = -RingCount; R <= RingCount; ++R)
-		{
-			const int32 Distance = CellDistance(Q, R);
-			if (Distance > RingCount) continue;
-			const FTransform TileTransform(
-				GetActorQuat() * FRotator(0.f, MeshYawOffset, 0.f).Quaternion(),
-				GetActorTransform().TransformPosition(GetCellOffset(Q, R)),
-				GetActorScale3D() * PlatformScale);
-			FActorSpawnParameters Params;
-			Params.Owner = this;
-			Params.OverrideLevel = GetLevel();
-			Params.ObjectFlags |= RF_Transactional;
-			Params.bDeferConstruction = true;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			ADDArenaZone* Zone = GetWorld()->SpawnActor<ADDArenaZone>(PlatformClass, TileTransform, Params);
-			if (!Zone) continue;
-			Zone->RingIndex = RingCount - Distance;
-			Zone->FinishSpawning(TileTransform);
-			Zone->Modify();
-			Zone->RingIndex = RingCount - Distance;
-			if (HexMesh) Zone->PlatformMesh->SetStaticMesh(HexMesh);
-			Zone->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
-			Zone->SetActorLabel(FString::Printf(TEXT("Hex_%d_%d_Ring%d"), Q, R, Zone->RingIndex));
-			Zone->MarkPackageDirty();
-			GeneratedPlatforms.Add(Zone);
-		}
+		const FTransform TileTransform(
+			GetActorQuat() * FRotator(0.f, MeshYawOffset, 0.f).Quaternion(),
+			GetActorTransform().TransformPosition(GetCellOffset(Cell.Key.X, Cell.Key.Y)),
+			GetActorScale3D() * PlatformScale);
+		FActorSpawnParameters Params;
+		Params.Owner = this;
+		Params.OverrideLevel = GetLevel();
+		Params.ObjectFlags |= RF_Transactional;
+		Params.bDeferConstruction = true;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ADDArenaZone* Zone = GetWorld()->SpawnActor<ADDArenaZone>(PlatformClass, TileTransform, Params);
+		if (!Zone) continue;
+		Zone->RingIndex = Cell.Value;
+		Zone->FinishSpawning(TileTransform);
+		Zone->Modify();
+		Zone->RingIndex = Cell.Value;
+		if (HexMesh) Zone->PlatformMesh->SetStaticMesh(HexMesh);
+		Zone->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+		Zone->SetActorLabel(FString::Printf(TEXT("Hex_%d_%d_Ring%d"), Cell.Key.X, Cell.Key.Y, Zone->RingIndex));
+		Zone->MarkPackageDirty();
+		GeneratedPlatforms.Add(Zone);
 	}
 	MarkPackageDirty();
-	UE_LOG(LogDDHexArena, Display, TEXT("Generated %d hex platforms. Outer ring = 0, center = %d. Save the level."), GeneratedPlatforms.Num(), RingCount);
+	UE_LOG(LogDDHexArena, Display, TEXT("%s generated %d arena platforms. Save the level."), *GetName(), GeneratedPlatforms.Num());
 #endif
 }

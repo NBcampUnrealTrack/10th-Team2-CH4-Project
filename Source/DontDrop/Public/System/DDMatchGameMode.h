@@ -25,6 +25,7 @@ public:
 	void ReportPlayerReady(APlayerController* Player, APawn* ReadyPawn);
 	void UpdateSpectatorView(APlayerController* Viewer, bool bNext = false);
 	bool IsParticipantAlive(const APlayerState* Player) const;
+	void OnArenaShrinkCompleted(const ADDArenaManager* CompletedArena, int32 RoundId);
 
 	// 초기화된 경기장 등록. 유효하지 않거나 경기 진행 중 교체 요청이면 false.
 	bool RegisterArena(ADDArenaManager* InArena);
@@ -96,6 +97,7 @@ private:
 	TSet<int32> AliveParticipants;
 	TMap<int32, EEliminationReason> PendingEliminations;
 	FTimerHandle EliminationTimer;
+	FTimerHandle ShrinkDrawTimer;
 	FTimerHandle PIEStartTimer;
 	FTimerHandle IntroTimer;
 	void BeginIntro();
@@ -118,6 +120,8 @@ private:
 	void BeginRound();
 	void ProcessPendingEliminations();
 	void EvaluateSoloResult();
+	void HandleShrinkDrawTimeout();
+	void FinishSoloRound(bool bDraw);
 	void EvaluateTeamResult();
 	void FinishRound(const FMatchResult& InResult);
 	void ReturnToLobby();

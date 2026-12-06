@@ -69,6 +69,9 @@ protected:
 
 private:
     friend class ADDLobbyGameMode;
+    friend class ADDMatchGameMode;
+    UFUNCTION(Client, Reliable)
+    void ClientRecordUnlockResult(const FGuid& MatchId, int32 Kills, bool bWon);
     UPROPERTY(Replicated)
     FName SelectedLobbyWeaponID;
     UPROPERTY(Replicated)

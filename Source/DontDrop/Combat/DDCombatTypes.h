@@ -11,7 +11,7 @@
 class USoundBase;
 
 UENUM(BlueprintType)
-enum class EDDWeaponType : uint8 { Light, Heavy, Spin };
+enum class EDDWeaponType : uint8 { Light, Heavy, Spin, Unarmed, ChargeShield, TerrainHammer };
 
 UENUM(BlueprintType)
 enum class EDDArmorType : uint8 { Light, Medium, Heavy, Unarmored };
@@ -88,6 +88,12 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float SwingSoundVolume = 0.5f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.25", ClampMax="4")) float SwingSoundPitch = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.1", Units="s")) float SpinSwingSoundInterval = 0.35f;
+    // Additional armor damage per cm/s of actual horizontal rush velocity.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0")) float ChargeDamagePerSpeed = 0.05f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="1", ClampMax="3")) float ChargeSpeedMultiplier = 1.2f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="1", ClampMax="3")) float ChargeAccelerationMultiplier = 1.25f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0", ClampMax="180", Units="deg/s")) float ChargeTurnRate = 55.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0.1", Units="s")) float FullChargeTime = 2.f;
     // Retained for existing weapon DataTable rows.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float BaseKnockbackMultiplier = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") TObjectPtr<UAnimMontage> AttackMontage = nullptr;

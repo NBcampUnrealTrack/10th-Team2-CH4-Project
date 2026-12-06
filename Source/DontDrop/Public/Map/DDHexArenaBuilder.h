@@ -41,6 +41,7 @@ public:
 	static FVector CellLocation(int32 Q, int32 R, float Radius, float EdgeGap);
 	static int32 CellDistance(int32 Q, int32 R);
 protected:
+	virtual void BuildLayout(TMap<FIntPoint, int32>& CellRings) const;
 	virtual FVector GetCellOffset(int32 Q, int32 R) const;
 	virtual bool IsLayoutValid() const;
 private:

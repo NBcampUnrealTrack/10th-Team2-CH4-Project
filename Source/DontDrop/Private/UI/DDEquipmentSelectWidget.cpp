@@ -1,8 +1,9 @@
-﻿#include "UI/DDEquipmentSelectWidget.h"
+#include "UI/DDEquipmentSelectWidget.h"
 #include "UI/DDEquipmentCardWidget.h"
 #include "UI/DDUISubsystem.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyPlayerState.h"
+#include "System/DDUnlockSubsystem.h"
 #include "Components/Button.h"
 #include "Components/PanelWidget.h"
 #include "Engine/DataTable.h"
@@ -80,6 +81,7 @@ void UDDEquipmentSelectWidget::RefreshSelection()
 {
     for (UDDEquipmentCardWidget* Card : WeaponCards)
     {
+        Card->SetIsEnabled(UDDUnlockSubsystem::CanSelectWeapon(GetOwningPlayer(), Card->GetEquipmentId()));
         Card->SetSelected(Card->GetEquipmentId() == SelectedWeaponId);
     }
     for (UDDEquipmentCardWidget* Card : ArmorCards)
@@ -90,6 +92,7 @@ void UDDEquipmentSelectWidget::RefreshSelection()
 
 void UDDEquipmentSelectWidget::HandleWeaponCardClicked(UDDEquipmentCardWidget* Card)
 {
+    if (!UDDUnlockSubsystem::CanSelectWeapon(GetOwningPlayer(), Card->GetEquipmentId())) return;
     SelectedWeaponId = Card->GetEquipmentId();
     RefreshSelection();
 }
@@ -104,7 +107,7 @@ void UDDEquipmentSelectWidget::HandleConfirmClicked()
 {
     if (ADDLobbyPlayerState* LobbyPlayerState = GetOwningPlayerState<ADDLobbyPlayerState>())
     {
-        LobbyPlayerState->ServerSelectEquipment(SelectedWeaponId, SelectedArmorId);
+        LobbyPlayerState->RequestSelectEquipment(SelectedWeaponId, SelectedArmorId);
     }
     HandleCloseClicked();
 }

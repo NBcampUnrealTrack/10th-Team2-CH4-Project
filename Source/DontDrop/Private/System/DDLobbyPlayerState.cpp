@@ -1,7 +1,9 @@
 ﻿#include "System/DDLobbyPlayerState.h"
 #include "System/DDLobbyGameMode.h"
 #include "System/DDGameInstance.h"
+#include "System/DDUnlockSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Combat/CombatComponent.h"
 #include "Net/UnrealNetwork.h"
 
@@ -44,6 +46,18 @@ void ADDLobbyPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     DOREPLIFETIME(ADDLobbyPlayerState, ArmorId);
 }
 
+void ADDLobbyPlayerState::RequestSelectEquipment(FName InWeaponId, FName InArmorId)
+{
+    const APlayerController* Player = GetPlayerController();
+    if (!Player || !Player->IsLocalController()) return;
+    if (!UDDUnlockSubsystem::CanSelectWeapon(Player, InWeaponId))
+    {
+        OnEquipmentRejected.Broadcast(EDDEquipRejectReason::WeaponLocked);
+        return;
+    }
+    ServerSelectEquipment(InWeaponId, InArmorId);
+}
+
 void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId, FName InArmorId)
 {
     // 준비 상태에서는 변경 불가 (기획 규칙)
@@ -60,6 +74,14 @@ void ADDLobbyPlayerState::ServerSelectEquipment_Implementation(FName InWeaponId,
         UE_LOG(LogTemp, Warning, TEXT("[LobbyPlayerState::ServerSelectEquipment] 규칙에 안 맞는 장비: %s / %s"),
             *InWeaponId.ToString(), *InArmorId.ToString());
         ClientEquipmentRejected(EDDEquipRejectReason::InvalidItem);
+        return;
+    }
+
+    const APlayerController* Player = GetPlayerController();
+    if (UDDUnlockSubsystem::GetRequiredWeaponMatches(InWeaponId) == INDEX_NONE ||
+        (Player && Player->GetLocalPlayer() && !UDDUnlockSubsystem::CanSelectWeapon(Player, InWeaponId)))
+    {
+        ClientEquipmentRejected(EDDEquipRejectReason::WeaponLocked);
         return;
     }
 

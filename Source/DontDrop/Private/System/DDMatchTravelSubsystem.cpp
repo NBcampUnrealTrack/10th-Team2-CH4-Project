@@ -1,6 +1,6 @@
 #include "System/DDMatchTravelSubsystem.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/World.h"
-#include "Misc/PackageName.h"
 #include "GameFramework/PlayerState.h"
 
 FString UDDMatchTravelSubsystem::GetParticipantKey(const APlayerState* Player)
@@ -22,22 +22,49 @@ bool UDDMatchTravelSubsystem::PrepareMatchFromLobby(const TArray<APlayerState*>&
 		if (Key.IsEmpty() || Keys.Contains(Key)) return false;
 		Keys.Add(Key);
 	}
-	RoundMaps = { TEXT("/Game/Level/L_Arena1"), TEXT("/Game/Level/L_Arena2"), TEXT("/Game/Level/L_Arena3") };
-    for (const FName Map : RoundMaps)
+    constexpr int32 ArenaCount = 8;
+    constexpr int32 RoundCount = 3;
+    const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+    TArray<FName> AvailableMaps;
+    AvailableMaps.Reserve(ArenaCount);
+    for (int32 ArenaNumber = 1; ArenaNumber <= ArenaCount; ++ArenaNumber)
     {
-        FString Package;
-        if (!FPackageName::SearchForPackageOnDisk(Map.ToString(), &Package)) { ClearPendingMatch(); return false; }
+        const FString MapName = FString::Printf(TEXT("L_Arena%d"), ArenaNumber);
+        const FString MapPath = TEXT("/Game/Level/") + MapName;
+        const FSoftObjectPath WorldPath(MapPath + TEXT(".") + MapName);
+        const FAssetData MapAsset = AssetRegistry.GetAssetByObjectPath(WorldPath);
+        if (MapAsset.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
+        {
+            AvailableMaps.Emplace(*MapPath);
+        }
+        else
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Arena map unavailable: %s"), *MapPath);
+        }
     }
-    for (int32 Index = RoundMaps.Num() - 1; Index > 0; --Index)
-        RoundMaps.Swap(Index, FMath::RandRange(0, Index));
+
+    if (AvailableMaps.Num() < RoundCount)
+    {
+        ClearPendingMatch();
+        return false;
+    }
+
+    // Shuffle the map pool once, then keep only the maps for this match.
+    for (int32 Index = AvailableMaps.Num() - 1; Index > 0; --Index)
+    {
+        AvailableMaps.Swap(Index, FMath::RandRange(0, Index));
+    }
+    AvailableMaps.SetNum(RoundCount);
+    RoundMaps = MoveTemp(AvailableMaps);
     RoundIndex = 0; Standings.Reset(); LastScoredRound = INDEX_NONE;
     ExpectedParticipants = MoveTemp(Keys);
+    MatchId = FGuid::NewGuid();
 	return true;
 }
 
 void UDDMatchTravelSubsystem::ClearPendingMatch()
 {
-	if (GetWorld() && GetWorld()->GetNetMode() != NM_Client) { ExpectedParticipants.Reset(); RoundMaps.Reset(); RoundIndex = 0; Standings.Reset(); LastScoredRound = INDEX_NONE; }
+	if (GetWorld() && GetWorld()->GetNetMode() != NM_Client) { ExpectedParticipants.Reset(); RoundMaps.Reset(); RoundIndex = 0; Standings.Reset(); LastScoredRound = INDEX_NONE; MatchId.Invalidate(); }
 }
 
 void UDDMatchTravelSubsystem::RecordRound(const FMatchResult& Result)

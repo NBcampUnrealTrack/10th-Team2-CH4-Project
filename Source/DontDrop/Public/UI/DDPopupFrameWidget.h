@@ -32,6 +32,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "DD|Popup")
 	void SetTitle(const FText& InTitle);
+	const FText& GetTitle() const { return TitleText; }
 
 	/**
 	* 열릴 때 키보드 포커스를 줄 위젯 (예: 정보 입력 팝업의 이름 칸).

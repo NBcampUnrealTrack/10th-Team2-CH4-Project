@@ -7,6 +7,7 @@
 #include "CombatComponent.generated.h"
 
 class ACharacter;
+class ADDArenaZone;
 class APlayerState;
 class UNiagaraSystem;
 class USoundBase;
@@ -41,7 +42,10 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") FName DefaultWeaponID = TEXT("Bat");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, TObjectPtr<UStaticMesh>> WeaponMeshes;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName WeaponSocket = TEXT("HandGrip_R");
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName ChargeShieldSocket = TEXT("lowerarm_l");
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName TerrainHammerSocket = TEXT("lowerarm_r");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, FTransform> WeaponGripOffsets;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> TerrainHammerMaterial;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> SwingTrailMaterial;
     UPROPERTY(BlueprintAssignable, Category="Combat") FCombatAttackStateChanged OnAttackStateChanged;
@@ -64,7 +68,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01")) float CombatEffectScale = 1.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") FDDHitEffectScaleSettings HitEffectScaling;
 
-    // Multiplicative bonuses: counter + stored parry = x4 damage, x2.25 knockback.
+    // Non-shield parries store a bonus; ChargeShield instead reflects incoming damage/knockback.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float CounterDamageMultiplier = 2.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float ParryDamageMultiplier = 2.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Special", meta=(ClampMin="1")) float CounterKnockbackMultiplier = 1.5f;
@@ -90,6 +94,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") bool InitializeWeapon(FName NewWeaponID);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanInitializeWeapon(FName NewWeaponID) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanAttack() const;
+    UFUNCTION(BlueprintPure, Category="Combat") bool IsShieldCharging() const;
+    UFUNCTION(BlueprintPure, Category="Combat") bool IsTerrainCharging() const;
+    UFUNCTION(BlueprintPure, Category="Combat") float GetTerrainChargeProgress() const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool IsInCounterWindow() const;
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") void EndAttack();
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") void CancelAttack();
@@ -117,7 +124,7 @@ protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     UFUNCTION() void OnRep_WeaponID();
-    UFUNCTION(Server, Reliable) void ServerRequestAttack();
+    UFUNCTION(Server, Reliable) void ServerRequestAttack(float ViewYaw);
     UFUNCTION(Server, Reliable) void ServerStopAttack();
     UFUNCTION() void OnRep_AttackState();
     UFUNCTION(NetMulticast, Unreliable) void MulticastHitEffect(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried);
@@ -153,8 +160,18 @@ private:
     double NextParryTime = 0.0;
     UPROPERTY(Replicated) double ParryAttackLockedUntil = 0.0;
     void ResetSpecialCombatState();
+    void ReflectParriedAttack(UCombatComponent* IncomingCombat, const FDDWeaponRow& IncomingWeapon,
+        float ArmorDamage, float KnockbackMultiplier);
     TSet<TWeakObjectPtr<AActor>> HitActors;
-    bool bSpinHeld = false;
+    bool bSpinHeld = false; // Held spin or shield rush.
+    bool bTerrainHeld = false;
+    bool bTerrainStruck = false;
+    void DestroyForwardTerrain();
+    TSet<ADDArenaZone*> FindForwardTerrainZones() const;
+    void UpdateTerrainWarnings();
+    void ClearTerrainWarnings();
+    TSet<TWeakObjectPtr<ADDArenaZone>> WarnedTerrainZones;
+    double NextTerrainWarningUpdate = 0.0;
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
     float LastSwingProgress = 0.f;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
@@ -162,7 +179,7 @@ private:
 
     void CreateDefaultTablesIfMissing();
     double ServerTime() const;
-    void StartAttack();
+    void StartAttack(float ViewYaw);
     bool CanMaintainAttack() const;
     bool IsBlockingAttackFrom(const AActor* Attacker) const;
     void UpdateAttackPhase();

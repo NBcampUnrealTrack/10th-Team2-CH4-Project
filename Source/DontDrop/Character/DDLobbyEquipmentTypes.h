@@ -10,7 +10,8 @@ enum class EDDLobbyWeaponResult : uint8
     InvalidPlayer,
     InvalidWeaponID,
     EquipmentUnavailable,
-    InvalidArmorID
+    InvalidArmorID,
+    WeaponLocked
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FDDLobbyWeaponSelectionResult,

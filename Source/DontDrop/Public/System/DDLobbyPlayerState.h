@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
@@ -11,7 +11,8 @@ enum class EDDEquipRejectReason : uint8
     Ready,         // 준비 상태
     InvalidItem,   // 테이블에 없거나 검증 실패
     Attacking,     // 공격 중
-    ApplyFailed    // 캐릭터에 입히기 실패
+    ApplyFailed,    // 캐릭터에 입히기 실패
+    WeaponLocked
 };
 
 DECLARE_MULTICAST_DELEGATE(FOnDDLobbyEquipmentChanged);
@@ -34,8 +35,7 @@ public:
     FName GetWeaponId() const { return WeaponId; }
     FName GetArmorId() const { return ArmorId; }
 
-    UFUNCTION(Server, Reliable)
-    void ServerSelectEquipment(FName InWeaponId, FName InArmorId);
+    void RequestSelectEquipment(FName InWeaponId, FName InArmorId);
 
     // 장비 값이 바뀌었다 (클라이언트: OnRep / 서버(호스트): 직접 호출)
     FOnDDLobbyEquipmentChanged OnEquipmentChanged;
@@ -48,6 +48,9 @@ public:
 
 
 protected:
+    UFUNCTION(Server, Reliable)
+    void ServerSelectEquipment(FName InWeaponId, FName InArmorId);
+
     UPROPERTY(Replicated)
     bool bLobbyReady = false;   // 매치의 "도착 준비(bReady)"와 구분하기 위해 이름을 다르게
 
