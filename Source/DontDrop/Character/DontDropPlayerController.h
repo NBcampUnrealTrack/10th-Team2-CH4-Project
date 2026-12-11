@@ -43,6 +43,7 @@ public:
 	void SetMatchSpectateTarget(APawn* Target);
 	virtual void PostSeamlessTravel() override;
 	virtual void ReceivedPlayer() override;
+	virtual void OnRep_PlayerState() override;
 	virtual void AcknowledgePossession(APawn* P) override;
 	// Call after additional local BP initialization when automatic readiness is disabled.
 	UFUNCTION(BlueprintCallable, Category = "Match")

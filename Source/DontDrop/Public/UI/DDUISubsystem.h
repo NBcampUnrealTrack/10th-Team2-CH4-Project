@@ -56,7 +56,7 @@ private:
 	void BindToGameState(AGameStateBase* GameState);      // GameState를 찾으면 구독
 	void UnbindGameData();                                // 이전 레벨 구독 정리
 	void HandleMatchStateChanged(const FMatchStateData& MatchData);
-	bool IsLocalPlayerEliminated(const FMatchStateData& MatchData) const;
+	bool ShouldShowSpectatorHUD(const FMatchStateData& MatchData) const;
 
 	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
