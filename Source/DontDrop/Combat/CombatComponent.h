@@ -7,6 +7,7 @@
 #include "CombatComponent.generated.h"
 
 class ACharacter;
+class UWeaponHitDetectionComponent;
 class ADDArenaZone;
 class APlayerState;
 class UNiagaraSystem;
@@ -47,6 +48,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, FTransform> WeaponGripOffsets;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> TerrainHammerMaterial;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="0", Units="cm")) float MeshHitPadding = 2.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="1", Units="cm")) float UnarmedHitRadius = 12.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit") TArray<FName> UnarmedHitBones = {TEXT("hand_r"), TEXT("hand_l")};
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> SwingTrailMaterial;
     UPROPERTY(BlueprintAssignable, Category="Combat") FCombatAttackStateChanged OnAttackStateChanged;
 
@@ -61,6 +65,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0", Units="cm")) float HitEffectCameraOffset = 60.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(Units="cm")) float HitEffectHeightOffset = 25.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> GuardHitEffect;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01")) float GuardStartEffectScale = 2.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0.01", Units="s")) float GuardStartEffectDuration = 0.25f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(Units="cm")) float GuardStartEffectForwardOffset = 65.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX") TObjectPtr<UNiagaraSystem> ParryEffect;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(ClampMin="0", Units="cm")) float ParryEffectCameraOffset = 60.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|VFX", meta=(Units="cm")) float ParryEffectHeightOffset = 25.f;
@@ -130,10 +137,15 @@ protected:
     UFUNCTION(NetMulticast, Unreliable) void MulticastHitEffect(FVector_NetQuantize Location, bool bGuarded, float DamageScale, bool bParried);
     UFUNCTION(NetMulticast, Unreliable)
     void MulticastHitSound(USoundBase* Sound, FVector_NetQuantize Location, float Volume, float Pitch);
+    UFUNCTION(NetMulticast, Unreliable) void MulticastGuardStartEffect();
     UFUNCTION(Server, Reliable) void ServerRequestBlock(bool bPressed);
     UFUNCTION() void OnRep_BlockState();
 private:
     friend struct FDDSpinTestAccess;
+    friend struct FDDMeshHitTestAccess;
+    friend class UWeaponHitDetectionComponent;
+    UPROPERTY(Transient) TObjectPtr<UWeaponHitDetectionComponent> WeaponHitDetection;
+    void InitializeMeshHitDetection();
     UPROPERTY(Transient) TWeakObjectPtr<APlayerState> LastHitAttacker;
     double LastHitServerTime = 0.0;
     bool bHasLastHitInfo = false;
@@ -163,7 +175,7 @@ private:
     void ReflectParriedAttack(UCombatComponent* IncomingCombat, const FDDWeaponRow& IncomingWeapon,
         float ArmorDamage, float KnockbackMultiplier);
     TSet<TWeakObjectPtr<AActor>> HitActors;
-    bool bSpinHeld = false; // Held spin or shield rush.
+    bool bHeldAttack = false; // Held spin, unarmed punches or shield rush.
     bool bTerrainHeld = false;
     bool bTerrainStruck = false;
     void DestroyForwardTerrain();
