@@ -282,14 +282,14 @@ void UCombatComponent::OnRep_WeaponID()
     }
     else if (bChargeShield)
     {
-        // Seat the inside rim in the left palm, with the shield extending outward.
-        const FQuat Rotation = FRotationMatrix::MakeFromZY(
-            FVector(-1.f, 0.03f, 0.03f), FVector(0.04f, 0.38f, 0.93f)).ToQuat();
+        // Mount the shield on the outer forearm. Its local Y axis is the face normal.
+        const FQuat Rotation = FRotationMatrix::MakeFromYZ(
+            FVector(0.042f, 0.593f, 0.804f), FVector(-0.568f, 0.676f, -0.469f)).ToQuat();
         const FVector Scale(0.82f);
-        const FVector RimGrip(-24.f, 8.f, 0.f);
-        // Both Guardian gloves are skinned to their respective forearm bones.
         const FVector LeftPalm(38.6f, -27.8f, 30.4f);
-        Grip = FTransform(Rotation, LeftPalm - Rotation.RotateVector(RimGrip * Scale), Scale);
+        const FVector Mount = LeftPalm * 0.45f + Rotation.GetAxisY() * 19.f;
+        const FVector Center = FoundMesh->Get()->GetBoundingBox().GetCenter();
+        Grip = FTransform(Rotation, Mount - Rotation.RotateVector(Center * Scale), Scale);
     }
     else if (bTerrainHammer)
     {
@@ -310,6 +310,12 @@ void UCombatComponent::OnRep_WeaponID()
     {
         const FQuat Roll(Grip.GetLocation().GetSafeNormal(), FMath::DegreesToRadians(EquippedWeapon.GripRollDegrees));
         Grip.SetRotation(Roll * Grip.GetRotation());
+    }
+    if (WeaponID == TEXT("Bat") || WeaponID == TEXT("WoodHammer"))
+    {
+        // Twist around the mesh-local handle, keeping the grip and reach fixed.
+        const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(HammerGripTwistDegrees));
+        Grip.SetRotation(Grip.GetRotation() * Twist);
     }
     Grip.SetScale3D(Grip.GetScale3D() * EquippedWeapon.WeaponMeshScale);
     EquippedWeaponMesh->SetRelativeTransform(Grip);
@@ -870,9 +876,9 @@ void UCombatComponent::GetAttackPlayback(FName& Slot, float& BlendIn, float& Ble
     StartPosition = 0.f;
     bLoop = false;
     const FDDWeaponRow* Row = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(AttackData.WeaponID, TEXT("Playback"), false) : nullptr;
-    if (!Row || !Row->AttackAnimation || Row->WeaponType == EDDWeaponType::ChargeShield) { return; }
+    if (!Row || !Row->AttackAnimation) { return; }
     const bool bSpin = Row->WeaponType == EDDWeaponType::Spin;
-    bLoop = bSpin || Row->WeaponType == EDDWeaponType::Unarmed;
+    bLoop = bSpin || Row->WeaponType == EDDWeaponType::Unarmed || Row->WeaponType == EDDWeaponType::ChargeShield;
     if (bSpin) { Slot = TEXT("FullBody"); }
     const float Length = Row->AttackAnimation->GetPlayLength();
     const float Elapsed = FMath::Max(0.f, float(ServerTime() - AttackData.ServerStartTime));

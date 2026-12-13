@@ -65,9 +65,11 @@ for row in rows:
             wm=combat.get_editor_property('weapon_meshes')[name];bounds=wm.get_bounding_box()
             grip=combat.get_editor_property('weapon_grip_offsets')[name]
             gp,gq,gs=native_tf(grip)
-            tilt=rot(cross(qrot(gq,(0,0,1)),gp),row['GripTiltDegrees'])
-            roll=rot(gp,row['GripRollDegrees'])
-            tf=compose(compose(bodytf,pose.world('lowerarm_r')),(gp,qmul(roll,qmul(tilt,gq)),mul(gs,row['WeaponMeshScale'])))
+            rotation=grip_rotation(combat,row,gp,gq)
+            tf=compose(compose(bodytf,pose.world('lowerarm_r')),(gp,rotation,mul(gs,row['WeaponMeshScale'])))
+            if name in SIDE_SWINGS:
+                vertical=abs(qrot(tf[1],(1,0,0))[2])
+                assert vertical<.1, (name,'head not level',time,vertical)
             center=tuple((x+y)/2 for x,y in zip(vec(bounds.min),vec(bounds.max)))
             half_size=mul(sub(vec(bounds.max),vec(bounds.min)),.5)
             head=row['HammerHeadFraction']

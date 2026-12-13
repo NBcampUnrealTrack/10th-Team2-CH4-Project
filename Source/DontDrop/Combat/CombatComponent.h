@@ -50,6 +50,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName ChargeShieldSocket = TEXT("lowerarm_l");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName TerrainHammerSocket = TEXT("lowerarm_r");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, FTransform> WeaponGripOffsets;
+    // Re-bake Light and Heavy with author_legacy_arc_attacks.py when changing this angle.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual", meta=(Units="deg"))
+    float HammerGripTwistDegrees = -45.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> TerrainHammerMaterial;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="0", Units="cm")) float MeshHitPadding = 2.f;

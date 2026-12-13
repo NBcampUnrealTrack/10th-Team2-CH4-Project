@@ -14,6 +14,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "NiagaraSystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -133,6 +134,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             const float Duration = bHeld ? 2.5f * FMath::Max(Row.AttackAnimation->GetPlayLength(), Row.AttackInterval)
                 : FMath::Max(Start.Duration, Row.AttackInterval) + Dt;
             float FirstHit = -1.f, LastHit = -1.f, FirstPoseTime = -1.f, Rate = 0.f;
+            double MaxHeadTilt = 0., MaxHandleTilt = 0.;
             int32 FrontHits = 0;
             bool bMatchedMontage = false;
             const int32 SpinBlendFrames = FMath::RoundToInt(.1f * Fps);
@@ -147,6 +149,12 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 {
                     bMatchedMontage = true;
                     Rate = Anim->Montage_GetEffectivePlayRate(Montage);
+                }
+                if (!bHeld && Combat->GetAttackState().Phase == EAttackState::Active && Combat->EquippedWeaponMesh)
+                {
+                    const FQuat Rotation = Combat->EquippedWeaponMesh->GetComponentQuat();
+                    MaxHeadTilt = FMath::Max(MaxHeadTilt, FMath::Abs(Rotation.GetAxisX().Z));
+                    MaxHandleTilt = FMath::Max(MaxHandleTilt, FMath::Abs(Rotation.GetAxisZ().Z));
                 }
                 if (Row.WeaponType == EDDWeaponType::Unarmed)
                 {
@@ -203,6 +211,9 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             }
             if (!bHeld)
             {
+                AddInfo(FString::Printf(TEXT("%s: peak head and handle tilt %.1f / %.1f deg"), *Label,
+                    FMath::RadiansToDegrees(FMath::Asin(MaxHeadTilt)), FMath::RadiansToDegrees(FMath::Asin(MaxHandleTilt))));
+                TestTrue(Label + TEXT(" swings with level striking faces"), MaxHeadTilt < .15 && MaxHandleTilt < .35);
                 TestTrue(Label + TEXT(" hits before recovery"), FirstHit <= Row.Windup + Row.ActiveTime + Dt);
             }
             else
@@ -307,18 +318,55 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Custom four-second cooldown still active after three seconds"), Combat->CanAttack());
 
         if (!TestTrue(TEXT("Charge shield equips"), Combat->InitializeWeapon(TEXT("ChargeShield")))) { return false; }
+        UStaticMeshComponent* Shield = Combat->EquippedWeaponMesh.Get();
+        if (!Shield || !Shield->GetStaticMesh()) { AddError(TEXT("Missing shield mesh")); return false; }
+        const FVector MeshCenter = Shield->GetStaticMesh()->GetBoundingBox().GetCenter();
+        auto ShieldOffset = [&]()
+        {
+            return Attacker->GetActorTransform().InverseTransformPosition(Shield->GetComponentTransform().TransformPosition(MeshCenter));
+        };
+        const FVector Center = Shield->GetRelativeTransform().TransformPosition(MeshCenter);
+        const FVector Palm(38.6, -27.8, 30.4);
+        const double AlongArm = FVector::DotProduct(Center, Palm) / Palm.SizeSquared();
+        TestTrue(TEXT("Shield center lies on the left forearm"),
+            Shield->GetAttachSocketName() == TEXT("lowerarm_l") && AlongArm > .2 && AlongArm < .85);
+        Front->InitializeArmor(TEXT("Medium"));
+        Front->GetOwner()->SetActorLocation(FVector(180.,0.,0.));
         UCharacterMovementComponent* Movement = Attacker->GetCharacterMovement();
         const float Walk = Movement->MaxWalkSpeed, Accel = Movement->MaxAcceleration;
         Combat->RequestAttack();
         TestTrue(TEXT("Charge increases speed and acceleration"), Walk > 0.f && Accel > 0.f
             && FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Walk * 1.65f, .01f)
             && FMath::IsNearlyEqual(Movement->MaxAcceleration, Accel * 1.8f, .01f));
-        for (int32 I = 0; I < Fps / 3; ++I)
+        const FDDWeaponRow Rush = Combat->GetWeaponData();
+        if (!TestNotNull(TEXT("Shield rush animation"), Rush.AttackAnimation.Get())) { return false; }
+        // Feed the locomotion graph forward input while advancing the test pawn
+        // manually. The isolated world has no floor for a full physics step.
+        const int32 RushFrames = FMath::CeilToInt(2.5f * Rush.AttackAnimation->GetPlayLength() * Fps);
+        bool bBraced = true;
+        float MinStride = 0.f, MaxStride = 0.f;
+        for (int32 I = 0; I < RushFrames; ++I)
         {
+            Movement->AddInputVector(FVector::ForwardVector);
+            Movement->TickComponent(0.f, LEVELTICK_All, nullptr);
             Movement->Velocity = FVector(Movement->MaxWalkSpeed, 0, 0);
             Attacker->AddActorWorldOffset(Movement->Velocity * Dt);
             Step();
+            if (I < Fps / 5) { continue; }
+            const FVector Offset = ShieldOffset();
+            bBraced &= Offset.X > 45. && FMath::Abs(Offset.Y) < 26. && Offset.Z > 18.
+                && FVector::DotProduct(Shield->GetComponentQuat().GetAxisY(), Attacker->GetActorForwardVector()) > .85
+                && Shield->GetComponentQuat().GetAxisZ().Z > .30;
+            const float Stride = (Mesh->GetSocketLocation(TEXT("foot_l")) - Mesh->GetSocketLocation(TEXT("foot_r"))).X;
+            MinStride = FMath::Min(MinStride, Stride);
+            MaxStride = FMath::Max(MaxStride, Stride);
         }
+        UAnimMontage* Charge = Anim->GetCurrentActiveMontage();
+        TestTrue(TEXT("Shield brace loops on the upper body"), Charge && Charge->GetFirstAnimReference() == Rush.AttackAnimation.Get()
+            && Anim->Montage_IsPlaying(Charge) && !Rush.AttackAnimation->HasRootMotion());
+        TestTrue(TEXT("Shield covers the chest without flipping over through successive loops"), bBraced);
+        TestTrue(TEXT("Both legs continue to run during the charge"), MinStride < -10.f && MaxStride > 10.f);
+        TestTrue(TEXT("Forearm shield reaches a target straight ahead"), Front->CurrentDurability < Front->MaxDurability);
         UProceduralMeshComponent* Trail = FDDSpinTestAccess::ChargeTrail(Combat);
         if (!TestNotNull(TEXT("Active rush trail"), Trail)) { return false; }
         const FProcMeshSection* Section = Trail->GetProcMeshSection(0);
@@ -327,6 +375,11 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         Combat->RequestStopAttack();
         TestTrue(TEXT("Release restores movement and hides trail"), !Trail->IsVisible()
             && FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Walk) && FMath::IsNearlyEqual(Movement->MaxAcceleration, Accel));
+        Movement->Velocity = FVector::ZeroVector;
+        Movement->TickComponent(0.f, LEVELTICK_All, nullptr);
+        for (int32 I = 0; I < Fps / 4; ++I) { Step(); }
+        TestFalse(TEXT("Shield brace ends on release"), Charge && Anim->Montage_IsActive(Charge));
+        TestTrue(TEXT("Shield returns to the left side"), ShieldOffset().Y < -30.);
     }
     return !HasAnyErrors();
 }

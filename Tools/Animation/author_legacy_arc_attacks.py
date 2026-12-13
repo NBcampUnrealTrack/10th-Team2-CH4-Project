@@ -1,5 +1,5 @@
 """Run with UnrealEditor-Cmd -run=pythonscript -script=<this file>.
-Bake swings, an overhead slam, a full-body turn and alternating punches on SK_DD_Body.
+Bake swings, an overhead slam, a full-body turn, a shield rush and alternating punches on SK_DD_Body.
 """
 import unreal
 import json
@@ -15,8 +15,9 @@ SOURCES = {
     'ToyHammer': '/Game/Characters/Animations/Combat/Retargeted/DD_AN_Source_StandingMelee360',
     'Unarmed': '/Game/Characters/Animations/Combat/AN_DD_Unarmed_Held',
 }
-NAMES = {'Bat':'Light','WoodHammer':'Heavy','ToyHammer':'Spin','Unarmed':'Unarmed','TerrainHammer':'Slam'}
+NAMES = {'Bat':'Light','WoodHammer':'Heavy','ToyHammer':'Spin','Unarmed':'Unarmed','TerrainHammer':'Slam','ChargeShield':'ShieldRush'}
 SPIN_CYCLE_SECONDS = 0.40
+RUSH_CYCLE_SECONDS = 0.60
 IDLE = '/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle'
 
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
@@ -95,7 +96,30 @@ def orient(primary,secondary,direction,up):
     roll=math.atan2(dot(d,cross(a,b)),dot(a,b))
     return qmul(qaxis(d,roll),swing)
 
-def shape(pose,name,t,row,body,grip,shaft):
+SIDE_SWINGS=('Bat','WoodHammer')
+
+def grip_rotation(combat,row,pivot,base):
+    # Match OnRep_WeaponID, including the final mesh-local handle twist.
+    tilt=rot(cross(qrot(base,(0,0,1)),pivot),row['GripTiltDegrees'])
+    roll=rot(pivot,row['GripRollDegrees'])
+    rotation=qmul(roll,qmul(tilt,base))
+    if row['Name'] in SIDE_SWINGS:
+        rotation=qmul(rotation,rot((0,0,1),combat.get_editor_property('hammer_grip_twist_degrees')))
+    return rotation
+
+def level_hammer(tip,head_axis,direction):
+    # The head spans the model's X axis. Preserve its angle with the
+    # elbow-to-tip vector, but put both striking faces at the same height.
+    aim=norm(direction)
+    horizontal=(*aim[:2],0)
+    along=dot(norm(tip),head_axis)/max(1e-6,length(horizontal))
+    assert abs(along)<1., "Hammer target is too steep to keep its head level"
+    forward=norm(horizontal)
+    across=cross(forward,(0,0,1))
+    target=add(mul(forward,along),mul(across,math.sqrt(1-along*along)))
+    return orient(tip,head_axis,aim,target)
+
+def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
     bp,bq,_=body
     def at(bone): return add(bp,qrot(bq,pose.world(bone)[0]))
     def rotate(bone,delta):
@@ -105,7 +129,10 @@ def shape(pose,name,t,row,body,grip,shaft):
         sign=1 if side=='r' else -1
         # Keep the elbow on a single bend plane; the glove follows a short arc into contact.
         rotate(upper,qbetween(sub(at(lower),at(upper)),elbow_dir))
-        if tool:
+        if head_axis is not None and side=='r':
+            tip=add(grip,mul(shaft,93 if name=='WoodHammer' else 14))
+            q=level_hammer(tip,head_axis,sub(goal,at(lower)))
+        elif tool:
             point,guide,normal=tool
             q=orient(point,guide,sub(goal,at(lower)),normal)
         else:
@@ -118,6 +145,25 @@ def shape(pose,name,t,row,body,grip,shaft):
         # Look into the strike instead of letting the chin follow the whole torso.
         for bone,w in [('neck_01',.42),('neck_02',.28),('head',.30)]:
             rotate(bone,qmul(rot((0,1,0),-lean*.70*w),rot((0,0,1),-yaw*.68*w)))
+    if name=='ChargeShield':
+        # The upper-body slot blends into a sustained brace. Keep both ends
+        # of the loop raised so the shield never drops between strides.
+        phase=2*math.pi*t/RUSH_CYCLE_SECONDS
+        stride,bob=math.sin(phase),math.sin(phase*2)
+        chest(18+2*stride,24+1.7*bob,3+2*stride)
+        # Match the lowerarm_l mount in OnRep_WeaponID. Point the shield's
+        # outward (+Y) axis ahead and carry the glove across the chest.
+        outward=norm((.042,.593,.804))
+        rotate('upperarm_l',qbetween(sub(at('lowerarm_l'),at('upperarm_l')),(1,-.29,-.03+.05*bob)))
+        brace=orient(outward,(38.6,-27.8,30.4),(1,-.03+.02*stride,.06+.015*bob),(0,1,-.50+.06*stride))
+        pose.rotate_world('lowerarm_l',qmul(inv(bq),brace))
+        rotate('upperarm_r',rot((0,1,0),19+7*stride))
+        rotate('lowerarm_r',rot((0,1,0),-13+4*math.cos(phase)))
+        # Counter the forward lean and leftward turn of the running pelvis
+        # that is blended below spine_01 in the locomotion graph.
+        rotate('spine_01',qmul(rot((0,0,1),21),rot((0,1,0),-12)))
+        return
+
     if name=='ToyHammer':
         # Pivot the whole character about the pelvis. The montage uses FullBody,
         # leaving the capsule free to travel with held movement input.
@@ -198,11 +244,7 @@ def shape(pose,name,t,row,body,grip,shaft):
     if heavy:
         # Let the elbow trail the glove, with the bend pointing back and down.
         elbow=norm(add(elbow,(-.39+.26*sweep,.21-.13*sweep,-.57+.28*sweep)))
-    tip=add(grip,mul(shaft,93 if heavy else 14))
-    # The shaft leads up at preparation and banks over through the follow-through.
-    normal=(radial(angle+90,1.16-2.1*sweep,.34+.79*sweep) if heavy else
-            radial(angle+90,mix(.62,-.55,sweep),1.25-.55*sweep))
-    arm('r',elbow,goal,(tip,shaft,normal))
+    arm('r',elbow,goal)
     # A small counter-swing keeps the free glove out of the hammer's path.
     rotate('upperarm_l',rot((0,1,0),-20+37*sweep))
     rotate('lowerarm_l',rot((0,1,0),-24+8*sweep))
@@ -227,9 +269,13 @@ def author():
     for row in rows:
         name=row['Name']
         if name not in NAMES: continue
-        held=name in ('Unarmed','ToyHammer')
+        rush=name=='ChargeShield'
+        held=rush or name in ('Unarmed','ToyHammer')
         terrain=name=='TerrainHammer'
-        if terrain:
+        head_axis=None
+        if rush:
+            pivot=shaft=None
+        elif terrain:
             # Match the default head scale, handle socket and palm anchor in OnRep_WeaponID.
             shaft=mul(norm((.02,.93,-.38)),.70)
             pivot=sub((-38.6,27.8,-30.4),mul(shaft,7))
@@ -242,23 +288,26 @@ def author():
             }[name]
             grip=grips[name if name!='Unarmed' else 'Bat']
             pivot=vec(grip.translation)
-            axis=qrot(qtuple(grip.rotation),(0,0,1))
-            shaft=mul(qrot(rot(cross(axis,pivot),row['GripTiltDegrees']),axis),row['WeaponMeshScale'])
-            shaft=qrot(rot(pivot,row['GripRollDegrees']),shaft)
+            rotation=grip_rotation(combat,row,pivot,qtuple(grip.rotation))
+            shaft=qrot(rotation,(0,0,row['WeaponMeshScale']))
+            if name in SIDE_SWINGS: head_axis=qrot(rotation,(1,0,0))
             if name=='Unarmed': pivot=vec(combat.get_editor_property('right_glove_center'))
         dest='/Game/Characters/Animations/Combat/LegacyArc/AN_DD_LegacyArc_'+NAMES[name]
-        source=SOURCES['ToyHammer'] if terrain else SOURCES[name]
+        source=SOURCES['ToyHammer'] if terrain or rush else SOURCES[name]
         animation=unreal.load_asset(dest) if unreal.EditorAssetLibrary.does_asset_exist(dest) else unreal.EditorAssetLibrary.duplicate_asset(source,dest)
         rate=animation.get_editor_property('data_model_interface').get_frame_rate()
         fps=rate.numerator/rate.denominator
-        duration=(SPIN_CYCLE_SECONDS if name=='ToyHammer' else 2*row['AttackInterval']) if held else row['Windup']+row['ActiveTime']+row['Recovery']
+        if rush: duration=RUSH_CYCLE_SECONDS
+        elif name=='ToyHammer': duration=SPIN_CYCLE_SECONDS
+        elif name=='Unarmed': duration=2*row['AttackInterval']
+        else: duration=row['Windup']+row['ActiveTime']+row['Recovery']
         count=round(fps*duration)
         keys={str(b):[[],[],[]] for b in bones}
         for frame in range(count+1):
             t=frame/fps
             pose=NumericPose(native,bones,parents)
             original_q={k:v[1] for k,v in pose.local.items()}
-            shape(pose,name,t,row,bodytf,pivot,shaft)
+            shape(pose,name,t,row,bodytf,pivot,shaft,head_axis)
             w=1.
             if not held:
                 if terrain:
