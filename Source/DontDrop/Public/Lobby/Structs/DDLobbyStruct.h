@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Lobby/Enums/DDLobbyEnums.h"
+#include "Types/DDMatchTypes.h"
 #include "DDLobbyStruct.generated.h"
 
+// Read-only snapshot of one lobby player. Built from ADDListenPlayerState, not replicated by itself.
 USTRUCT(BlueprintType)
 struct FServerPlayerData
 {
@@ -15,30 +17,26 @@ struct FServerPlayerData
 	bool IsOnReady = false;
 
 	UPROPERTY(BlueprintReadOnly)
+	bool bIsHost = false;
+
+	UPROPERTY(BlueprintReadOnly)
 	int32 PlayerId = INDEX_NONE;
 
+	// DataTable row names (DT_Weaponss / DT_Armors)
 	UPROPERTY(BlueprintReadOnly)
-	int32 WeaponId = INDEX_NONE;
+	FName WeaponId;
 
 	UPROPERTY(BlueprintReadOnly)
-	int32 ArmorId = INDEX_NONE;
+	FName ArmorId;
 
 	UPROPERTY(BlueprintReadOnly)
-	double TryTime = 0.0;
-
-	UPROPERTY(BlueprintReadOnly)
-	double JoinedTime = 0.0;
-
-	UPROPERTY(BlueprintReadOnly)
-	ETeam Team = ETeam::Red;
-
-	UPROPERTY(BlueprintReadOnly)
-	EJoinState JoinState = EJoinState::Continue;
+	ETeam Team = ETeam::None;
 
 	UPROPERTY(BlueprintReadOnly)
 	FText PlayerName;
 };
 
+// Lobby-wide settings replicated by ADDListenGameState.
 USTRUCT(BlueprintType)
 struct FLobbyData
 {
@@ -47,9 +45,26 @@ struct FLobbyData
 	UPROPERTY(BlueprintReadOnly)
 	EGameMode GameMode = EGameMode::Original;
 
+	// Solo or Team
+	UPROPERTY(BlueprintReadOnly)
+	EMatchType MatchType = EMatchType::Solo;
+
 	UPROPERTY(BlueprintReadOnly)
 	int32 MaxPlayer = 6;
 
 	UPROPERTY(BlueprintReadOnly)
 	int32 CurPlayer = 0;
+};
+
+// Equipment kept per participant across lobby and match levels.
+USTRUCT(BlueprintType)
+struct FDDLobbyLoadout
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly)
+	FName WeaponId;
+
+	UPROPERTY(BlueprintReadOnly)
+	FName ArmorId;
 };
