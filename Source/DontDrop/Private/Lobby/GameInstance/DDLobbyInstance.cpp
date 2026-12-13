@@ -7,8 +7,10 @@
 // Life cycle Methtod
 void UDDLobbyInstance::Init()
 {
+	Super::Init();
 }
 
 void UDDLobbyInstance::Shutdown()
 {
+	Super::Shutdown();
 }
