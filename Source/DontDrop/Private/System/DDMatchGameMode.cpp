@@ -33,17 +33,19 @@ TSubclassOf<APlayerController> ADDMatchGameMode::GetPlayerControllerClassToSpawn
     return PlayerControllerClass;
 }
 
+void ADDMatchGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	// Seamless arrivals can be processed before BeginPlay.
+	if (const auto* Travel = UGameInstance::GetSubsystem<UDDMatchTravelSubsystem>(GetGameInstance()))
+	{
+		ExpectedParticipantKeys = Travel->GetExpectedParticipants();
+	}
+}
+
 void ADDMatchGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UGameInstance* Instance = GetGameInstance())
-	{
-		if (const UDDMatchTravelSubsystem* Travel = Instance->GetSubsystem<UDDMatchTravelSubsystem>())
-		{
-			ExpectedParticipantKeys = Travel->GetExpectedParticipants();
-
-		}
-	}
 	PublishMatchState();
 	SetupPIEAutoStart();
 }
@@ -202,6 +204,8 @@ void ADDMatchGameMode::BeginRound()
 		if (PC && IsParticipantAlive(PC->PlayerState)) SetPawnCombatActive(PC->GetPawn(), true);
 	}
 
+	// Spectators who travelled here arrived before this round had living targets.
+	UpdateAllSpectators();
 	PublishMatchState();
 	if (IsValid(Arena) && Arena->IsArenaReady())
 	{
@@ -645,7 +649,11 @@ bool ADDMatchGameMode::CanSpectate_Implementation(APlayerController* Viewer, APl
 
 void ADDMatchGameMode::RestartPlayer(AController* NewPlayer)
 {
-	if (MatchData.Phase != EMatchPhase::Lobby) return;
+	if (MatchData.Phase != EMatchPhase::Lobby || !IsValid(NewPlayer)) return;
+	if (const APlayerController* PC = Cast<APlayerController>(NewPlayer))
+	{
+		if (!IsExpectedParticipant(PC->PlayerState) || PC->PlayerState->IsOnlyASpectator()) return;
+	}
 	Super::RestartPlayer(NewPlayer);
 	if (NewPlayer)
 	{

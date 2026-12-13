@@ -19,6 +19,7 @@
 #include "System/DDLobbyGameMode.h"
 #include "System/DDMatchIntroComponent.h"
 #include "System/DDUnlockSubsystem.h"
+#include "UI/DDUISubsystem.h"
 
 ADontDropPlayerController::ADontDropPlayerController()
 {
@@ -282,6 +283,17 @@ void ADontDropPlayerController::ReceivedPlayer()
 {
 	Super::ReceivedPlayer();
 	StartMatchPolling();
+}
+
+void ADontDropPlayerController::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+	// The playing-phase snapshot can arrive before our own player identity.
+	if (PlayerState && GetWorld()->GetGameState<ADDGameState>())
+	{
+		if (UDDUISubsystem* UI = ULocalPlayer::GetSubsystem<UDDUISubsystem>(GetLocalPlayer()))
+			UI->RefreshScreen();
+	}
 }
 
 void ADontDropPlayerController::NotifyArenaReady()
