@@ -11,7 +11,7 @@
 // UHT include
 #include "DDMakeLobbySubsystem.generated.h"
 
-
+// Delegate
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLobbyCreateCompleted, bool, bSuccess);
 
 UCLASS()
@@ -19,20 +19,23 @@ class DONTDROP_API UDDMakeLobbySubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
-	// Methtods
-public:
-
+	// Methods
+  public:
 	// Lobby Methods
-	// 
-	// Make Lobby
-	UFUNCTION(BlueprintCallable, Category = "Lobby")
-	bool MakeLobby(APlayerController* Player, int32 MaxPlayers = 6);
+	//
+	// Make Lobby. Advertises the DD filter, room name and player count (UDDLobbySettings keys).
+	// bOpenListenLevel false leaves the travel to the caller (see OpenListenLevel).
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Make")
+	bool MakeLobby(APlayerController* Player, int32 MaxPlayers = 6, const FString& RoomName = TEXT(""), bool bOpenListenLevel = true);
+	//
+	// Open the lobby level (UDDLobbySettings::LobbyLevel, current map if unset) as a listen server.
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Make")
+	bool OpenListenLevel();
+	//
+	// Request in progress
+	bool IsMaking() const { return AdvancedSessionProxy != nullptr; }
 
-	UPROPERTY(BlueprintAssignable, Category = "Lobby|Session")
-	FOnLobbyCreateCompleted OnLobbyCreateCompleted;
-
-protected:
-
+  protected:
 	// Make Callback Methods
 	//
 	// Success Callback
@@ -44,12 +47,18 @@ protected:
 	void OnAdvancedSessionFailure();
 
 	// Properties
-public:
+  public:
+	// Make Complete
+	UPROPERTY(BlueprintAssignable, Category = "Lobby|Session|Make")
+	FOnLobbyCreateCompleted OnLobbyCreateCompleted;
 
-protected:
-
+  protected:
+	// Make Properties
+	//
 	// Advanced Sessions Proxy
 	UPROPERTY()
 	TObjectPtr<UObject> AdvancedSessionProxy;
-
+	//
+	// Travel after success
+	bool bOpenAfterCreate = true;
 };
