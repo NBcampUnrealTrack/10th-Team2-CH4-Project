@@ -4,6 +4,7 @@
 #include "ArmorComponent.h"
 #include "DDCombatTypes.h"
 #include "Engine/HitResult.h"
+#include "MeshSwingTrail.h"
 #include "CombatComponent.generated.h"
 
 class ACharacter;
@@ -51,6 +52,8 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="0", Units="cm")) float MeshHitPadding = 2.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="1", Units="cm")) float UnarmedHitRadius = 12.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit") TArray<FName> UnarmedHitBones = {TEXT("hand_r"), TEXT("hand_l")};
+    // SK_DD_Body gloves are weighted to lowerarm_r/l, about 40 cm off the mannequin hand.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit") FVector RightGloveCenter = FVector(-37.f, 26.f, -28.f);
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> SwingTrailMaterial;
     UPROPERTY(BlueprintAssignable, Category="Combat") FCombatAttackStateChanged OnAttackStateChanged;
 
@@ -110,6 +113,9 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") void SetCombatEnabled(bool bEnabled);
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Combat") void SetEliminated(bool bNewEliminated);
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDAttackState GetAttackState() const { return AttackData; }
+    // Connected to the dynamic montage in ABP_Unarmed. Late replicas enter the same swing.
+    UFUNCTION(BlueprintPure, Category="Combat|Animation")
+    void GetAttackPlayback(FName& Slot, float& BlendIn, float& BlendOut, float& StartPosition) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool IsEquipmentReady() const { return bEquipmentReady; }
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanReceiveKnockback() const { return CanMaintainAttack(); }
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDWeaponRow GetWeaponData() const { return EquippedWeapon; }
@@ -185,7 +191,7 @@ private:
     TSet<TWeakObjectPtr<ADDArenaZone>> WarnedTerrainZones;
     double NextTerrainWarningUpdate = 0.0;
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
-    float LastSwingProgress = 0.f;
+    FDDMeshSwingTrail MeshTrail;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
     void UpdateSwingTrail();
 

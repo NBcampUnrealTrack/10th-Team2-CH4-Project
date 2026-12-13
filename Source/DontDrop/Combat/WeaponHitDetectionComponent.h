@@ -27,6 +27,6 @@ private:
     TMap<int32, FShape> GetShapes() const;
     TMap<int32, FShape> PreviousShapes;
     int32 PreviousAttackID = INDEX_NONE;
-    bool bPreviousActive = false;
+    double PreviousTime = 0.;
     UPROPERTY(Transient) TObjectPtr<UCombatComponent> Combat;
 };

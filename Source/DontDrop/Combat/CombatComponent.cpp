@@ -11,6 +11,7 @@
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
 #include "ArmorComponent.h"
+#include "Animation/AnimSequence.h"
 #include "GuardGeometry.h"
 #include "KnockbackComponent.h"
 #include "CollisionQueryParams.h"
@@ -286,6 +287,18 @@ void UCombatComponent::OnRep_WeaponID()
             FVector(0.02f, 0.93f, -0.38f), FVector(-0.04f, -0.38f, -0.93f)).ToQuat();
         Grip = FTransform(Rotation, RightPalm - Rotation.RotateVector(HandleGrip * Scale), Scale);
     }
+    const FVector TiltAxis = FVector::CrossProduct(Grip.GetUnitAxis(EAxis::Z), Grip.GetLocation()).GetSafeNormal();
+    if (!TiltAxis.IsNearlyZero() && !FMath::IsNearlyZero(EquippedWeapon.GripTiltDegrees))
+    {
+        const FQuat Tilt(TiltAxis, FMath::DegreesToRadians(EquippedWeapon.GripTiltDegrees));
+        Grip.SetRotation(Tilt * Grip.GetRotation());
+    }
+    if (!Grip.GetLocation().IsNearlyZero() && !FMath::IsNearlyZero(EquippedWeapon.GripRollDegrees))
+    {
+        const FQuat Roll(Grip.GetLocation().GetSafeNormal(), FMath::DegreesToRadians(EquippedWeapon.GripRollDegrees));
+        Grip.SetRotation(Roll * Grip.GetRotation());
+    }
+    Grip.SetScale3D(Grip.GetScale3D() * EquippedWeapon.WeaponMeshScale);
     EquippedWeaponMesh->SetRelativeTransform(Grip);
 }
 
@@ -341,13 +354,13 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 
 bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
 {
-    const float Values[] = { R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
+    const float Values[] = { R.WeaponMeshScale, R.GripTiltDegrees, R.GripRollDegrees, R.HammerHeadFraction, R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
         R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.AttackArcDegrees, R.TrailWidth, R.TrailLineWidth, R.TrailLifetime, R.ChargeSpeedMultiplier, R.ChargeAccelerationMultiplier, R.ChargeTurnRate, R.FullChargeTime, R.ChargeDamagePerSpeed };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
     const bool bSupportedType = R.WeaponType == EDDWeaponType::Light
         || R.WeaponType == EDDWeaponType::Heavy || R.WeaponType == EDDWeaponType::Spin
         || R.WeaponType == EDDWeaponType::Unarmed || R.WeaponType == EDDWeaponType::ChargeShield || R.WeaponType == EDDWeaponType::TerrainHammer;
-    return bSupportedType && R.ChargeDamagePerSpeed >= 0.f && R.ChargeSpeedMultiplier >= 1.f && R.ChargeSpeedMultiplier <= 3.f
+    return bSupportedType && R.WeaponMeshScale > 0.f && R.HammerHeadFraction >= 0.f && R.HammerHeadFraction <= 1.f && R.ChargeDamagePerSpeed >= 0.f && R.ChargeSpeedMultiplier >= 1.f && R.ChargeSpeedMultiplier <= 3.f
         && R.ChargeAccelerationMultiplier >= 1.f && R.ChargeAccelerationMultiplier <= 3.f
         && R.ChargeTurnRate >= 0.f && R.ChargeTurnRate <= 180.f && R.FullChargeTime >= 0.1f
         && R.Windup >= 0 && R.ActiveTime > 0
@@ -518,7 +531,6 @@ void UCombatComponent::StartAttack(float ViewYaw)
     ActiveWeapon = EquippedWeapon;
     bPlayedSwingSound = false;
     NextSwingSoundTime = 0.0;
-    LastSwingProgress = 0.f;
     const bool bChargeShield = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield;
     AttackData.SwingYaw = bChargeShield && FMath::IsFinite(ViewYaw)
         ? FRotator::NormalizeAxis(ViewYaw) : GetOwner()->GetActorRotation().Yaw;
@@ -551,7 +563,6 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         SetBlocking(false);
     }
     UpdateAttackPhase();
-    UpdateSwingTrail();
     if (GetOwner()->HasAuthority() && ServerTime() >= NextTerrainWarningUpdate)
     {
         UpdateTerrainWarnings();
@@ -576,6 +587,7 @@ void UCombatComponent::PerformHitCheck()
 {
     AActor* Attacker = GetOwner();
     const int32 CheckedAttackID = AttackData.AttackID;
+    const EAttackState CheckedPhase = AttackData.Phase;
     // Use server velocity at contact; jumping/falling speed adds no rush damage.
     const float SpeedBonusDamage = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield
         ? Attacker->GetVelocity().Size2D() * ActiveWeapon.ChargeDamagePerSpeed : 0.f;
@@ -594,7 +606,7 @@ void UCombatComponent::PerformHitCheck()
     for (const FHitResult& Hit : Hits)
     {
         // Listeners can cancel the attack while handling a confirmed hit.
-        if (AttackData.AttackID != CheckedAttackID || AttackData.Phase != EAttackState::Active
+        if (AttackData.AttackID != CheckedAttackID || AttackData.Phase != CheckedPhase
             || !CanMaintainAttack())
         {
             break;
@@ -602,11 +614,21 @@ void UCombatComponent::PerformHitCheck()
 
         ACharacter* Target = Cast<ACharacter>(Hit.GetActor());
         if (!IsValid(Target) || Target == Attacker) { continue; }
+        if (ActiveWeapon.bConstrainMeshHitsToAttackBounds)
+        {
+            const FVector Delta = Target->GetActorLocation() - Start;
+            if (Delta.SizeSquared2D() > FMath::Square(ActiveWeapon.Range)) { continue; }
+            // The attack pose turns with the moving character; so does its front arc.
+            const float Facing = Attacker->GetActorRotation().Yaw;
+            if (ActiveWeapon.WeaponType != EDDWeaponType::Spin
+                && !DDCombat::IsInSweptSector(Delta, Facing, ActiveWeapon.Range,
+                    ActiveWeapon.AttackArcDegrees, 0.f, 1.f)) { continue; }
+        }
         const TWeakObjectPtr<AActor> TargetKey(Target);
         if (bSpin)
         {
             const double* NextHit = NextSpinHitTimes.Find(TargetKey);
-            if (NextHit && ServerTime() < *NextHit) { continue; }
+            if (NextHit && ServerTime() + KINDA_SMALL_NUMBER < *NextHit) { continue; }
         }
         else if (HitActors.Contains(TargetKey)) { continue; }
 
@@ -805,6 +827,28 @@ void UCombatComponent::CancelAttack() { EndAttack(); }
 
 void UCombatComponent::OnRep_AttackState() { NotifyAttackStateChanged(); }
 
+void UCombatComponent::GetAttackPlayback(FName& Slot, float& BlendIn, float& BlendOut, float& StartPosition) const
+{
+    Slot = TEXT("DefaultSlot");
+    BlendIn = BlendOut = .25f;
+    StartPosition = 0.f;
+    const FDDWeaponRow* Row = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(AttackData.WeaponID, TEXT("Playback"), false) : nullptr;
+    if (!Row || !Row->AttackAnimation || Row->WeaponType == EDDWeaponType::ChargeShield
+        || Row->WeaponType == EDDWeaponType::TerrainHammer) { return; }
+    const bool bSpin = Row->WeaponType == EDDWeaponType::Spin;
+    const bool bLoop = bSpin || Row->WeaponType == EDDWeaponType::Unarmed;
+    if (bSpin) { Slot = TEXT("FullBody"); }
+    const float Length = Row->AttackAnimation->GetPlayLength();
+    const float Elapsed = FMath::Max(0.f, float(ServerTime() - AttackData.ServerStartTime));
+    // The first animation update starts after the server clock has already advanced.
+    if (Length > KINDA_SMALL_NUMBER)
+    {
+        StartPosition = bLoop ? FMath::Fmod(Elapsed, Length) : FMath::Min(Elapsed, Length - KINDA_SMALL_NUMBER);
+    }
+    BlendIn = FMath::Clamp(Row->Windup - Elapsed, .035f, bSpin ? .06f : .09f);
+    BlendOut = bLoop ? .12f : FMath::Min(.16f, Row->Recovery * .6f);
+}
+
 void UCombatComponent::NotifyAttackStateChanged()
 {
     AttackID = AttackData.AttackID;
@@ -857,9 +901,12 @@ void UCombatComponent::MulticastHitEffect_Implementation(FVector_NetQuantize Loc
 void UCombatComponent::UpdateAttackEffect()
 {
     if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
-    // All weapon styles share the locally rendered wind trails, including held spin.
     GetWorld()->GetTimerManager().ClearTimer(AttackEffectTimer);
-    UpdateSwingTrail();
+    if (AttackData.Phase == EAttackState::Idle)
+    {
+        MeshTrail.Reset();
+        if (SwingTrail) { SwingTrail->SetVisibility(false); }
+    }
 }
 
 void UCombatComponent::PlayAttackEffect(int32 ExpectedAttackID)
@@ -877,19 +924,13 @@ void UCombatComponent::PlayAttackEffect(int32 ExpectedAttackID)
 void UCombatComponent::UpdateSwingTrail()
 {
     if (!GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
-    const FDDWeaponRow* Row = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(AttackData.WeaponID, TEXT("SwingTrail"), false) : nullptr;
-    if (Row && (Row->WeaponType == EDDWeaponType::ChargeShield || Row->WeaponType == EDDWeaponType::TerrainHammer
-        || Row->WeaponType == EDDWeaponType::Unarmed))
+    if (AttackData.Phase == EAttackState::Idle) { return; }
+    const FDDWeaponRow& Row = EquippedWeapon;
+    if (!EquippedWeaponMesh || WeaponID != AttackData.WeaponID || !EquippedWeaponMesh->GetStaticMesh()
+        || (Row.WeaponType != EDDWeaponType::Light && Row.WeaponType != EDDWeaponType::Heavy
+            && Row.WeaponType != EDDWeaponType::Spin))
     {
-        if (SwingTrail) { SwingTrail->SetVisibility(false); }
-        return;
-    }
-    const double Elapsed = ServerTime() - AttackData.ServerStartTime;
-    const bool bSpin = Row && Row->WeaponType == EDDWeaponType::Spin;
-    const float TrailLifetime = Row ? Row->TrailLifetime : 0.18f;
-    if (!Row || AttackData.Phase == EAttackState::Idle
-        || Elapsed < Row->Windup || (!bSpin && Elapsed > Row->Windup + Row->ActiveTime + TrailLifetime))
-    {
+        MeshTrail.Reset();
         if (SwingTrail) { SwingTrail->SetVisibility(false); }
         return;
     }
@@ -908,64 +949,8 @@ void UCombatComponent::UpdateSwingTrail()
         SwingTrail->RegisterComponent();
         SwingTrail->SetMaterial(0, SwingTrailMaterial);
     }
-    SwingTrail->SetWorldLocationAndRotation(GetOwner()->GetActorLocation() + FVector(0, 0, Row->TraceHeight), FRotator(0, AttackData.SwingYaw, 0));
-    SwingTrail->SetVisibility(true);
-    const float Head = DDCombat::SwingProgress(Elapsed, Row->Windup, Row->ActiveTime);
-    const float Tail = DDCombat::SwingProgress(Elapsed - TrailLifetime, Row->Windup, Row->ActiveTime);
-    const float Fade = bSpin ? FMath::Clamp(float((Elapsed - Row->Windup) / 0.06), 0.f, 1.f)
-        : 1.f - FMath::Clamp(float((Elapsed - Row->Windup - Row->ActiveTime) / TrailLifetime), 0.f, 1.f);
-    constexpr int32 Segments = 48;
-    const int32 Lines = FMath::Clamp(Row->TrailLineCount, 2, 12);
-    // Preserve each weapon's stroke style while scaling its thickness with reach.
-    const float ReferenceRange = bSpin ? 150.f : (Row->WeaponType == EDDWeaponType::Heavy ? 160.f : 140.f);
-    const float RangeScale = Row->Range / ReferenceRange;
-    const float TrailWidth = FMath::Clamp(Row->TrailWidth * RangeScale, 0.1f, Row->Range * 0.9f);
-    const float StrokeWidth = FMath::Min(Row->TrailLineWidth * RangeScale, TrailWidth / Lines * 0.65f);
-    TArray<FVector> Vertices, Normals;
-    TArray<int32> Triangles;
-    TArray<FVector2D> UV;
-    TArray<FLinearColor> Colors;
-    // Separate tapered strokes, with space between them rather than one filled crescent.
-    // Spin distributes moving strokes around the entire circle for as long as held.
-    const float SpinAngle = FMath::Fmod(float(Elapsed - Row->Windup) * 720.f, 360.f);
-    for (int32 Line = 0; Line < Lines; ++Line)
-    {
-        const int32 Base = Vertices.Num();
-        const float Fraction = float(Line) / (Lines - 1);
-        // Keep the outer edge of the visible stroke inside the attack reach.
-        const float CenterRadius = FMath::Max(0.f, Row->Range - StrokeWidth * 0.5f - TrailWidth * Fraction);
-        const float Trim = (Line % 3) * 0.06f;
-        const float Start = bSpin ? SpinAngle + Line * 360.f / Lines : DDCombat::SwingAngle(Row->AttackArcDegrees, FMath::Lerp(Tail, Head, Trim));
-        const float End = bSpin ? Start + 140.f + (Line % 2) * 35.f : DDCombat::SwingAngle(Row->AttackArcDegrees, FMath::Lerp(Tail, Head, 1.f - Trim));
-        for (int32 I = 0; I <= Segments; ++I)
-        {
-            const float T = float(I) / Segments;
-            const float Angle = FMath::DegreesToRadians(FMath::Lerp(Start, End, T));
-            const float Taper = FMath::Pow(FMath::Max(0.f, FMath::Sin(PI * T)), 0.6f);
-            for (int32 J = 0; J < 3; ++J)
-            {
-                const float Offset = (J - 1) * StrokeWidth * 0.5f * Taper;
-                const float Radius = CenterRadius + Offset;
-                // A slight vertical cross-section keeps strokes readable from a level camera.
-                const float Z = (Fraction - 0.5f) * TrailWidth * 0.45f + Offset * 0.8f;
-                Vertices.Add(FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Z));
-                Normals.Add(FVector::UpVector);
-                UV.Add(FVector2D(T, J * 0.5f));
-                FLinearColor Color = Row->TrailColor;
-                Color.A *= J == 1 ? Fade * Taper : 0.f;
-                Colors.Add(Color);
-            }
-            if (I < Segments)
-            {
-                for (int32 J = 0; J < 2; ++J)
-                {
-                    const int32 A = Base + I * 3 + J;
-                    Triangles.Append({ A, A+3, A+1, A+1, A+3, A+4 });
-                }
-            }
-        }
-    }
-    SwingTrail->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV, Colors, TArray<FProcMeshTangent>(), false);
+    MeshTrail.Update(*SwingTrail, *EquippedWeaponMesh, Row, AttackData.AttackID,
+        ServerTime(), AttackData.Phase == EAttackState::Active);
 }
 
 void UCombatComponent::RecordLastHit(APlayerState* Attacker)
@@ -1086,7 +1071,9 @@ void UCombatComponent::UpdateSwingSound(double Elapsed)
         || ActiveWeapon.WeaponType == EDDWeaponType::Unarmed;
     if (bSpin ? (!bHeldAttack || ServerTime() < NextSwingSoundTime) : bPlayedSwingSound) { return; }
     bPlayedSwingSound = true;
-    const float Interval = FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
+    const float Interval = bSpin && ActiveWeapon.AttackAnimation
+        ? (ActiveWeapon.WeaponType == EDDWeaponType::Spin ? ActiveWeapon.AttackAnimation->GetPlayLength() : ActiveWeapon.AttackInterval)
+        : FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
         ? FMath::Max(0.1f, ActiveWeapon.SpinSwingSoundInterval) : 0.35f;
     // Do not catch up missed repeats with a burst of sounds after a slow server frame.
     NextSwingSoundTime = ServerTime() + Interval;

@@ -35,6 +35,12 @@ struct FDDMeshHitTestAccess
         C->NextSpinHitTimes.Reset();
         C->WeaponHitDetection->ResetSamples();
     }
+    static void LimitBounds(UCombatComponent* C, float Range, float Arc)
+    {
+        C->ActiveWeapon.bConstrainMeshHitsToAttackBounds = true;
+        C->ActiveWeapon.Range = Range;
+        C->ActiveWeapon.AttackArcDegrees = Arc;
+    }
     static void Sample(UCombatComponent* C)
     {
         C->WeaponHitDetection->TickComponent(.016f, LEVELTICK_All, nullptr);
@@ -157,6 +163,27 @@ bool FDDMeshContactTest::RunTest(const FString& Parameters)
     Spin->EndAttack();
     FDDMeshHitTestAccess::Sample(Spin);
     TestEqual(TEXT("Release disables mesh damage"), Durability(SpinTarget), 100.f);
+
+    ACharacter* Bounded = Spawn(FVector(6000,0,0));
+    UCombatComponent* BoundedCombat = CombatOf(Bounded);
+    ACharacter* Within = Spawn(FVector(6070,0,0));
+    ACharacter* TooFar = Spawn(FVector(6150,0,0));
+    ACharacter* TooWide = Spawn(FVector(6035,65,0));
+    Weapon(Bounded, FVector(6100,0,0), FVector(2.4,2.4,.1));
+    FDDMeshHitTestAccess::Activate(BoundedCombat);
+    FDDMeshHitTestAccess::LimitBounds(BoundedCombat, 100.f, 90.f);
+    FDDMeshHitTestAccess::Sample(BoundedCombat);
+    TestEqual(TEXT("Bounded mesh contact inside old sector still hits"), Durability(Within), 200.f);
+    TestEqual(TEXT("Mesh overlap outside old reach is rejected"), Durability(TooFar), 300.f);
+    TestEqual(TEXT("Mesh overlap outside old arc is rejected"), Durability(TooWide), 300.f);
+    ACharacter* MissAttacker = Spawn(FVector(7000,0,0));
+    ACharacter* MissVictim = Spawn(FVector(7080,0,0));
+    UCombatComponent* MissCombat = CombatOf(MissAttacker);
+    Weapon(MissAttacker, FVector(7010,0,0), FVector(.1));
+    FDDMeshHitTestAccess::Activate(MissCombat);
+    FDDMeshHitTestAccess::LimitBounds(MissCombat, 100.f, 90.f);
+    FDDMeshHitTestAccess::Sample(MissCombat);
+    TestEqual(TEXT("Being inside old sector never substitutes for real mesh contact"), Durability(MissVictim), 300.f);
 
     ACharacter* WallAttacker = Spawn(FVector(3000,0,0));
     ACharacter* WallTarget = Spawn(FVector(3100,0,0));

@@ -72,7 +72,18 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Range = 150.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float Radius = 45.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") float TraceHeight = 35.f;
-    // Total horizontal sector, centered on the facing direction at attack start.
+    // Optional target-center limits for clips authored to the legacy reach/arc.
+    // Contact with the actual weapon/fist is still mandatory.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing") bool bConstrainMeshHitsToAttackBounds = false;
+    // Scale around the existing grip and tip the shaft toward the extended glove.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation", meta=(ClampMin="0.1")) float WeaponMeshScale = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation", meta=(Units="deg")) float GripTiltDegrees = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation", meta=(Units="deg")) float GripRollDegrees = 0.f;
+    // Portion of the mesh height occupied by the hammer head. Zero uses one box.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="0", ClampMax="1")) float HammerHeadFraction = 0.f;
+    // A complete loop contains one right and one left strike, separated by AttackInterval.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation") bool bAlternatingPunches = false;
+    // Total horizontal sector centered on the character facing.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="1", ClampMax="180", Units="deg")) float AttackArcDegrees = 90.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing", meta=(ClampMin="1", Units="cm")) float TrailWidth = 18.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Swing") FLinearColor TrailColor = FLinearColor::White;
