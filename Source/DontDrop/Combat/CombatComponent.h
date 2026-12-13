@@ -5,6 +5,7 @@
 #include "DDCombatTypes.h"
 #include "Engine/HitResult.h"
 #include "MeshSwingTrail.h"
+#include "DDChargeTrail.h"
 #include "CombatComponent.generated.h"
 
 class ACharacter;
@@ -41,6 +42,8 @@ public:
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") TObjectPtr<UDataTable> WeaponTable;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data", meta=(RequiredAssetDataTags="RowStructure=/Script/DontDrop.DDWeaponCooldownRow"))
+    TObjectPtr<UDataTable> WeaponCooldownTable;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Data") FName DefaultWeaponID = TEXT("Bat");
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TMap<FName, TObjectPtr<UStaticMesh>> WeaponMeshes;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") FName WeaponSocket = TEXT("HandGrip_R");
@@ -115,7 +118,7 @@ public:
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDAttackState GetAttackState() const { return AttackData; }
     // Connected to the dynamic montage in ABP_Unarmed. Late replicas enter the same swing.
     UFUNCTION(BlueprintPure, Category="Combat|Animation")
-    void GetAttackPlayback(FName& Slot, float& BlendIn, float& BlendOut, float& StartPosition) const;
+    void GetAttackPlayback(FName& Slot, float& BlendIn, float& BlendOut, float& StartPosition, bool& bLoop) const;
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool IsEquipmentReady() const { return bEquipmentReady; }
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") bool CanReceiveKnockback() const { return CanMaintainAttack(); }
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="Combat") FDDWeaponRow GetWeaponData() const { return EquippedWeapon; }
@@ -174,6 +177,7 @@ private:
     double NextSwingSoundTime = 0.0;
     void UpdateSwingSound(double Elapsed);
     double NextAllowedAttackTime = 0;
+    UPROPERTY(Replicated) double NextTerrainAttackTime = 0.0;
     double ParryWindowEnd = -1.0;
     double NextParryTime = 0.0;
     UPROPERTY(Replicated) double ParryAttackLockedUntil = 0.0;
@@ -184,15 +188,21 @@ private:
     bool bHeldAttack = false; // Held spin, unarmed punches or shield rush.
     bool bTerrainHeld = false;
     bool bTerrainStruck = false;
+    void UpdateTerrainMontage(float DeltaTime);
     void DestroyForwardTerrain();
     TSet<ADDArenaZone*> FindForwardTerrainZones() const;
     void UpdateTerrainWarnings();
     void ClearTerrainWarnings();
     TSet<TWeakObjectPtr<ADDArenaZone>> WarnedTerrainZones;
+    TSet<TWeakObjectPtr<ADDArenaZone>> PendingTerrainZones;
     double NextTerrainWarningUpdate = 0.0;
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
     FDDMeshSwingTrail MeshTrail;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
+    FDDChargeTrail ChargeTrail;
+    UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ChargeTrailMesh;
+    UProceduralMeshComponent* CreateTrailMesh(FName Name);
+    void ResetChargeTrail();
     void UpdateSwingTrail();
 
     void CreateDefaultTablesIfMissing();

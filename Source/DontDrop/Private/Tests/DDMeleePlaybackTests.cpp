@@ -9,6 +9,9 @@
 #include "Combat/CombatComponent.h"
 #include "Combat/WeaponHitDetectionComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Map/DDArenaZone.h"
+#include "ProceduralMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -18,6 +21,7 @@
 
 struct FDDSpinTestAccess
 {
+    static UProceduralMeshComponent* ChargeTrail(UCombatComponent* Combat) { return Combat->ChargeTrailMesh; }
     static UWeaponHitDetectionComponent* InitializeDetector(UCombatComponent* Combat)
     {
         Combat->InitializeMeshHitDetection();
@@ -52,6 +56,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         APlayerController* Controller = World->SpawnActor<APlayerController>();
         if (!TestNotNull(TEXT("Attacker"), Attacker) || !TestNotNull(TEXT("Controller"), Controller)) { return false; }
         Controller->Possess(Attacker);
+        if (!Attacker->HasActorBegunPlay()) { Attacker->DispatchBeginPlay(); }
         Attacker->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
         USkeletalMeshComponent* Mesh = Attacker->GetMesh();
         UAnimInstance* Anim = Mesh->GetAnimInstance();
@@ -120,6 +125,8 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             Right->GetOwner()->SetActorLocation(Tip.RotateAngleAxis(Edge, FVector::UpVector));
             Beyond->GetOwner()->SetActorLocation(FVector(Row.Range + 2.f, 0., 0.));
             for (auto* Probe : {Near, Left, Right, Beyond}) { Probe->InitializeArmor(TEXT("Medium")); }
+            const float WalkSpeed = Attacker->GetCharacterMovement()->MaxWalkSpeed;
+            bool bFreeMovement = true;
             Combat->RequestAttack();
             const FDDAttackState Start = Combat->GetAttackState();
             if (!TestTrue(Label + TEXT(" starts"), Start.Phase != EAttackState::Idle)) { return false; }
@@ -128,6 +135,9 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             float FirstHit = -1.f, LastHit = -1.f, FirstPoseTime = -1.f, Rate = 0.f;
             int32 FrontHits = 0;
             bool bMatchedMontage = false;
+            const int32 SpinBlendFrames = FMath::RoundToInt(.1f * Fps);
+            const int32 SpinCycleFrames = FMath::RoundToInt(.4f * Fps);
+            double PreviousFootYaw = 0., SpinDegrees = 0., MinFootAlignment = 1.;
             for (int32 Frame = 0; Frame < FMath::CeilToInt(Duration * Fps); ++Frame)
             {
                 const float Before = Front->CurrentDurability;
@@ -137,6 +147,28 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 {
                     bMatchedMontage = true;
                     Rate = Anim->Montage_GetEffectivePlayRate(Montage);
+                }
+                if (Row.WeaponType == EDDWeaponType::Unarmed)
+                {
+                    // Change strafe direction during a single press. The upper-body slot must
+                    // not take locomotion away at the beginning of each punch or loop.
+                    Attacker->DoMove(Frame < Fps ? 1.f : -1.f, 0.f);
+                    const FVector Input = Attacker->ConsumeMovementInputVector();
+                    bFreeMovement &= Input.SizeSquared2D() > .99 && !Attacker->IsPlayingRootMotion()
+                        && FMath::IsNearlyEqual(Attacker->GetCharacterMovement()->MaxWalkSpeed, WalkSpeed);
+                }
+                if (bSpin && Frame + 1 >= SpinBlendFrames)
+                {
+                    // Sample the final ABP pose, including foot IK. The thigh origins follow the pelvis.
+                    const FVector Hips = (Mesh->GetSocketLocation(TEXT("thigh_r")) - Mesh->GetSocketLocation(TEXT("thigh_l"))).GetSafeNormal2D();
+                    const FVector Feet = (Mesh->GetSocketLocation(TEXT("foot_r")) - Mesh->GetSocketLocation(TEXT("foot_l"))).GetSafeNormal2D();
+                    MinFootAlignment = FMath::Min(MinFootAlignment, FVector::DotProduct(Hips, Feet));
+                    const double FootYaw = Feet.Rotation().Yaw;
+                    if (Frame + 1 > SpinBlendFrames && Frame + 1 <= SpinBlendFrames + SpinCycleFrames)
+                    {
+                        SpinDegrees += FMath::FindDeltaAngleDegrees(PreviousFootYaw, FootYaw);
+                    }
+                    PreviousFootYaw = FootYaw;
                 }
                 if (Front->CurrentDurability >= Before) { continue; }
                 const float Time = float(World->GetTimeSeconds() - Start.ServerStartTime);
@@ -162,19 +194,139 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             TestTrue(Label + TEXT(" covers right edge"), Right->CurrentDurability < Right->MaxDurability);
             TestEqual(Label + TEXT(" stops at maximum reach"), Beyond->CurrentDurability, Beyond->MaxDurability);
             TestTrue(Label + TEXT(" montage stays on the server clock"), FMath::Abs(FirstPoseTime - FirstHit) <= Dt + KINDA_SMALL_NUMBER);
+            if (bSpin)
+            {
+                AddInfo(FString::Printf(TEXT("%s: feet turned %.1f degrees in 0.4s, minimum hip alignment %.2f"),
+                    *Label, SpinDegrees, MinFootAlignment));
+                TestTrue(Label + TEXT(" feet turn once in 0.4s"), FMath::IsNearlyEqual(FMath::Abs(SpinDegrees), 360., 20.));
+                TestTrue(Label + TEXT(" feet stay aligned with the pelvis throughout the spin"), MinFootAlignment > .5);
+            }
             if (!bHeld)
             {
                 TestTrue(Label + TEXT(" hits before recovery"), FirstHit <= Row.Windup + Row.ActiveTime + Dt);
             }
             else
             {
+                UAnimMontage* Held = Anim->GetCurrentActiveMontage();
+                if (Row.WeaponType == EDDWeaponType::Unarmed)
+                {
+                    // A single unarmed clip already includes two hits. Check the third loop.
+                    TestTrue(Label + TEXT(" continues punching beyond two loops"),
+                        Held && Held->GetFirstAnimReference() == Row.AttackAnimation.Get()
+                        && Anim->Montage_IsPlaying(Held) && LastHit > 2.f * Row.AttackAnimation->GetPlayLength());
+                    TestTrue(Label + TEXT(" keeps free movement throughout the hold"), bFreeMovement);
+                }
                 Combat->RequestStopAttack();
                 const float BeforeRelease = Front->CurrentDurability + Rear->CurrentDurability;
                 for (int32 I = 0; I < FMath::CeilToInt((Row.AttackInterval + .1f) * Fps); ++I) { Step(); }
                 TestEqual(Label + TEXT(" no damage after release"), Front->CurrentDurability + Rear->CurrentDurability, BeforeRelease);
+                TestFalse(Label + TEXT(" stops the held montage on release"), Held && Anim->Montage_IsActive(Held));
             }
             TestTrue(Label + TEXT(" returns to idle"), Combat->GetAttackState().Phase == EAttackState::Idle);
         }
+
+        // A hold outlasts the entire one-shot clip. Verify the final attached mesh, not just its curve.
+        if (!TestTrue(TEXT("Terrain hammer equips"), Combat->InitializeWeapon(TEXT("TerrainHammer")))
+            || !TestNotNull(TEXT("Hammer mesh"), Combat->EquippedWeaponMesh.Get())) { return false; }
+        const FDDWeaponRow Slam = Combat->GetWeaponData();
+        const FDDWeaponCooldownRow* Tuning = Combat->WeaponCooldownTable
+            ? Combat->WeaponCooldownTable->FindRow<FDDWeaponCooldownRow>(TEXT("TerrainHammer"), TEXT("SlamTest")) : nullptr;
+        if (!TestNotNull(TEXT("Terrain hammer cooldown row"), Tuning)) { return false; }
+        ADDArenaZone* Platform = World->SpawnActor<ADDArenaZone>(FVector(300, 0, -138), FRotator::ZeroRotator, Spawn);
+        if (!TestNotNull(TEXT("Platform"), Platform)) { return false; }
+        auto HeadHeight = [&]()
+        {
+            return Combat->EquippedWeaponMesh->GetComponentTransform().TransformPosition(FVector(0,0,90)).Z
+                - Attacker->GetActorLocation().Z;
+        };
+        Combat->RequestAttack();
+        for (int32 I = 0; I < 2 * Fps; ++I) { Step(); }
+        UAnimMontage* Overhead = Anim->GetCurrentActiveMontage();
+        const float HoldPosition = Overhead ? Anim->Montage_GetPosition(Overhead) : -1.f;
+        const double Raised = HeadHeight();
+        TestTrue(TEXT("Warning remains through long hold"), Combat->IsTerrainCharging() && Platform->HasHammerWarning());
+        TestTrue(TEXT("Slam remains overhead"), Raised > 100. && FMath::IsNearlyEqual(HoldPosition, Slam.Windup * .5f, Dt));
+        // Turn between two warning updates, then move during the downswing.
+        // The strike must still hit the last warning set.
+        Attacker->SetActorRotation(FRotator(0,90,0));
+        Combat->RequestStopAttack();
+        TestFalse(TEXT("Release clears warning"), Platform->HasHammerWarning());
+        Attacker->SetActorRotation(FRotator::ZeroRotator);
+        Attacker->SetActorLocation(FVector(0,150,0));
+        int32 StrikeFrame = 0;
+        while (StrikeFrame < Fps && Platform->GetZoneData().State != EZoneState::Collapsed)
+        {
+            Step();
+            ++StrikeFrame;
+        }
+        AddInfo(FString::Printf(TEXT("Slam @ %d fps: hold %.3fs, head %.1f -> %.1f, impact %.3fs after release"),
+            Fps, HoldPosition, Raised, HeadHeight(), StrikeFrame * Dt));
+        TestTrue(TEXT("Warned platform breaks on contact"), FMath::IsNearlyEqual(StrikeFrame * Dt, Slam.Windup * .5f, Dt + KINDA_SMALL_NUMBER)
+            && Platform->GetZoneData().State == EZoneState::Collapsed && HeadHeight() < -30.);
+        // After contact the head should recover without a second downward swing.
+        double PeakHeight = HeadHeight(), Drop = 0.;
+        const int32 ReadyFrame = FMath::CeilToInt(FMath::Max3(Tuning->CooldownSeconds, Slam.AttackInterval,
+            Slam.Windup * .5f + Slam.ActiveTime + Slam.Recovery) * Fps);
+        for (int32 I = StrikeFrame + 1; I < ReadyFrame; ++I)
+        {
+            Step();
+            if ((I - StrikeFrame) * Dt <= .6f)
+            {
+                PeakHeight = FMath::Max(PeakHeight, HeadHeight());
+                Drop = FMath::Max(Drop, PeakHeight - HeadHeight());
+            }
+        }
+        AddInfo(FString::Printf(TEXT("Slam cooldown %.2fs, maximum return dip %.2fcm"), Tuning->CooldownSeconds, Drop));
+        TestTrue(TEXT("Slam returns without a second dip"), Drop < 4.);
+        Attacker->SetActorLocation(FVector::ZeroVector);
+        Platform->ResetZone();
+        Combat->RequestAttack();
+        TestFalse(TEXT("Re-press rejected until cooldown expires"), Combat->IsTerrainCharging() || Platform->HasHammerWarning());
+        Step(); Step();
+        Combat->RequestAttack();
+        TestTrue(TEXT("Can charge again after cooldown"), Combat->IsTerrainCharging());
+        for (int32 I = 0; I < Fps / 2; ++I) { Step(); }
+        Combat->CancelAttack();
+        for (int32 I = 0; I < Fps; ++I) { Step(); }
+        TestTrue(TEXT("Cancel clears held slam"), !Platform->HasHammerWarning() && Platform->GetZoneData().State != EZoneState::Collapsed
+            && HeadHeight() < 80. && Combat->CanAttack());
+        // A changed table value must affect the next attack without rebuilding.
+        UDataTable* OverrideTable = NewObject<UDataTable>(Combat);
+        OverrideTable->RowStruct = FDDWeaponCooldownRow::StaticStruct();
+        FDDWeaponCooldownRow Longer;
+        Longer.CooldownSeconds = 4.f;
+        OverrideTable->AddRow(TEXT("TerrainHammer"), Longer);
+        Combat->WeaponCooldownTable = OverrideTable;
+        Combat->RequestAttack();
+        Combat->RequestStopAttack();
+        for (int32 I = 0; I < FMath::RoundToInt(Slam.Windup * Fps) - 1; ++I) { Step(); }
+        TestTrue(TEXT("Tap winds up before impact"), Platform->GetZoneData().State != EZoneState::Collapsed);
+        Step(); Step();
+        TestTrue(TEXT("Tap still lands"), Platform->GetZoneData().State == EZoneState::Collapsed && HeadHeight() < -30.);
+        for (int32 I = 0; I < 3 * Fps; ++I) { Step(); }
+        TestFalse(TEXT("Custom four-second cooldown still active after three seconds"), Combat->CanAttack());
+
+        if (!TestTrue(TEXT("Charge shield equips"), Combat->InitializeWeapon(TEXT("ChargeShield")))) { return false; }
+        UCharacterMovementComponent* Movement = Attacker->GetCharacterMovement();
+        const float Walk = Movement->MaxWalkSpeed, Accel = Movement->MaxAcceleration;
+        Combat->RequestAttack();
+        TestTrue(TEXT("Charge increases speed and acceleration"), Walk > 0.f && Accel > 0.f
+            && FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Walk * 1.65f, .01f)
+            && FMath::IsNearlyEqual(Movement->MaxAcceleration, Accel * 1.8f, .01f));
+        for (int32 I = 0; I < Fps / 3; ++I)
+        {
+            Movement->Velocity = FVector(Movement->MaxWalkSpeed, 0, 0);
+            Attacker->AddActorWorldOffset(Movement->Velocity * Dt);
+            Step();
+        }
+        UProceduralMeshComponent* Trail = FDDSpinTestAccess::ChargeTrail(Combat);
+        if (!TestNotNull(TEXT("Active rush trail"), Trail)) { return false; }
+        const FProcMeshSection* Section = Trail->GetProcMeshSection(0);
+        TestTrue(TEXT("Rush has visible geometry with no collision"), Trail->IsVisible() && Section
+            && !Section->ProcIndexBuffer.IsEmpty() && Trail->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+        Combat->RequestStopAttack();
+        TestTrue(TEXT("Release restores movement and hides trail"), !Trail->IsVisible()
+            && FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Walk) && FMath::IsNearlyEqual(Movement->MaxAcceleration, Accel));
     }
     return !HasAnyErrors();
 }

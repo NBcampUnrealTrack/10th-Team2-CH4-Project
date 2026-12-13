@@ -11,6 +11,8 @@
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
 #include "ArmorComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "GuardGeometry.h"
 #include "KnockbackComponent.h"
@@ -43,6 +45,9 @@ namespace
     constexpr float KnockbackWeightReference = 100.f;
     constexpr float BlockDamageMultiplier = 0.5f;
     constexpr float BlockKnockbackMultiplier = 0.5f;
+
+    // The authored overhead pose is halfway through the terrain hammer windup.
+    float TerrainHoldTime(const FDDWeaponRow& Row) { return Row.Windup * .5f; }
 }
 
 UCombatComponent::UCombatComponent()
@@ -174,6 +179,11 @@ UCombatComponent::UCombatComponent()
         ConstructorHelpers::FObjectFinder<UDataTable> Asset(TEXT("/Game/CombatData/DT_Weaponss.DT_Weaponss"));
         if (Asset.Succeeded()) { WeaponTable = Asset.Object; }
     }
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_WeaponCooldowns")))
+    {
+        ConstructorHelpers::FObjectFinder<UDataTable> Cooldowns(TEXT("/Game/CombatData/DT_WeaponCooldowns.DT_WeaponCooldowns"));
+        WeaponCooldownTable = Cooldowns.Object;
+    }
 }
 
 void UCombatComponent::BeginPlay()
@@ -197,12 +207,15 @@ void UCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
     ClearTerrainWarnings();
     if (WeaponHitDetection) { WeaponHitDetection->DestroyComponent(); WeaponHitDetection = nullptr; }
     if (SwingTrail) { SwingTrail->DestroyComponent(); SwingTrail = nullptr; }
+    ResetChargeTrail();
+    if (ChargeTrailMesh) { ChargeTrailMesh->DestroyComponent(); ChargeTrailMesh = nullptr; }
     if (EquippedWeaponMesh) { EquippedWeaponMesh->DestroyComponent(); EquippedWeaponMesh = nullptr; }
     Super::EndPlay(EndPlayReason);
 }
 
 void UCombatComponent::OnRep_WeaponID()
 {
+    ResetChargeTrail();
     // The server also needs the attached mesh for authoritative hit detection.
     ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Character->GetMesh()) { return; }
@@ -331,6 +344,7 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         FDDWeaponRow Shield;
         Shield.WeaponType = EDDWeaponType::ChargeShield; Shield.Range = 120.f;
         Shield.HorizontalKnockback = 600.f; Shield.VerticalKnockback = 120.f;
+        Shield.ChargeSpeedMultiplier = 1.65f; Shield.ChargeAccelerationMultiplier = 1.8f;
         WeaponTable->AddRow(TEXT("ChargeShield"), Shield);
         FDDWeaponRow Terrain = Heavy;
         Terrain.WeaponType = EDDWeaponType::TerrainHammer; Terrain.Range = 500.f;
@@ -345,6 +359,7 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME(UCombatComponent, WeaponID);
     DOREPLIFETIME(UCombatComponent, bHasStoredParryBuff);
     DOREPLIFETIME(UCombatComponent, ParryAttackLockedUntil);
+    DOREPLIFETIME_CONDITION(UCombatComponent, NextTerrainAttackTime, COND_OwnerOnly);
     DOREPLIFETIME(UCombatComponent, bEquipmentReady);
     DOREPLIFETIME(UCombatComponent, bCombatEnabled);
     DOREPLIFETIME(UCombatComponent, bEliminated);
@@ -430,13 +445,19 @@ bool UCombatComponent::CanAttack() const
         return false;
     }
 
+    // Restrict only the slam. Switching equipment must neither bypass nor inherit its cooldown.
+    if (EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer && ServerTime() < NextTerrainAttackTime)
+    {
+        return false;
+    }
+
     // The owning client may request an attack using replicated state.
     if (!Character->HasAuthority())
     {
         return Character->IsLocallyControlled();
     }
 
-    // The exact cooldown is authoritative and is not replicated.
+    // The ordinary attack interval remains server-only.
     return ServerTime() >= NextAllowedAttackTime;
 }
 
@@ -463,12 +484,22 @@ void UCombatComponent::ServerStopAttack_Implementation()
 {
     if (bTerrainHeld && ActiveWeapon.WeaponType == EDDWeaponType::TerrainHammer && CanMaintainAttack())
     {
+        // Use the last displayed warning set, even if the wielder turns between warning updates.
+        PendingTerrainZones = WarnedTerrainZones;
         bTerrainHeld = false;
         AttackData.SwingYaw = GetOwner()->GetActorRotation().Yaw;
-        // Restart the strike timeline at release, after the held windup.
-        AttackData.ServerStartTime = ServerTime() - ActiveWeapon.Windup;
+        const double Now = ServerTime();
+        const float Lift = FMath::Clamp(float(Now - AttackData.ServerStartTime), 0.f, TerrainHoldTime(ActiveWeapon));
+        AttackData.ServerStartTime = Now - Lift;
         AttackData.Duration = ActiveWeapon.Windup + ActiveWeapon.ActiveTime + ActiveWeapon.Recovery;
-        NextAllowedAttackTime = ServerTime() + FMath::Max(ActiveWeapon.AttackInterval, ActiveWeapon.ActiveTime + ActiveWeapon.Recovery);
+        NextAllowedAttackTime = Now + FMath::Max(ActiveWeapon.AttackInterval, AttackData.Duration - Lift);
+        // Count from release, so holding the warning cannot consume the cooldown.
+        const FDDWeaponCooldownRow* Tuning = WeaponCooldownTable
+            ? WeaponCooldownTable->FindRow<FDDWeaponCooldownRow>(AttackData.WeaponID, TEXT("TerrainCooldown"), false)
+            : nullptr;
+        const float Cooldown = Tuning && FMath::IsFinite(Tuning->CooldownSeconds)
+            ? FMath::Max(0.f, Tuning->CooldownSeconds) : FDDWeaponCooldownRow().CooldownSeconds;
+        NextTerrainAttackTime = Now + Cooldown;
         NotifyAttackStateChanged();
         GetOwner()->ForceNetUpdate();
     }
@@ -563,6 +594,10 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         SetBlocking(false);
     }
     UpdateAttackPhase();
+    if (EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer && AttackData.Phase != EAttackState::Idle)
+    {
+        UpdateTerrainMontage(DeltaTime);
+    }
     if (GetOwner()->HasAuthority() && ServerTime() >= NextTerrainWarningUpdate)
     {
         UpdateTerrainWarnings();
@@ -818,6 +853,7 @@ void UCombatComponent::EndAttack()
     AttackData.Phase = EAttackState::Idle;
     bHeldAttack = false;
     bTerrainHeld = false;
+    PendingTerrainZones.Reset();
     HitActors.Reset();
     NotifyAttackStateChanged();
     GetOwner()->ForceNetUpdate();
@@ -827,16 +863,16 @@ void UCombatComponent::CancelAttack() { EndAttack(); }
 
 void UCombatComponent::OnRep_AttackState() { NotifyAttackStateChanged(); }
 
-void UCombatComponent::GetAttackPlayback(FName& Slot, float& BlendIn, float& BlendOut, float& StartPosition) const
+void UCombatComponent::GetAttackPlayback(FName& Slot, float& BlendIn, float& BlendOut, float& StartPosition, bool& bLoop) const
 {
     Slot = TEXT("DefaultSlot");
     BlendIn = BlendOut = .25f;
     StartPosition = 0.f;
+    bLoop = false;
     const FDDWeaponRow* Row = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(AttackData.WeaponID, TEXT("Playback"), false) : nullptr;
-    if (!Row || !Row->AttackAnimation || Row->WeaponType == EDDWeaponType::ChargeShield
-        || Row->WeaponType == EDDWeaponType::TerrainHammer) { return; }
+    if (!Row || !Row->AttackAnimation || Row->WeaponType == EDDWeaponType::ChargeShield) { return; }
     const bool bSpin = Row->WeaponType == EDDWeaponType::Spin;
-    const bool bLoop = bSpin || Row->WeaponType == EDDWeaponType::Unarmed;
+    bLoop = bSpin || Row->WeaponType == EDDWeaponType::Unarmed;
     if (bSpin) { Slot = TEXT("FullBody"); }
     const float Length = Row->AttackAnimation->GetPlayLength();
     const float Elapsed = FMath::Max(0.f, float(ServerTime() - AttackData.ServerStartTime));
@@ -844,6 +880,10 @@ void UCombatComponent::GetAttackPlayback(FName& Slot, float& BlendIn, float& Ble
     if (Length > KINDA_SMALL_NUMBER)
     {
         StartPosition = bLoop ? FMath::Fmod(Elapsed, Length) : FMath::Min(Elapsed, Length - KINDA_SMALL_NUMBER);
+    }
+    if (Row->WeaponType == EDDWeaponType::TerrainHammer && AttackData.Duration == 0.f)
+    {
+        StartPosition = FMath::Min(StartPosition, TerrainHoldTime(*Row));
     }
     BlendIn = FMath::Clamp(Row->Windup - Elapsed, .035f, bSpin ? .06f : .09f);
     BlendOut = bLoop ? .12f : FMath::Min(.16f, Row->Recovery * .6f);
@@ -855,6 +895,10 @@ void UCombatComponent::NotifyAttackStateChanged()
     AttackState = AttackData.Phase;
     AttackStartTime = AttackData.ServerStartTime;
     // Gameplay publishes state; animation/UI systems subscribe and choose presentation.
+    if (AttackState == EAttackState::Idle && EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer)
+    {
+        UpdateTerrainMontage(0.f);
+    }
     UpdateAttackEffect();
     OnAttackStateChanged.Broadcast(AttackData);
     if (GetOwner()->HasAuthority()) { UpdateTerrainWarnings(); }
@@ -902,6 +946,8 @@ void UCombatComponent::UpdateAttackEffect()
 {
     if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
     GetWorld()->GetTimerManager().ClearTimer(AttackEffectTimer);
+    // Phase changes and newly replicated attacks must never inherit the previous rush.
+    ResetChargeTrail();
     if (AttackData.Phase == EAttackState::Idle)
     {
         MeshTrail.Reset();
@@ -921,6 +967,29 @@ void UCombatComponent::PlayAttackEffect(int32 ExpectedAttackID)
         GetOwner()->GetActorRotation(), FVector(CombatEffectScale), true, true, ENCPoolMethod::AutoRelease);
 }
 
+UProceduralMeshComponent* UCombatComponent::CreateTrailMesh(FName Name)
+{
+    if (!SwingTrailMaterial)
+    {
+        SwingTrailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CombatVFX/M_SwingTrail.M_SwingTrail"));
+        if (!SwingTrailMaterial) { return nullptr; }
+    }
+    UProceduralMeshComponent* Trail = NewObject<UProceduralMeshComponent>(GetOwner(), Name);
+    Trail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Trail->SetGenerateOverlapEvents(false);
+    Trail->SetCanEverAffectNavigation(false);
+    Trail->SetCastShadow(false);
+    Trail->RegisterComponent();
+    Trail->SetMaterial(0, SwingTrailMaterial);
+    return Trail;
+}
+
+void UCombatComponent::ResetChargeTrail()
+{
+    ChargeTrail.Reset();
+    if (ChargeTrailMesh) { ChargeTrailMesh->SetVisibility(false); }
+}
+
 void UCombatComponent::UpdateSwingTrail()
 {
     if (!GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
@@ -932,23 +1001,25 @@ void UCombatComponent::UpdateSwingTrail()
     {
         MeshTrail.Reset();
         if (SwingTrail) { SwingTrail->SetVisibility(false); }
+
+        // Simulated proxies have no local input. Drive their wake from replicated movement.
+        ACharacter* Character = Cast<ACharacter>(GetOwner());
+        if (Row.WeaponType == EDDWeaponType::ChargeShield && WeaponID == AttackData.WeaponID
+            && AttackData.Phase == EAttackState::Active && Character && Character->GetCharacterMovement())
+        {
+            if (!ChargeTrailMesh) { ChargeTrailMesh = CreateTrailMesh(TEXT("ShieldChargeTrail")); }
+            if (ChargeTrailMesh)
+            {
+                const float MaxSpeed = FMath::Max(1.f, Character->GetCharacterMovement()->MaxWalkSpeed);
+                const float Intensity = float(Character->GetVelocity().Size2D()) / MaxSpeed;
+                ChargeTrail.Update(*Character, *ChargeTrailMesh, ServerTime(), Intensity);
+            }
+        }
+        else if (ChargeTrailMesh && ChargeTrailMesh->IsVisible()) { ResetChargeTrail(); }
         return;
     }
-    if (!SwingTrailMaterial)
-    {
-        SwingTrailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CombatVFX/M_SwingTrail.M_SwingTrail"));
-        if (!SwingTrailMaterial) { return; }
-    }
-    if (!SwingTrail)
-    {
-        SwingTrail = NewObject<UProceduralMeshComponent>(GetOwner(), TEXT("WeaponSwingTrail"));
-        SwingTrail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        SwingTrail->SetGenerateOverlapEvents(false);
-        SwingTrail->SetCanEverAffectNavigation(false);
-        SwingTrail->SetCastShadow(false);
-        SwingTrail->RegisterComponent();
-        SwingTrail->SetMaterial(0, SwingTrailMaterial);
-    }
+    if (!SwingTrail) { SwingTrail = CreateTrailMesh(TEXT("WeaponSwingTrail")); }
+    if (!SwingTrail) { return; }
     MeshTrail.Update(*SwingTrail, *EquippedWeaponMesh, Row, AttackData.AttackID,
         ServerTime(), AttackData.Phase == EAttackState::Active);
 }
@@ -992,6 +1063,7 @@ void UCombatComponent::ResetSpecialCombatState()
     ParryWindowEnd = -1.0;
     NextParryTime = 0.0;
     ParryAttackLockedUntil = 0.0;
+    NextTerrainAttackTime = 0.0;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1091,6 +1163,38 @@ bool UCombatComponent::IsShieldCharging() const
     return EquippedWeapon.WeaponType == EDDWeaponType::ChargeShield && AttackData.Phase != EAttackState::Idle;
 }
 
+void UCombatComponent::UpdateTerrainMontage(float DeltaTime)
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+    UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+    if (!Montage || !EquippedWeapon.AttackAnimation
+        || Montage->GetFirstAnimReference() != EquippedWeapon.AttackAnimation.Get()) { return; }
+
+    // Pause only this attack, leaving locomotion and the rest of the AnimBP live.
+    if (AttackData.Phase == EAttackState::Idle)
+    {
+        Anim->Montage_Stop(.10f, Montage);
+        return;
+    }
+    const float Time = FMath::Max(0.f, float(ServerTime() - AttackData.ServerStartTime));
+    const float Hold = TerrainHoldTime(EquippedWeapon);
+    if (IsTerrainCharging())
+    {
+        if (Time >= Hold && Anim->Montage_IsPlaying(Montage))
+        {
+            Anim->Montage_SetPosition(Montage, Hold);
+            Anim->Montage_Pause(Montage);
+        }
+    }
+    else if (!Anim->Montage_IsPlaying(Montage))
+    {
+        // Mesh evaluation advances one more frame after the combat tick.
+        Anim->Montage_SetPosition(Montage, FMath::Max(0.f, Time - DeltaTime));
+        Anim->Montage_Resume(Montage);
+    }
+}
+
 bool UCombatComponent::IsTerrainCharging() const
 {
     return EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer
@@ -1167,10 +1271,16 @@ void UCombatComponent::DestroyForwardTerrain()
 {
     ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Character->HasAuthority()) { return; }
-    const TSet<ADDArenaZone*> Zones = FindForwardTerrainZones();
-    ClearTerrainWarnings();
-    for (ADDArenaZone* Zone : Zones) { Zone->CollapseZone(); }
-    if (!Zones.IsEmpty())
+    bool bCollapsed = false;
+    for (const TWeakObjectPtr<ADDArenaZone>& Target : PendingTerrainZones)
+    {
+        ADDArenaZone* Zone = Target.Get();
+        if (!Zone || Zone->GetZoneData().State == EZoneState::Collapsed) { continue; }
+        Zone->CollapseZone();
+        bCollapsed = true;
+    }
+    PendingTerrainZones.Reset();
+    if (bCollapsed)
     {
         PlayConfirmedHitSound(Character->GetActorLocation(), ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage, false);
     }

@@ -54,6 +54,17 @@ struct DONTDROP_API FDDHitEffectScaleSettings
     }
 };
 
+// Row name matches the weapon ID. Keep tuning rows out of the equipment cards.
+USTRUCT(BlueprintType)
+struct DONTDROP_API FDDWeaponCooldownRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    /** Seconds from releasing the terrain hammer until it can be charged again. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat", meta=(ClampMin="0", Units="s"))
+    float CooldownSeconds = 3.f;
+};
+
 // All times are seconds, distances are cm, and knockback is velocity in cm/s.
 USTRUCT(BlueprintType)
 struct DONTDROP_API FDDWeaponRow : public FTableRowBase
