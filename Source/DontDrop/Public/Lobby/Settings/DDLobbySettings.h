@@ -8,6 +8,9 @@
 // Base include
 #include "Engine/DeveloperSettings.h"
 
+// Input include
+#include "InputCoreTypes.h"
+
 // UHT include
 #include "DDLobbySettings.generated.h"
 
@@ -33,6 +36,11 @@ public:
 	FString GetMainMenuLevelPackage() const { return MainMenuLevel.GetLongPackageName(); }
 
 	// Session Properties
+	//
+	// true: UDDLobbySessionSubsystem runs sessions with the Lobby subsystems (C++).
+	// false: it forwards to UDDGameInstance and the BP session graph (the previous path), for fallback.
+	UPROPERTY(Config, EditAnywhere, Category = "Session")
+	bool bUseLobbySessions = true;
 	//
 	// Extra setting key/value every DD lobby carries. Search keeps only matching lobbies (app 480 is shared).
 	UPROPERTY(Config, EditAnywhere, Category = "Session")
@@ -71,6 +79,16 @@ public:
 	// Team mode: true requires equal team sizes (2/4/6), false allows a difference of one.
 	UPROPERTY(Config, EditAnywhere, Category = "Rules")
 	bool bRequireEvenTeams = true;
+
+	// Input Properties (lobby screen, bound by the UI subsystem without input assets)
+	//
+	// Move to the other team
+	UPROPERTY(Config, EditAnywhere, Category = "Input")
+	FKey TeamSwitchKey = EKeys::T;
+	//
+	// Host: switch solo / team
+	UPROPERTY(Config, EditAnywhere, Category = "Input")
+	FKey MatchTypeKey = EKeys::M;
 
 	// Equipment Properties
 	UPROPERTY(Config, EditAnywhere, Category = "Equipment")

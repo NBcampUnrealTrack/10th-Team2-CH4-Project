@@ -14,6 +14,9 @@
 // Settings include
 #include "Lobby/Settings/DDLobbySettings.h"
 
+// Fallback include (bUseLobbySessions = false). Remove with the System GameInstance.
+#include "System/DDGameInstance.h"
+
 // Engine include
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -45,11 +48,26 @@ void UDDLobbySessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &ThisClass::HandleNetworkFailure);
 		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &ThisClass::HandleTravelFailure);
 	}
+
+	// Relay the System GameInstance results, so the UI listens here in both modes.
+	if (UDDGameInstance* SystemInstance = Cast<UDDGameInstance>(Instance))
+	{
+		SystemCreateHandle = SystemInstance->OnCreateSessionComplete.AddWeakLambda(this, [this](bool bSuccess) { OnCreateSessionComplete.Broadcast(bSuccess); });
+		SystemFindHandle = SystemInstance->OnFindSessionsComplete.AddWeakLambda(this,
+			[this](bool bSuccess, const TArray<FBlueprintSessionResult>& Results) { OnFindSessionsComplete.Broadcast(bSuccess, Results); });
+		SystemJoinHandle = SystemInstance->OnJoinSessionComplete.AddWeakLambda(this, [this](bool bSuccess) { OnJoinSessionComplete.Broadcast(bSuccess); });
+	}
 }
 //
 // Deinitialize
 void UDDLobbySessionSubsystem::Deinitialize()
 {
+	if (UDDGameInstance* SystemInstance = Cast<UDDGameInstance>(GetGameInstance()))
+	{
+		SystemInstance->OnCreateSessionComplete.Remove(SystemCreateHandle);
+		SystemInstance->OnFindSessionsComplete.Remove(SystemFindHandle);
+		SystemInstance->OnJoinSessionComplete.Remove(SystemJoinHandle);
+	}
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
@@ -63,6 +81,14 @@ void UDDLobbySessionSubsystem::Deinitialize()
 // Create
 bool UDDLobbySessionSubsystem::RequestCreateSession(const FString& RoomName)
 {
+	// A new lobby does not inherit the previous lobby's mode or teams.
+	GetGameInstance()->GetSubsystem<UDDLobbyHandoffSubsystem>()->ResetMatchSetup();
+	if (UDDGameInstance* SystemInstance = GetSystemGameInstance())
+	{
+		SystemInstance->RequestCreateSession(RoomName);
+		return true;
+	}
+
 	APlayerController* Player = GetLocalPlayerController();
 	UGameInstance* Instance = GetGameInstance();
 	if (!Player || bCreatePending || Instance->GetSubsystem<UDDCloseLobbySubsystem>()->IsHostingSession())
@@ -73,9 +99,6 @@ bool UDDLobbySessionSubsystem::RequestCreateSession(const FString& RoomName)
 
 	bRequestCancelled = false;
 	bCreatePending = true;
-
-	// A new lobby does not inherit the previous lobby's mode or teams.
-	Instance->GetSubsystem<UDDLobbyHandoffSubsystem>()->ResetMatchSetup();
 
 	// The level opens in HandleCreateCompleted, after the cancel check.
 	if (!Instance->GetSubsystem<UDDMakeLobbySubsystem>()->MakeLobby(Player, UDDLobbySettings::Get().MaxPlayers, RoomName, false))
@@ -90,6 +113,12 @@ bool UDDLobbySessionSubsystem::RequestCreateSession(const FString& RoomName)
 // Find
 bool UDDLobbySessionSubsystem::RequestFindSessions()
 {
+	if (UDDGameInstance* SystemInstance = GetSystemGameInstance())
+	{
+		SystemInstance->RequestFindSessions();
+		return true;
+	}
+
 	APlayerController* Player = GetLocalPlayerController();
 	if (!Player || bFindPending)
 	{
@@ -111,6 +140,13 @@ bool UDDLobbySessionSubsystem::RequestFindSessions()
 // Join
 bool UDDLobbySessionSubsystem::RequestJoinSession(const FBlueprintSessionResult& SessionResult)
 {
+	GetGameInstance()->GetSubsystem<UDDLobbyHandoffSubsystem>()->ResetMatchSetup();
+	if (UDDGameInstance* SystemInstance = GetSystemGameInstance())
+	{
+		SystemInstance->RequestJoinSession(SessionResult);
+		return true;
+	}
+
 	APlayerController* Player = GetLocalPlayerController();
 	if (!Player || bJoinPending)
 	{
@@ -120,7 +156,6 @@ bool UDDLobbySessionSubsystem::RequestJoinSession(const FBlueprintSessionResult&
 
 	bRequestCancelled = false;
 	bJoinPending = true;
-	GetGameInstance()->GetSubsystem<UDDLobbyHandoffSubsystem>()->ResetMatchSetup();
 	if (!GetGameInstance()->GetSubsystem<UDDJoinLobbySubsystem>()->JoinSessionResult(Player, SessionResult))
 	{
 		bJoinPending = false;
@@ -135,6 +170,11 @@ bool UDDLobbySessionSubsystem::RequestLeaveSession()
 {
 	// Results of a create or join still in flight are ignored from here on.
 	bRequestCancelled = true;
+	if (UDDGameInstance* SystemInstance = GetSystemGameInstance())
+	{
+		SystemInstance->RequestLeaveSession();
+		return true;
+	}
 
 	APlayerController* Player = GetLocalPlayerController();
 	UGameInstance* Instance = GetGameInstance();
@@ -163,6 +203,10 @@ bool UDDLobbySessionSubsystem::RequestLeaveSession()
 void UDDLobbySessionSubsystem::CancelPendingRequest()
 {
 	bRequestCancelled = true;
+	if (UDDGameInstance* SystemInstance = GetSystemGameInstance())
+	{
+		SystemInstance->CancelPendingRequest();
+	}
 }
 
 // Subsystem Callbacks
@@ -291,6 +335,12 @@ void UDDLobbySessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure
 }
 
 // Helpers
+//
+// System GameInstance when the fallback is on
+UDDGameInstance* UDDLobbySessionSubsystem::GetSystemGameInstance() const
+{
+	return UDDLobbySettings::Get().bUseLobbySessions ? nullptr : Cast<UDDGameInstance>(GetGameInstance());
+}
 //
 // Local Player Controller
 APlayerController* UDDLobbySessionSubsystem::GetLocalPlayerController() const

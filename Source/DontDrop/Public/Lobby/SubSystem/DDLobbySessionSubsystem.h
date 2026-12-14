@@ -21,6 +21,7 @@
 #include "DDLobbySessionSubsystem.generated.h"
 
 class APlayerController;
+class UDDGameInstance;
 class UNetDriver;
 
 // Same signatures as UDDGameInstance's session delegates, so UI handlers can be rebound unchanged.
@@ -32,6 +33,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDLobbyConnectFailed, EFailConnect /*Reas
 // Entry point the UI calls for sessions. Replaces UDDGameInstance::Request* and the BP session graph
 // (BP_DDGameInstance) with the Make/Find/Join/Quit/Close subsystems.
 // Only requests started here are reported here; debug commands that call the subsystems directly are ignored.
+// UDDLobbySettings::bUseLobbySessions = false forwards to UDDGameInstance (BP session graph) instead.
 UCLASS()
 class DONTDROP_API UDDLobbySessionSubsystem : public UGameInstanceSubsystem
 {
@@ -89,6 +91,7 @@ private:
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
 
 	// Helpers
+	UDDGameInstance* GetSystemGameInstance() const;
 	APlayerController* GetLocalPlayerController() const;
 	bool IsOwnWorld(const UWorld* World) const;
 
@@ -101,4 +104,7 @@ private:
 
 	FDelegateHandle NetworkFailureHandle;
 	FDelegateHandle TravelFailureHandle;
+	FDelegateHandle SystemCreateHandle;
+	FDelegateHandle SystemFindHandle;
+	FDelegateHandle SystemJoinHandle;
 };

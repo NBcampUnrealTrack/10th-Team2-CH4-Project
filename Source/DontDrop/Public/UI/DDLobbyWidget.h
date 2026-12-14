@@ -22,6 +22,9 @@ class UDDPlayerListWidget;
 class UDDKeyHintWidget;
 class UDDUIStyle;
 class ADDLobbyPlayerState;
+class ADDListenPlayerState;
+class ADDListenGameState;
+enum class EDDLobbyRejectReason : uint8;
 
 UCLASS(Abstract)
 class DONTDROP_API UDDLobbyWidget : public UDDBaseWidget
@@ -84,6 +87,10 @@ protected:
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UDDKeyHintWidget> KeyHint_Equipment;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UDDKeyHintWidget> KeyHint_Menu;
 
+    // 팀전 로비 키 안내 (Lobby 스택). WBP에 없으면 그냥 건너뛴다. 키 글자는 WBP에서 T / M으로 지정
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UDDKeyHintWidget> KeyHint_Team;
+    UPROPERTY(meta = (BindWidgetOptional)) TObjectPtr<UDDKeyHintWidget> KeyHint_Mode;
+
     // ───────── 오른쪽 아래: 내 장비 ─────────
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UBorder> Border_MyEquipment;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UBorder> Border_WeaponIcon;
@@ -99,6 +106,14 @@ private:
     void RefreshLobby();   // TODO: 로비 GameState 알림 방식으로 변경
     void RefreshCountdown(float CountdownEndTime, float ServerTime);
 
+    /** Lobby 스택(ADDListenGameState) 로비 갱신. 반환 false = Lobby 스택이 아님 → 기존 System 갱신 */
+    bool RefreshListenLobby();
+    static FText GetStartBlockText(const ADDListenGameState& GameState);
+
+    /** 팀 / 모드 요청 거절 알림 (Lobby 스택) */
+    void TryBindListenPlayerState();
+    void HandleRequestRejected(EDDLobbyRejectReason Reason);
+
     /** 클라이언트는 PlayerState가 늦게 올 수 있다 → 찾을 때까지 RefreshLobby에서 다시 시도 */
     void TryBindPlayerState();
     void RefreshMyEquipment();
@@ -111,6 +126,10 @@ private:
 
     TWeakObjectPtr<ADDLobbyPlayerState> BoundPlayerState;
     FDelegateHandle EquipmentChangedHandle;
+
+    TWeakObjectPtr<ADDListenPlayerState> BoundListenPlayerState;
+    FDelegateHandle RequestRejectedHandle;
+    int32 AppliedEmptySlotCount = INDEX_NONE;
 
     int32 LastCountdownNumber = INDEX_NONE;
     float PunchElapsed = 0.f;

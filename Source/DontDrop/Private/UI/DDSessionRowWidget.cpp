@@ -2,7 +2,7 @@
 #include "UI/DDUISubsystem.h"
 #include "UI/DDUIStyle.h"
 #include "UI/DDButtonWidget.h"
-#include "System/DDGameInstance.h"
+#include "Lobby/Settings/DDLobbySettings.h"
 #include "System/DDSessionKeys.h"
 #include "OnlineSessionSettings.h"
 #include "FindSessionsCallbackProxy.h"
@@ -92,11 +92,8 @@ void UDDSessionRowWidget::SetSession(const FBlueprintSessionResult& InSessionRes
 
     // 방 이름: 생성 때 Extra Settings에 넣은 값
     FString RoomName;
-    if (const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
-    {
-        Session.SessionSettings.Get(GameInstance->RoomNameKey, RoomName);
-        RoomName = DDSessionKeys::DecodeText(RoomName);   // 호스트가 Base64로 올린 이름 되돌리기
-    }
+    Session.SessionSettings.Get(UDDLobbySettings::Get().RoomNameKey, RoomName);
+    RoomName = DDSessionKeys::DecodeText(RoomName);   // 호스트가 Base64로 올린 이름 되돌리기
     RoomNameText->SetText(RoomName.IsEmpty() ? LOCTEXT("NoRoomName", "이름 없는 방") : FText::FromString(RoomName));
 
     // 호스트 이름(Steam 닉네임)과 인원

@@ -9,7 +9,10 @@
 #include "DDUISubsystem.generated.h"
 
 class UDDBaseWidget;
-class UDDGameInstance; 
+class UDDLobbySessionSubsystem;
+class UInputAction;
+class UInputMappingContext;
+enum class EDDLobbyRejectReason : uint8;
 class AGameStateBase;
 class ADDGameState;
 class UNetDriver;
@@ -38,6 +41,9 @@ public:
 	void StartJoinSession(const FBlueprintSessionResult& SessionResult);   // 접속 대기 화면 + 세션 참가 요청
 	void LeaveSession();							 // 로비 or 게임에서 메인으로 나가기
 	EDDScreen GetCurrentScreen() const { return CurrentScreen; }
+
+	// 로비 요청 거절 사유 문구 (팀 / 모드)
+	static FText GetLobbyRejectText(EDDLobbyRejectReason Reason);
 
 	FOnDDKillLogAdded OnKillLogAdded;
 	const TArray<FDDKillLogEntry>& GetRecentKillLogs() const { return RecentKillLogs; }
@@ -81,7 +87,7 @@ private:
 	TArray<TObjectPtr<UDDBaseWidget>> PopupStack;
 
 	void HandleCreateSessionComplete(bool bSuccess);
-	UDDGameInstance* GetDDGameInstance() const;
+	UDDLobbySessionSubsystem* GetLobbySessions() const;   // 세션 요청 창구 (Lobby 서브시스템)
 
 	FDelegateHandle CreateSessionHandle;
 
@@ -109,6 +115,18 @@ private:
 	void HandleMenuInput();
 	void HandleEquipmentInput();
 	void HandleReadyInput();
+	void HandleTeamInput();        // T: 다른 팀으로 (팀전)
+	void HandleMatchTypeInput();   // M: 개인전 / 팀전 (방장)
+
+	// 팀 / 모드 키는 에셋 없이 런타임에 만든다
+	UPROPERTY()
+	TObjectPtr<UInputMappingContext> LobbyMappingContext;
+
+	UPROPERTY()
+	TObjectPtr<UInputAction> TeamAction;
+
+	UPROPERTY()
+	TObjectPtr<UInputAction> MatchTypeAction;
 
 	TWeakObjectPtr<UInputComponent> BoundInputComponent;
 
