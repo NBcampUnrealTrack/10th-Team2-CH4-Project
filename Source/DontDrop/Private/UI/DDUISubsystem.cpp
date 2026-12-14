@@ -267,7 +267,7 @@ void UDDUISubsystem::HandleMatchStateChanged(const FMatchStateData& MatchData)
 	RefreshScreen();
 }
 
-bool UDDUISubsystem::IsLocalPlayerEliminated(const FMatchStateData& MatchData) const
+bool UDDUISubsystem::ShouldShowSpectatorHUD(const FMatchStateData& MatchData) const
 {
 	const APlayerController* PlayerController = GetOwningPlayerController();
 	const APlayerState* PlayerState = PlayerController ? PlayerController->PlayerState.Get() : nullptr;
@@ -284,7 +284,8 @@ bool UDDUISubsystem::IsLocalPlayerEliminated(const FMatchStateData& MatchData) c
 			return Player.bEliminated;
 		}
 	}
-	return false;
+	// Mid-match arrivals have no result entry of their own.
+	return true;
 }
 
 EDDScreen UDDUISubsystem::DecideScreen() const
@@ -332,7 +333,7 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 		return EDDScreen::None; // Hide waiting UI during the camera fade and intro.
 
 	case EMatchPhase::Playing:
-		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
+		return ShouldShowSpectatorHUD(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
 
 	case EMatchPhase::Lobby:
 	default:
