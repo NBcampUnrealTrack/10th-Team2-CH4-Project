@@ -13,6 +13,7 @@
 
 // Session settings include
 #include "AdvancedSessionsLibrary.h"
+#include "Lobby/BlueprintFunctionLibrary/DDSessionPropertyHelpers.h"
 #include "BlueprintDataDefinitions.h"
 #include "System/DDSessionKeys.h"
 
@@ -40,14 +41,14 @@ bool UDDMakeLobbySubsystem::MakeLobby(APlayerController* Player, int32 MaxPlayer
 	TArray<FSessionPropertyKeyPair> ExtraSettings;
 	if (!Settings.SessionFilterKey.IsNone())
 	{
-		ExtraSettings.Add(UAdvancedSessionsLibrary::MakeLiteralSessionPropertyString(Settings.SessionFilterKey, Settings.SessionFilterValue));
+		ExtraSettings.Add(DDSessionProperty::MakeString(Settings.SessionFilterKey, Settings.SessionFilterValue));
 	}
 	if (!Settings.RoomNameKey.IsNone())
 	{
 		const FString Room = RoomName.IsEmpty() ? Player->PlayerState ? Player->PlayerState->GetPlayerName() : FString() : RoomName;
-		ExtraSettings.Add(UAdvancedSessionsLibrary::MakeLiteralSessionPropertyString(Settings.RoomNameKey, DDSessionKeys::EncodeText(Room)));
+		ExtraSettings.Add(DDSessionProperty::MakeString(Settings.RoomNameKey, DDSessionKeys::EncodeText(Room)));
 	}
-	ExtraSettings.Add(UAdvancedSessionsLibrary::MakeLiteralSessionPropertyInt(DDSessionKeys::PlayerCount, 1));
+	ExtraSettings.Add(DDSessionProperty::MakeInt(DDSessionKeys::PlayerCount, 1));
 
 	bOpenAfterCreate = bOpenListenLevel;
 

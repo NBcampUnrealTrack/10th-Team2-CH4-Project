@@ -11,6 +11,7 @@
 
 // Session filter include
 #include "AdvancedSessionsLibrary.h"
+#include "Lobby/BlueprintFunctionLibrary/DDSessionPropertyHelpers.h"
 #include "OnlineSessionSettings.h"
 #include "Lobby/Settings/DDLobbySettings.h"
 
@@ -143,8 +144,8 @@ bool UDDFindLobbySubsystem::StartPublicSearch(APlayerController* Player)
 			TArray<FSessionsSearchSetting> Filters;
 			if (!Settings.SessionFilterKey.IsNone())
 			{
-				Filters.Add(UAdvancedSessionsLibrary::MakeLiteralSessionSearchProperty(
-					UAdvancedSessionsLibrary::MakeLiteralSessionPropertyString(Settings.SessionFilterKey, Settings.SessionFilterValue),
+				Filters.Add(DDSessionProperty::MakeSearch(
+					DDSessionProperty::MakeString(Settings.SessionFilterKey, Settings.SessionFilterValue),
 					EOnlineComparisonOpRedux::Equals));
 			}
 

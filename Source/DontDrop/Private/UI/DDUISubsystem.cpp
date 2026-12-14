@@ -965,3 +965,5 @@ void UDDUISubsystem::DebugForceScreen(EDDScreen NewScreen)
 	ShowScreen(NewScreen);
 }
 #endif
+
+#undef LOCTEXT_NAMESPACE
