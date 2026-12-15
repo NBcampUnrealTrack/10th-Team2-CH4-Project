@@ -2,52 +2,66 @@
 
 #pragma once
 
- // Core include
+// Core include
 #include "CoreMinimal.h"
 
- // Base include
+// Base include
 #include "Subsystems/GameInstanceSubsystem.h"
 
- // UHT include
+// UHT include
 #include "DDJoinLobbySubsystem.generated.h"
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
-	FOnLobbyJoinCompleted,
-	bool,
-	bSuccess
-);
+// Forward Declare
+struct FBlueprintSessionResult;
+
+// Delegate
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLobbyJoinCompleted, bool, bSuccess);
 
 UCLASS()
 class DONTDROP_API UDDJoinLobbySubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
-	// Methtods
-public:
 
-	// Join Lobby
-	UFUNCTION(BlueprintCallable, Category = "Lobby|Session")
-	bool JoinFoundSession(APlayerController* Player, int32 SessionIndex);
+	// Methods
+  public:
+	// Lobby Methods
+	//
+	// Join Lobby By Search Index
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Join")
+	bool JoinSession(APlayerController* Player, int32 SessionIndex);
+	//
+	// Join Lobby By Result
+	// Shared join path for a search result or an accepted invite.
+	bool JoinSessionResult(APlayerController* Player, const FBlueprintSessionResult& Result);
 
-	UPROPERTY(BlueprintAssignable, Category = "Lobby|Session")
-	FOnLobbyJoinCompleted OnLobbyJoinCompleted;
+	// Getter Methods
+	//
+	// Join State
+	bool IsJoining() const
+	{
+		return JoinSessionProxy != nullptr;
+	}
 
-protected:
-
+  protected:
 	// Join Callback Methods
 	//
-	// Success
+	// Success Callback
 	UFUNCTION()
 	void OnJoinSessionSuccess();
 	//
-	// Failure
+	// Failure Callback
 	UFUNCTION()
 	void OnJoinSessionFailure();
 
 	// Properties
-public:
+  public:
+	// Join Complete
+	UPROPERTY(BlueprintAssignable, Category = "Lobby|Session|Join")
+	FOnLobbyJoinCompleted OnLobbyJoinCompleted;
 
-protected:
-
+  protected:
+	// Join Properties
+	//
 	// Join Proxy
 	UPROPERTY()
 	TObjectPtr<UObject> JoinSessionProxy;

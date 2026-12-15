@@ -14,7 +14,7 @@
 // UHT include
 #include "DDFindLobbySubsystem.generated.h"
 
-
+// Delegate
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLobbySearchCompleted, bool, bSuccess, const TArray<FBlueprintSessionResult>&, Results);
 
 UCLASS()
@@ -22,67 +22,74 @@ class DONTDROP_API UDDFindLobbySubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
-	// Methtods
-public:
-
+	// Methods
+  public:
 	// Lobby Methods
 	//
-	// Find Lobby
-	UFUNCTION(BlueprintCallable, Category = "Lobby|Session")
+	// Find Public Lobby
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Find")
 	bool FindAdvancedSessions(APlayerController* Player);
 	//
-	// Get Steam Friend
-	UFUNCTION(BlueprintCallable, Category = "Lobby|Session")
+	// Get Steam Friends
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Find")
 	bool GetSteamFriends(APlayerController* Player);
 	//
-	// Find All Friend Lobby
-	UFUNCTION(BlueprintCallable, Category = "Lobby|Session")
+	// Find All Friend Lobbies
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Find")
 	bool FindAllFriendSessions(APlayerController* Player);
 	//
-	// Find All Lobby
-	UFUNCTION(BlueprintCallable, Category = "Lobby|Session")
+	// Find All Lobbies
+	UFUNCTION(BlueprintCallable, Category = "Lobby|Session|Find")
 	bool FindAllSessions(APlayerController* Player);
 	//
 	// Check All Search Complete
 	void CheckAllSessionsSearchComplete();
 
-
-
 	// Getter Methods
 	//
-	// GetSessions
-	UFUNCTION(BlueprintPure, Category = "Lobby|Session")
-	TArray<FBlueprintSessionResult> GetSessions() const { return FoundSessions; }
+	// Get Sessions
+	UFUNCTION(BlueprintPure, Category = "Lobby|Session|Find")
+	TArray<FBlueprintSessionResult> GetSessions() const
+	{
+		return FoundSessions;
+	}
 
-	UPROPERTY(BlueprintAssignable, Category = "Lobby|Session")
-	FOnLobbySearchCompleted OnLobbySearchCompleted;
+  private:
+	// Search Start Methods
+	//
+	// Search State
+	bool IsSearchInProgress() const;
+	//
+	// Public Search
+	bool StartPublicSearch(APlayerController* Player);
+	//
+	// Friends List Request
+	bool StartFriendsListRequest(APlayerController* Player);
+	//
+	// Friend Lobby Search
+	bool StartFriendSessionSearch(APlayerController* Player);
+	//
+	// Friend Lobby Search After Friends List
+	void BeginAllFriendSessionSearch();
 
-protected:
-
-
-	// Lobby Methods
-	// 
+  protected:
+	// Friend Lobby Methods
+	//
 	// Find Friend Lobby
 	bool FindFriendSessions(APlayerController* Player, int32 FriendIndex);
 	//
 	// Next Friend
 	void FindNextFriendSession();
 
-
-
-	// Friend Session Serch Callback Methods
+	// Callback Methods
 	//
-	// Friend Session Serch Success Callback
+	// Friend Session Search Success Callback
 	UFUNCTION()
 	void OnFindFriendSessionSuccess(const TArray<FBlueprintSessionResult>& Results);
 	//
-	// Friend Session Serch Failure Callback
+	// Friend Session Search Failure Callback
 	UFUNCTION()
 	void OnFindFriendSessionFailure(const TArray<FBlueprintSessionResult>& Results);
-
-
-
-	// Find Callback Methods
 	//
 	// Find Success Callback
 	UFUNCTION()
@@ -91,59 +98,54 @@ protected:
 	// Find Failure Callback
 	UFUNCTION()
 	void OnFindSessionsFailure(const TArray<FBlueprintSessionResult>& Results);
-
-
-
-	// Friend Callback Methods
 	//
-	// Frind Success Callback
+	// Friends Success Callback
 	UFUNCTION()
-	void OnGetFriendsSuccess(const TArray<FBPFriendInfo>& Rresults);
+	void OnGetFriendsSuccess(const TArray<FBPFriendInfo>& Results);
 	//
-	// Friend Failure Callback
+	// Friends Failure Callback
 	UFUNCTION()
 	void OnGetFriendsFailure(const TArray<FBPFriendInfo>& Results);
 
-
-
 	// Properties
-public:
+  public:
+	// Find Complete
+	UPROPERTY(BlueprintAssignable, Category = "Lobby|Session|Find")
+	FOnLobbySearchCompleted OnLobbySearchCompleted;
 
-protected:
-
+  protected:
 	// Friend Properties
 	//
 	// Friend List
 	UPROPERTY()
 	TArray<FBPFriendInfo> FoundFriends;
 	//
-	// Friend Search Proxy
+	// Friend List Proxy
 	UPROPERTY()
 	TObjectPtr<UObject> GetFriendProxy;
 
-	// Friend Sessions Properties
+	// Friend Session Properties
 	//
-	// Friend Sessions Search Proxy
+	// Friend Session Search Proxy
 	UPROPERTY()
 	TObjectPtr<UObject> FindFriendSessionProxy;
 	//
-	// Friend Sessions Controller
+	// Friend Session Search Controller
 	UPROPERTY()
 	TObjectPtr<APlayerController> FriendSessionSearchController;
 	//
-	// Get Sessions Friends
+	// Friend Index Per Found Session (INDEX_NONE for public results)
 	UPROPERTY()
 	TArray<int32> FoundSessionFriendIndices;
 	//
-	// Friend Sessions Search Index
+	// Friend Session Search Index
 	int32 CurrentFriendSearchIndex = INDEX_NONE;
 	//
-	// All Friend Sessions Search Data
+	// All Friend Sessions Search State
 	bool bSearchingAllFriendSessions = false;
 
-
 	// Find Properties
-	// 
+	//
 	// Find Proxy
 	UPROPERTY()
 	TObjectPtr<UObject> FindSessionsProxy;
@@ -162,5 +164,15 @@ protected:
 	//
 	// Friend Search Complete
 	bool bFriendSearchComplete = false;
+	//
+	// Any Search Failed
 	bool bAnySearchFailed = false;
+	//
+	// Friend Search Deferred
+	// Steam runs one search at a time, so the friend lobby search waits for the public search.
+	bool bFriendSearchDeferred = false;
+	//
+	// Friends Without Lobby
+	// Offline friends are reported as failures too, so this is counted, not treated as a failure.
+	int32 FriendSearchNoLobbyCount = 0;
 };

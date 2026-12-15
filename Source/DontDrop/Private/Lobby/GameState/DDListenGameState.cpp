@@ -1,197 +1,71 @@
 // 26/11/13 Copyright Jinho Song
 
+// Base include
 #include "Lobby/GameState/DDListenGameState.h"
+
+// Lobby include
+#include "Lobby/PlayerState/DDListenPlayerState.h"
+
+// Engine include
 #include "Net/UnrealNetwork.h"
 
+// Life Cycle Methods
+//
+// Replicated
 void ADDListenGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(ADDListenGameState, ServerPlayerList);
 	DOREPLIFETIME(ADDListenGameState, LobbyData);
+	DOREPLIFETIME(ADDListenGameState, HostPlayerState);
+	DOREPLIFETIME(ADDListenGameState, StartCountdownEndServerTime);
+	DOREPLIFETIME(ADDListenGameState, StartBlock);
 }
-
-void ADDListenGameState::BeginPlay()
+//
+// Player Joined
+void ADDListenGameState::AddPlayerState(APlayerState* PlayerState)
 {
-	Super::BeginPlay();
-
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	LobbyData.GameMode = EGameMode::Original;
-	LobbyData.MaxPlayer = 6;
-	LobbyData.CurPlayer = ServerPlayerList.Num();
+	Super::AddPlayerState(PlayerState);
+	UpdateCurPlayer();
+	NotifyLobbyChanged();
 }
-
-void ADDListenGameState::OnRep_ServerPlayerList()
+//
+// Player Left
+void ADDListenGameState::RemovePlayerState(APlayerState* PlayerState)
 {
-	OnLobbyStateChanged.Broadcast();
+	Super::RemovePlayerState(PlayerState);
+	UpdateCurPlayer();
+	NotifyLobbyChanged();
 }
 
-void ADDListenGameState::OnRep_LobbyData()
+// Host / Countdown Methods
+void ADDListenGameState::SetHostPlayerState(APlayerState* InHostPlayerState)
 {
-	OnLobbyStateChanged.Broadcast();
+	if (HasAuthority() && HostPlayerState != InHostPlayerState)
+	{
+		HostPlayerState = InHostPlayerState;
+		NotifyLobbyChanged();
+	}
 }
 
-bool ADDListenGameState::InsertPlayerToList(const FServerPlayerData& PlayerData)
+void ADDListenGameState::SetStartCountdownEndTime(float InEndServerTime)
 {
-	if (!HasAuthority() || PlayerData.PlayerId == INDEX_NONE || IsFullLobby())
+	if (HasAuthority() && StartCountdownEndServerTime != InEndServerTime)
 	{
-		return false;
+		StartCountdownEndServerTime = InEndServerTime;
+		NotifyLobbyChanged();
 	}
-
-	for (const FServerPlayerData& Player : ServerPlayerList)
-	{
-		if (Player.PlayerId == PlayerData.PlayerId)
-		{
-			return false;
-		}
-	}
-
-	ServerPlayerList.Add(PlayerData);
-	LinkPlayerListNumToCurPlayer();
-	OnLobbyStateChanged.Broadcast();
-	return true;
 }
 
-bool ADDListenGameState::RemovePlayerFromList(int32 PlayerId)
+void ADDListenGameState::SetStartBlock(EDDLobbyStartBlock InStartBlock)
 {
-	if (!HasAuthority())
+	if (HasAuthority() && StartBlock != InStartBlock)
 	{
-		return false;
+		StartBlock = InStartBlock;
+		NotifyLobbyChanged();
 	}
-
-	for (int32 Index = 0; Index < ServerPlayerList.Num(); ++Index)
-	{
-		if (ServerPlayerList[Index].PlayerId == PlayerId)
-		{
-			ServerPlayerList.RemoveAt(Index);
-			LinkPlayerListNumToCurPlayer();
-			OnLobbyStateChanged.Broadcast();
-			return true;
-		}
-	}
-
-	return false;
 }
 
-bool ADDListenGameState::IsAllReady() const
-{
-	if (ServerPlayerList.IsEmpty())
-	{
-		return false;
-	}
-
-	for (const FServerPlayerData& Player : ServerPlayerList)
-	{
-		if (!Player.IsOnReady)
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-bool ADDListenGameState::OnReady(int32 PlayerId)
-{
-	if (!HasAuthority())
-	{
-		return false;
-	}
-
-	for (FServerPlayerData& Player : ServerPlayerList)
-	{
-		if (Player.PlayerId == PlayerId)
-		{
-			if (Player.IsOnReady)
-			{
-				return true;
-			}
-			Player.IsOnReady = true;
-			OnLobbyStateChanged.Broadcast();
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool ADDListenGameState::OffReady(int32 PlayerId)
-{
-	if (!HasAuthority())
-	{
-		return false;
-	}
-
-	for (FServerPlayerData& Player : ServerPlayerList)
-	{
-		if (Player.PlayerId == PlayerId)
-		{
-			if (!Player.IsOnReady)
-			{
-				return true;
-			}
-			Player.IsOnReady = false;
-			OnLobbyStateChanged.Broadcast();
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool ADDListenGameState::SelectedEquipment(int32 PlayerId, int32 EquipmentId, bool IsWeapon)
-{
-	if (!HasAuthority() || EquipmentId == INDEX_NONE)
-	{
-		return false;
-	}
-
-	for (FServerPlayerData& Player : ServerPlayerList)
-	{
-		if (Player.PlayerId == PlayerId)
-		{
-			if (IsWeapon)
-			{
-				Player.WeaponId = EquipmentId;
-			}
-			else
-			{
-				Player.ArmorId = EquipmentId;
-			}
-
-			OnEquipmentSelected.Broadcast(Player.PlayerName, EquipmentId, IsWeapon);
-			OnLobbyStateChanged.Broadcast();
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool ADDListenGameState::AssignTeam(int32 PlayerId, ETeam Team)
-{
-	if (!HasAuthority())
-	{
-		return false;
-	}
-
-	for (FServerPlayerData& Player : ServerPlayerList)
-	{
-		if (Player.PlayerId == PlayerId)
-		{
-			Player.Team = Team;
-			OnTeamAssigned.Broadcast(Team, Player.PlayerName);
-			OnLobbyStateChanged.Broadcast();
-			return true;
-		}
-	}
-
-	return false;
-}
-
+// LobbyData Methods
 bool ADDListenGameState::SetMaxPlayer(int32 Value)
 {
 	if (!HasAuthority() || Value < 2 || Value > 6 || Value < LobbyData.CurPlayer)
@@ -199,13 +73,11 @@ bool ADDListenGameState::SetMaxPlayer(int32 Value)
 		return false;
 	}
 
-	if (LobbyData.MaxPlayer == Value)
+	if (LobbyData.MaxPlayer != Value)
 	{
-		return true;
+		LobbyData.MaxPlayer = Value;
+		OnRep_LobbyData();
 	}
-
-	LobbyData.MaxPlayer = Value;
-	OnLobbyStateChanged.Broadcast();
 	return true;
 }
 
@@ -216,13 +88,116 @@ bool ADDListenGameState::SetGameMode(EGameMode Value)
 		return false;
 	}
 
-	LobbyData.GameMode = Value;
-	OnLobbyStateChanged.Broadcast();
+	if (LobbyData.GameMode != Value)
+	{
+		LobbyData.GameMode = Value;
+		OnRep_LobbyData();
+	}
 	return true;
+}
+
+bool ADDListenGameState::SetMatchType(EMatchType Value)
+{
+	if (!HasAuthority())
+	{
+		return false;
+	}
+
+	if (LobbyData.MatchType != Value)
+	{
+		LobbyData.MatchType = Value;
+		OnRep_LobbyData();
+	}
+	return true;
+}
+
+void ADDListenGameState::UpdateCurPlayer()
+{
+	if (HasAuthority() && LobbyData.CurPlayer != PlayerArray.Num())
+	{
+		LobbyData.CurPlayer = PlayerArray.Num();
+		OnRep_LobbyData();
+	}
+}
+
+// PlayerList Methods
+TArray<FServerPlayerData> ADDListenGameState::GetServerPlayerList() const
+{
+	TArray<FServerPlayerData> PlayerList;
+	for (const ADDListenPlayerState* Player : GetLobbyPlayers())
+	{
+		FServerPlayerData& Data = PlayerList.AddDefaulted_GetRef();
+		Data.IsOnReady = Player->IsLobbyReady();
+		Data.bIsHost = IsHost(Player);
+		Data.PlayerId = Player->GetPlayerId();
+		Data.WeaponId = Player->GetWeaponId();
+		Data.ArmorId = Player->GetArmorId();
+		Data.Team = Player->GetTeam();
+		Data.PlayerName = FText::FromString(Player->GetPlayerName());
+	}
+	return PlayerList;
+}
+
+TArray<ADDListenPlayerState*> ADDListenGameState::GetLobbyPlayers() const
+{
+	TArray<ADDListenPlayerState*> Players;
+	for (APlayerState* PlayerState : PlayerArray)
+	{
+		ADDListenPlayerState* Player = Cast<ADDListenPlayerState>(PlayerState);
+		if (IsValid(Player) && !Player->IsOnlyASpectator())
+		{
+			Players.Add(Player);
+		}
+	}
+	return Players;
+}
+
+bool ADDListenGameState::IsAllReady() const
+{
+	const TArray<ADDListenPlayerState*> Players = GetLobbyPlayers();
+	if (Players.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const ADDListenPlayerState* Player : Players)
+	{
+		if (!Player->IsLobbyReady())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+int32 ADDListenGameState::CountTeam(ETeam Team) const
+{
+	int32 Count = 0;
+	for (const ADDListenPlayerState* Player : GetLobbyPlayers())
+	{
+		Count += Player->GetTeam() == Team ? 1 : 0;
+	}
+	return Count;
 }
 
 void ADDListenGameState::LobbyState(TArray<FServerPlayerData>& PlayerList, FLobbyData& LobbyInfo) const
 {
-	PlayerList = ServerPlayerList;
+	PlayerList = GetServerPlayerList();
 	LobbyInfo = LobbyData;
+}
+
+// Notify Methods
+void ADDListenGameState::NotifyLobbyChanged()
+{
+	OnLobbyStateChanged.Broadcast();
+}
+
+void ADDListenGameState::OnRep_LobbyData()
+{
+	NotifyLobbyChanged();
+}
+
+void ADDListenGameState::OnRep_LobbyState()
+{
+	NotifyLobbyChanged();
 }
