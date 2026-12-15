@@ -4,6 +4,10 @@
 #include "UI/DDButtonWidget.h"
 #include "UI/DDSliderRowWidget.h"
 #include "Components/Border.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
+#include "System/DDPlayerSettings.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
 
 #define LOCTEXT_NAMESPACE "DDSettingsPopup"
@@ -17,8 +21,10 @@ void UDDSettingsPopupWidget::NativeOnInitialized()
     LeaveButton->OnClicked.AddDynamic(this, &UDDSettingsPopupWidget::HandleLeaveClicked);
     QuitButton->OnClicked.AddDynamic(this, &UDDSettingsPopupWidget::HandleQuitClicked);
 
-    // TODO(설정 기능): 저장된 값 불러오기 → 각 Row의 SetValue
-    // TODO(설정 기능): MasterVolumeRow->OnValueChanged 등에 적용 함수 연결
+    MasterVolumeRow->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
+    MusicVolumeRow->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
+    SfxVolumeRow->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
+    SensitivityRow->OnValueChanged.AddDynamic(this, &ThisClass::HandleSensitivityChanged);
 }
 
 void UDDSettingsPopupWidget::NativePreConstruct()
@@ -32,6 +38,20 @@ void UDDSettingsPopupWidget::NativePreConstruct()
 
     // 칸 바탕: 패널보다 한 단계 밝게
     const UDDUIStyle* Style = UDDUIStyle::Get();
+    // Keep the section heading sizes while matching the slider labels.
+    if (WidgetTree && Style->BodyFont.HasValidFont())
+    {
+        WidgetTree->ForEachWidget([Style](UWidget* Widget)
+        {
+            if (UTextBlock* Text = Cast<UTextBlock>(Widget))
+            {
+                FSlateFontInfo Font = Style->BodyFont;
+                Font.Size = Text->GetFont().Size;
+                Text->SetFont(Font);
+            }
+        });
+    }
+
     for (UBorder* Section : { Border_Sound.Get(), Border_Control.Get() })
     {
         Section->SetBrush(Style->MakeRoundedBrush(Style->PanelRaised));
@@ -47,6 +67,16 @@ void UDDSettingsPopupWidget::NativePreConstruct()
 void UDDSettingsPopupWidget::BindData()
 {
     Super::BindData();
+
+    const UDDPlayerSettings* Settings = GetDefault<UDDPlayerSettings>();
+    MasterVolumeRow->SetValue(Settings->MasterVolume);
+    MusicVolumeRow->SetValue(Settings->MusicVolume);
+    SfxVolumeRow->SetValue(Settings->SfxVolume);
+    SensitivityRow->SetValue(Settings->Sensitivity);
+    if (const UGameUserSettings* Display = UGameUserSettings::GetGameUserSettings())
+    {
+        SetWindowModeVisual(Display->GetFullscreenMode() != EWindowMode::Windowed);
+    }
 
     const UDDUISubsystem* UISubsystem = GetUISubsystem();
     const EDDScreen Screen = UISubsystem ? UISubsystem->GetCurrentScreen() : EDDScreen::None;
@@ -69,14 +99,55 @@ void UDDSettingsPopupWidget::SetWindowModeVisual(bool bFullscreen)
 
 void UDDSettingsPopupWidget::HandleFullscreenClicked()
 {
-    SetWindowModeVisual(true);
-    // TODO(설정 기능): GameUserSettings에 전체 화면 적용
+    ApplyWindowMode(true);
 }
 
 void UDDSettingsPopupWidget::HandleWindowedClicked()
 {
-    SetWindowModeVisual(false);
-    // TODO(설정 기능): GameUserSettings에 창 모드 적용
+    ApplyWindowMode(false);
+}
+
+void UDDSettingsPopupWidget::ApplyWindowMode(bool bFullscreen)
+{
+    if (UGameUserSettings* Display = UGameUserSettings::GetGameUserSettings())
+    {
+        Display->SetFullscreenMode(bFullscreen ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+        Display->ApplyResolutionSettings(false);
+        Display->ConfirmVideoMode();
+        Display->SaveSettings();
+        SetWindowModeVisual(Display->GetFullscreenMode() != EWindowMode::Windowed);
+    }
+}
+
+void UDDSettingsPopupWidget::HandleVolumeChanged(float NewValue)
+{
+    UDDPlayerSettings* Settings = GetMutableDefault<UDDPlayerSettings>();
+    Settings->MasterVolume = FMath::RoundToFloat(MasterVolumeRow->GetValue());
+    Settings->MusicVolume = FMath::RoundToFloat(MusicVolumeRow->GetValue());
+    Settings->SfxVolume = FMath::RoundToFloat(SfxVolumeRow->GetValue());
+    Settings->ApplyAudio();
+    bSlidersDirty = true;
+}
+
+void UDDSettingsPopupWidget::HandleSensitivityChanged(float NewValue)
+{
+    GetMutableDefault<UDDPlayerSettings>()->Sensitivity = FMath::RoundToFloat(NewValue);
+    bSlidersDirty = true;
+}
+
+void UDDSettingsPopupWidget::SaveSliders()
+{
+    if (bSlidersDirty)
+    {
+        GetDefault<UDDPlayerSettings>()->SaveSliders();
+        bSlidersDirty = false;
+    }
+}
+
+void UDDSettingsPopupWidget::UnbindData()
+{
+    SaveSliders();
+    Super::UnbindData();
 }
 
 void UDDSettingsPopupWidget::HandleLeaveClicked()
@@ -90,6 +161,7 @@ void UDDSettingsPopupWidget::HandleLeaveClicked()
 
 void UDDSettingsPopupWidget::HandleQuitClicked()
 {
+    SaveSliders();
     UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
 }
 

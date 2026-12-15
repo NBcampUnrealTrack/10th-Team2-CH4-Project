@@ -16,6 +16,7 @@ public class DontDrop : ModuleRules
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
+			"AssetRegistry",
 			"AIModule",
 			"StateTreeModule",
 			"GameplayStateTreeModule",

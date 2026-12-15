@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DontDropCharacter.h"
+#include "System/DDPlayerSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
@@ -627,6 +628,12 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
     if (ChargeMovementComponent && ChargeMovementComponent->IsCharging()) { return; }
 	// input is a Vector2D
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
+	// Keep 5 at normal speed and 10 at double speed, with usable aim at 0.
+	const float Sensitivity = GetDefault<UDDPlayerSettings>()->Sensitivity;
+	const float LookScale = Sensitivity < 5.f
+		? FMath::Lerp(0.2f, 1.f, Sensitivity / 5.f)
+		: Sensitivity / 5.f;
+	LookAxisVector *= LookScale;
 
 	if (GetController() != nullptr)
 	{

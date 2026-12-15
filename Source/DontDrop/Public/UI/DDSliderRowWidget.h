@@ -66,4 +66,5 @@ private:
 	void UpdateValueText();
 
 	float CurrentValue = 0.f;
+	bool bUpdatingSlider = false;
 };
