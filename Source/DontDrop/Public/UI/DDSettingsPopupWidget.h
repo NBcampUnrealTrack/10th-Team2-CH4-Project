@@ -9,7 +9,7 @@ class UDDButtonWidget;
 class UDDSliderRowWidget;
 
 // 설정 팝업.
-//   사운드 (전체 / 배경음 / 효과음), 조작·화면 (마우스 감도, 화면 모드) → 지금은 배치만 (기능은 나중에)
+//   사운드 (전체 / 배경음 / 효과음), 조작·화면 (마우스 감도, 화면 모드)
 //   로비·게임에서 열면 나가기 버튼, 어디서든 게임 종료 버튼
 UCLASS(Abstract)
 class DONTDROP_API UDDSettingsPopupWidget : public UDDPopupWidget
@@ -25,7 +25,8 @@ protected:
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UBorder> Border_Sound;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UBorder> Border_Control;
 
-    // [껍데기] 값만 움직이고 아직 적용하지 않음
+    virtual void UnbindData() override;
+
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UDDSliderRowWidget> MasterVolumeRow;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UDDSliderRowWidget> MusicVolumeRow;
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UDDSliderRowWidget> SfxVolumeRow;
@@ -38,13 +39,17 @@ protected:
     UPROPERTY(meta = (BindWidget)) TObjectPtr<UDDButtonWidget> QuitButton;
 
 private:
+    UFUNCTION() void HandleVolumeChanged(float NewValue);
+    UFUNCTION() void HandleSensitivityChanged(float NewValue);
     UFUNCTION() void HandleFullscreenClicked();
     UFUNCTION() void HandleWindowedClicked();
     UFUNCTION() void HandleLeaveClicked();
     UFUNCTION() void HandleQuitClicked();
 
-    /** 화면 모드 두 버튼 중 고른 쪽만 하늘색 (지금은 보이기만) */
+    void SaveSliders();
+    void ApplyWindowMode(bool bFullscreen);
     void SetWindowModeVisual(bool bFullscreen);
 
+    bool bSlidersDirty = false;
     bool bFullscreenSelected = true;
 };

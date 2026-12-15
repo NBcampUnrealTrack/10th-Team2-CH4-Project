@@ -1,5 +1,6 @@
 ﻿#include "UI/DDUISubsystem.h"
 #include "UI/DDUISettings.h"
+#include "System/DDPlayerSettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
 #include "UI/DDEquipmentPopupWidget.h"
@@ -25,6 +26,7 @@
 void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	GetMutableDefault<UDDPlayerSettings>()->InitializeAudio();
 
 	if (UDDGameInstance* GameInstance = GetDDGameInstance())
 	{
@@ -46,6 +48,7 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UDDUISubsystem::Deinitialize()
 {
+	GetMutableDefault<UDDPlayerSettings>()->ReleaseAudio();
 	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
 
 	if (GEngine)
