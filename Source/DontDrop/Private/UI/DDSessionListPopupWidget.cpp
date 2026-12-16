@@ -2,7 +2,8 @@
 #include "UI/DDSessionRowWidget.h"
 #include "UI/DDButtonWidget.h"
 #include "UI/DDUISubsystem.h"
-#include "System/DDGameInstance.h"
+#include "Lobby/SubSystem/DDLobbySessionSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Components/TextBlock.h"
 #include "Components/PanelWidget.h"
 #include "Components/ScrollBoxSlot.h"
@@ -25,7 +26,8 @@ void UDDSessionListPopupWidget::BindData()
 {
     Super::BindData();
 
-    UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>();
+    UGameInstance* OwningInstance = GetGameInstance();
+    UDDLobbySessionSubsystem* GameInstance = OwningInstance ? OwningInstance->GetSubsystem<UDDLobbySessionSubsystem>() : nullptr;
     if (!GameInstance)
     {
         ShowMessage(LOCTEXT("NoGameInstanceStatus", "검색할 수 없어요"),

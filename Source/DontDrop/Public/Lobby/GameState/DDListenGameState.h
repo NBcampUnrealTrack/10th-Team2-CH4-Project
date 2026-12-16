@@ -8,142 +8,110 @@
 // Base include
 #include "GameFramework/GameStateBase.h"
 
-//Struct include
+// Struct include
 #include "Lobby/Structs/DDLobbyStruct.h"
 
 // UHT include
 #include "DDListenGameState.generated.h"
 
+class ADDListenPlayerState;
 
-// Delegate
-//
-// PlayerList Delegates
-// 
-// EquipmentId Delegate
-DECLARE_MULTICAST_DELEGATE_ThreeParams(
-	FOnEquipmentSelected,
-	FText,  // PlayerName
-	int32,  // EquipmentId
-	bool    // IsWeapon
-);
-//
-// Team Delegate
-DECLARE_MULTICAST_DELEGATE_TwoParams(
-	FOnTeamAssigned,
-	ETeam,  // Team
-	FText   // PlayerName
-);
-
-// Lobby state changed (server mutation and client RepNotify).
+// Lobby state changed: lobby data, host, countdown, start block, a player joined/left or a player's
+// ready/equipment/team changed. Fires on server (listen host) and clients.
 DECLARE_MULTICAST_DELEGATE(FOnLobbyStateChanged);
 
+// Lobby-wide state. Replaces ADDLobbyGameState (same host / countdown functions).
+// Per-player data lives in ADDListenPlayerState; GetServerPlayerList builds a snapshot from PlayerArray.
 UCLASS()
 class DONTDROP_API ADDListenGameState : public AGameStateBase
 {
 	GENERATED_BODY()
 
-protected:
-
-	// Methtods
+	// Methods
 public:
-
 	// Life Cycle Methods
-	// 
+	//
 	// Replicated
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//
-	// BeginPlay
-	virtual void BeginPlay() override;
+	// PlayerArray changes (server and clients)
+	virtual void AddPlayerState(APlayerState* PlayerState) override;
+	virtual void RemovePlayerState(APlayerState* PlayerState) override;
 
-	// RepNotify: notify local UI/listeners after replicated state changes.
-	UFUNCTION()
-	void OnRep_ServerPlayerList();
+	// Host / Countdown Methods (same as ADDLobbyGameState)
+	//
+	// Server only
+	void SetHostPlayerState(APlayerState* InHostPlayerState);
+	APlayerState* GetHostPlayerState() const { return HostPlayerState; }
+	bool IsHost(const APlayerState* PlayerState) const { return PlayerState && PlayerState == HostPlayerState; }
+	//
+	// Server only. -1 means no countdown.
+	void SetStartCountdownEndTime(float InEndServerTime);
+	float GetStartCountdownEndTime() const { return StartCountdownEndServerTime; }
+	//
+	// Why the countdown cannot start (None when it can). Server only setter.
+	void SetStartBlock(EDDLobbyStartBlock InStartBlock);
+	EDDLobbyStartBlock GetStartBlock() const { return StartBlock; }
 
+	// LobbyData Methods
+	//
+	// Lobby data (replicated)
+	const FLobbyData& GetLobbyData() const { return LobbyData; }
+	EMatchType GetMatchType() const { return LobbyData.MatchType; }
+	bool IsFullLobby() const { return LobbyData.CurPlayer >= LobbyData.MaxPlayer; }
+	//
+	// Server only
+	bool SetMaxPlayer(int32 Value);
+	bool SetGameMode(EGameMode Value);
+	bool SetMatchType(EMatchType Value);
+
+	// PlayerList Methods (built from PlayerArray)
+	//
+	// Snapshot of every lobby player
+	TArray<FServerPlayerData> GetServerPlayerList() const;
+	//
+	// Lobby players in join order
+	TArray<ADDListenPlayerState*> GetLobbyPlayers() const;
+	//
+	// Every lobby player is ready (false when empty)
+	bool IsAllReady() const;
+	//
+	// Players on a team
+	int32 CountTeam(ETeam Team) const;
+	//
+	// Player list and lobby data together
+	void LobbyState(TArray<FServerPlayerData>& PlayerList, FLobbyData& LobbyInfo) const;
+
+	// Notify Methods
+	//
+	// Broadcast OnLobbyStateChanged locally (called by players' RepNotifies)
+	void NotifyLobbyChanged();
+
+protected:
+	// RepNotify
 	UFUNCTION()
 	void OnRep_LobbyData();
 
+	UFUNCTION()
+	void OnRep_LobbyState();
 
-
-	// PlayerList Methods
-	// 
-	// Insert Player to PlayerList
-	bool InsertPlayerToList(const FServerPlayerData& PlayerData);
-	//
-	// Remove Player from PlayerList
-	bool RemovePlayerFromList(int32 PlayerId);
-	//
-	// Check All Player Ready
-	bool IsAllReady() const;
-	//
-	// OnReady
-	bool OnReady(int32 PlayerId);
-	//
-	// OffReady
-	bool OffReady(int32 PlayerId);
-	//
-	// SelectedEquipment
-	bool SelectedEquipment(int32 PlayerId, int32 EquipmentId, bool IsWeapon);
-	//
-	// Team Assignment
-	bool AssignTeam(int32 PlayerId, ETeam Team);
-	// 
-	// Get Server Player List
-	const TArray<FServerPlayerData>& GetServerPlayerList() const { return ServerPlayerList; }
-
-
-
-	// LobbyData Methods
-	// 
-	// Check Lobby Is Full
-	bool IsFullLobby() const { return LobbyData.CurPlayer >= LobbyData.MaxPlayer; }
-	//
-	// MaxPlayer Set
-	bool SetMaxPlayer(int32 Value);
-	//
-	// GameMode Set
-	bool SetGameMode(EGameMode Value);
-	//
-	// Link PlayerList Num To CurPlayer
-	void LinkPlayerListNumToCurPlayer() { LobbyData.CurPlayer = ServerPlayerList.Num(); }
-	//
-	// Get LobbyData
-	FLobbyData GetLobbyData() const { return LobbyData; }
-
-
-	// GameState Methods
-	// 
-	// LobbyData Interface
-	void LobbyState(TArray<FServerPlayerData>& PlayerList, FLobbyData& LobbyInfo) const;
-
-
-protected:
-
+	// Server: keep LobbyData.CurPlayer in step with PlayerArray.
+	void UpdateCurPlayer();
 
 	// Properties
 public:
-	// PlayerList Properties
-	// 
-	// Equipment Delegate Struct
-	FOnEquipmentSelected OnEquipmentSelected;
-	// 
-	// Team Delegate Struct
-	FOnTeamAssigned OnTeamAssigned;
-
 	FOnLobbyStateChanged OnLobbyStateChanged;
 
-
-
 protected:
-
-	// PlayerList Properties
-	// 
-	// PlayerList
-	UPROPERTY(ReplicatedUsing = OnRep_ServerPlayerList)
-	TArray<FServerPlayerData> ServerPlayerList;
-
-	// LobbyData Properties
-	// 
-	// LobbyData
 	UPROPERTY(ReplicatedUsing = OnRep_LobbyData)
 	FLobbyData LobbyData;
+
+	UPROPERTY(ReplicatedUsing = OnRep_LobbyState)
+	TObjectPtr<APlayerState> HostPlayerState;
+
+	UPROPERTY(ReplicatedUsing = OnRep_LobbyState)
+	float StartCountdownEndServerTime = -1.f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_LobbyState)
+	EDDLobbyStartBlock StartBlock = EDDLobbyStartBlock::NotEnoughPlayers;
 };

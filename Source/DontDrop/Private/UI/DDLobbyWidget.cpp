@@ -6,6 +6,11 @@
 #include "System/DDLobbyGameState.h"
 #include "System/DDLobbyPlayerState.h"
 #include "System/DDGameInstance.h"
+#include "UI/DDUISubsystem.h"
+#include "Lobby/Enums/DDLobbyEnums.h"
+#include "Lobby/GameState/DDListenGameState.h"
+#include "Lobby/PlayerState/DDListenPlayerState.h"
+#include "Lobby/Settings/DDLobbySettings.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -31,11 +36,17 @@ void UDDLobbyWidget::BindData()
 
     LastCountdownNumber = INDEX_NONE;
     bPunching = false;
+    AppliedEmptySlotCount = INDEX_NONE;
 
     // 빈 자리 수 = 최대 인원 (세션 최대 인원과 같은 값, 설정은 한 곳에)
+    // Lobby 스택이면 RefreshListenLobby가 방 정원(LobbyData.MaxPlayer)으로 다시 맞춘다
     if (const UDDGameInstance* GameInstance = GetGameInstance<UDDGameInstance>())
     {
         PlayerList->SetEmptySlotCount(GameInstance->MaxPlayers);
+    }
+    else
+    {
+        PlayerList->SetEmptySlotCount(UDDLobbySettings::Get().MaxPlayers);
     }
 
     TryBindPlayerState();
@@ -59,6 +70,13 @@ void UDDLobbyWidget::UnbindData()
     }
     BoundPlayerState.Reset();
     EquipmentChangedHandle.Reset();
+
+    if (ADDListenPlayerState* ListenPlayerState = BoundListenPlayerState.Get())
+    {
+        ListenPlayerState->OnRequestRejected.Remove(RequestRejectedHandle);
+    }
+    BoundListenPlayerState.Reset();
+    RequestRejectedHandle.Reset();
 
     Super::UnbindData();
 }
@@ -192,6 +210,12 @@ void UDDLobbyWidget::RefreshLobby()
 {
     TryBindPlayerState();
 
+    // Lobby 스택(ADDListenGameMode)이면 그쪽으로. 아니면 아래 기존 System 로비
+    if (RefreshListenLobby())
+    {
+        return;
+    }
+
     TArray<FDDPlayerListEntry> Entries;
     int32 ReadyCount = 0;
 
@@ -288,7 +312,149 @@ void UDDLobbyWidget::RefreshCountdown(float CountdownEndTime, float ServerTime)
     }
 }
 
+// ───────── Lobby 스택 (팀전 로비) ─────────
+
+bool UDDLobbyWidget::RefreshListenLobby()
+{
+    const ADDListenGameState* ListenGameState = GetWorld()->GetGameState<ADDListenGameState>();
+    if (!ListenGameState)
+    {
+        return false;
+    }
+
+    TryBindListenPlayerState();
+
+    const APlayerController* PlayerController = GetOwningPlayer();
+    const ADDListenPlayerState* MyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDListenPlayerState>() : nullptr;
+    const bool bTeamMode = ListenGameState->GetMatchType() == EMatchType::Team;
+
+    // 빈 자리 = 이 방의 정원 (세션 NumPublicConnections 기준)
+    const int32 MaxPlayer = ListenGameState->GetLobbyData().MaxPlayer;
+    if (MaxPlayer != AppliedEmptySlotCount)
+    {
+        AppliedEmptySlotCount = MaxPlayer;
+        PlayerList->SetEmptySlotCount(MaxPlayer);
+    }
+
+    // 목록: 팀전이면 레드 → 블루 → 미배정 순, 색 동그라미 = 팀 색
+    TArray<ADDListenPlayerState*> LobbyPlayers = ListenGameState->GetLobbyPlayers();
+    if (bTeamMode)
+    {
+        LobbyPlayers.StableSort([](const ADDListenPlayerState& A, const ADDListenPlayerState& B)
+        {
+            return static_cast<uint8>(A.GetTeam()) < static_cast<uint8>(B.GetTeam());
+        });
+    }
+
+    TArray<FDDPlayerListEntry> Entries;
+    int32 ReadyCount = 0;
+    for (const ADDListenPlayerState* ListenPlayerState : LobbyPlayers)
+    {
+        FDDPlayerListEntry& Entry = Entries.AddDefaulted_GetRef();
+        Entry.PlayerName = ListenPlayerState->GetPlayerName();
+        Entry.bIsHost = ListenGameState->IsHost(ListenPlayerState);
+        Entry.bIsLocalPlayer = (ListenPlayerState == MyPlayerState);
+        Entry.PlayerColor = bTeamMode ? DDLobbyTeam::GetColor(ListenPlayerState->GetTeam()) : FLinearColor::Transparent;
+
+        const bool bReady = ListenPlayerState->IsLobbyReady();
+        Entry.StatusText = bReady ? LOCTEXT("Ready", "준비") : LOCTEXT("Waiting", "대기");
+        Entry.bStatusPositive = bReady;
+        if (bReady)
+        {
+            ++ReadyCount;
+        }
+    }
+    PlayerList->SetEntries(Entries);
+
+    const bool bMyReady = MyPlayerState && MyPlayerState->IsLobbyReady();
+    const bool bIAmHost = MyPlayerState && ListenGameState->IsHost(MyPlayerState);
+    const float CountdownEndTime = ListenGameState->GetStartCountdownEndTime();
+
+    // 위 가운데: 준비 현황 + 시작을 막는 이유 (팀전이면 팀 인원도)
+    Txt_ReadyCount->SetText(FText::Format(LOCTEXT("ReadyCount", "준비 {0} / {1}"),
+        FText::AsNumber(ReadyCount), FText::AsNumber(Entries.Num())));
+
+    const FText BlockText = GetStartBlockText(*ListenGameState);
+    Txt_Status->SetText(bTeamMode
+        ? FText::Format(LOCTEXT("TeamStatus", "팀전 · 레드 {0} : 블루 {1} · {2}"),
+            FText::AsNumber(ListenGameState->CountTeam(ETeam::Red)),
+            FText::AsNumber(ListenGameState->CountTeam(ETeam::Blue)), BlockText)
+        : FText::Format(LOCTEXT("SoloStatus", "개인전 · {0}"), BlockText));
+
+    // 아래 가운데: 키 안내
+    KeyHint_Ready->SetActionText(bMyReady ? LOCTEXT("CancelReady", "준비 취소") : LOCTEXT("SetReady", "준비하기"));
+    KeyHint_Ready->SetHighlighted(!bMyReady);
+    KeyHint_Equipment->SetRenderOpacity(bMyReady ? 0.4f : 1.f);
+
+    if (KeyHint_Team)
+    {
+        KeyHint_Team->SetActionText(LOCTEXT("SwitchTeam", "팀 바꾸기"));
+        KeyHint_Team->SetVisibility(bTeamMode ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        KeyHint_Team->SetRenderOpacity(bMyReady ? 0.4f : 1.f);   // 준비 중에는 팀 변경 불가
+    }
+    if (KeyHint_Mode)
+    {
+        KeyHint_Mode->SetActionText(bTeamMode ? LOCTEXT("ToSolo", "개인전으로") : LOCTEXT("ToTeam", "팀전으로"));
+        KeyHint_Mode->SetVisibility(bIAmHost ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    }
+
+    // 가운데: 카운트다운
+    RefreshCountdown(CountdownEndTime, ListenGameState->GetServerWorldTimeSeconds());
+    return true;
+}
+
+FText UDDLobbyWidget::GetStartBlockText(const ADDListenGameState& GameState)
+{
+    switch (GameState.GetStartBlock())
+    {
+    case EDDLobbyStartBlock::None:
+        return LOCTEXT("BlockNone", "모두 준비 완료!");
+    case EDDLobbyStartBlock::Traveling:
+        return LOCTEXT("BlockTraveling", "게임으로 이동하는 중이에요");
+    case EDDLobbyStartBlock::NotEnoughPlayers:
+        return FText::Format(LOCTEXT("BlockNotEnough", "{0}명 이상 모여야 시작해요"),
+            FText::AsNumber(UDDLobbySettings::Get().MinPlayersToStart));
+    case EDDLobbyStartBlock::TeamUnassigned:
+        return LOCTEXT("BlockUnassigned", "팀이 없는 사람이 있어요");
+    case EDDLobbyStartBlock::TeamEmpty:
+        return LOCTEXT("BlockTeamEmpty", "두 팀 모두 한 명 이상 있어야 해요");
+    case EDDLobbyStartBlock::TeamUnbalanced:
+        return LOCTEXT("BlockUnbalanced", "두 팀 인원을 맞춰야 시작해요");
+    case EDDLobbyStartBlock::NotAllReady:
+    default:
+        return LOCTEXT("WaitAllReady", "모두 준비하면 자동으로 시작해요");
+    }
+}
+
+void UDDLobbyWidget::TryBindListenPlayerState()
+{
+    if (BoundListenPlayerState.IsValid())
+    {
+        return;
+    }
+
+    const APlayerController* PlayerController = GetOwningPlayer();
+    ADDListenPlayerState* ListenPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDListenPlayerState>() : nullptr;
+    if (!ListenPlayerState)
+    {
+        return;   // 다음 RefreshLobby에서 다시
+    }
+
+    BoundListenPlayerState = ListenPlayerState;
+    RequestRejectedHandle = ListenPlayerState->OnRequestRejected.AddUObject(this, &ThisClass::HandleRequestRejected);
+}
+
+void UDDLobbyWidget::HandleRequestRejected(EDDLobbyRejectReason Reason)
+{
+    const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+    if (UDDUISubsystem* UISubsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UDDUISubsystem>() : nullptr)
+    {
+        UISubsystem->ShowNotice(UDDUISubsystem::GetLobbyRejectText(Reason));
+    }
+}
+
 // ───────── 내 장비 ─────────
+// 장비 표시 / 선택은 아직 System(ADDLobbyPlayerState, UDDGameInstance) 기준. Lobby 스택에서는 기본 장비만 보인다
 
 void UDDLobbyWidget::TryBindPlayerState()
 {

@@ -1,5 +1,6 @@
 ﻿#include "UI/DDUISubsystem.h"
 #include "UI/DDUISettings.h"
+#include "System/DDPlayerSettings.h"
 #include "UI/DDBaseWidget.h"
 #include "UI/DDNoticePopupWidget.h" 
 #include "UI/DDEquipmentPopupWidget.h"
@@ -9,6 +10,11 @@
 #include "System/DDGameState.h"   
 #include "System/DDLobbyGameMode.h"
 #include "System/DDLobbyPlayerState.h"
+#include "Lobby/GameState/DDListenGameState.h"
+#include "Lobby/PlayerState/DDListenPlayerState.h"
+#include "Lobby/Enums/DDLobbyEnums.h"
+#include "Lobby/Settings/DDLobbySettings.h"
+#include "Lobby/SubSystem/DDLobbySessionSubsystem.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectGlobals.h" 
@@ -25,12 +31,13 @@
 void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	GetMutableDefault<UDDPlayerSettings>()->InitializeAudio();
 
-	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	if (UDDLobbySessionSubsystem* Sessions = GetLobbySessions())
 	{
-		CreateSessionHandle = GameInstance->OnCreateSessionComplete.AddUObject(
+		CreateSessionHandle = Sessions->OnCreateSessionComplete.AddUObject(
 			this, &UDDUISubsystem::HandleCreateSessionComplete);
-		JoinSessionHandle = GameInstance->OnJoinSessionComplete.AddUObject(
+		JoinSessionHandle = Sessions->OnJoinSessionComplete.AddUObject(
 			this, &UDDUISubsystem::HandleJoinSessionComplete);
 	}
 
@@ -46,6 +53,7 @@ void UDDUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UDDUISubsystem::Deinitialize()
 {
+	GetMutableDefault<UDDPlayerSettings>()->ReleaseAudio();
 	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
 
 	if (GEngine)
@@ -54,10 +62,10 @@ void UDDUISubsystem::Deinitialize()
 		GEngine->OnTravelFailure().Remove(TravelFailureHandle);
 	}
 
-	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	if (UDDLobbySessionSubsystem* Sessions = GetLobbySessions())
 	{
-		GameInstance->OnCreateSessionComplete.Remove(CreateSessionHandle);
-		GameInstance->OnJoinSessionComplete.Remove(JoinSessionHandle);
+		Sessions->OnCreateSessionComplete.Remove(CreateSessionHandle);
+		Sessions->OnJoinSessionComplete.Remove(JoinSessionHandle);
 	}
 
 	CurrentScreenWidget = nullptr;
@@ -139,8 +147,8 @@ void UDDUISubsystem::ShowNotice(const FText& Message)
 
 void UDDUISubsystem::StartCreateSession(const FString& RoomName)
 {
-	UDDGameInstance* GameInstance = GetDDGameInstance();
-	if (!GameInstance)
+	UDDLobbySessionSubsystem* Sessions = GetLobbySessions();
+	if (!Sessions)
 	{
 		ShowNotice(LOCTEXT("NoGameInstance", "세션을 시작할 수 없어요. 게임 인스턴스 설정을 확인해 주세요"));
 		return;
@@ -151,22 +159,22 @@ void UDDUISubsystem::StartCreateSession(const FString& RoomName)
 	{
 		ConnectingWidget->SetMode(EDDNameInputMode::Create);   // "방을 만드는 중"
 	}
-	GameInstance->RequestCreateSession(RoomName);
+	Sessions->RequestCreateSession(RoomName);
 }
 
 void UDDUISubsystem::CancelConnecting()
 {
-	if (UDDGameInstance* GameInstance = GetDDGameInstance())
+	if (UDDLobbySessionSubsystem* Sessions = GetLobbySessions())
 	{
-		GameInstance->CancelPendingRequest();
+		Sessions->CancelPendingRequest();
 	}
 	RefreshScreen();
 }
 
 void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResult)
 {
-	UDDGameInstance* GameInstance = GetDDGameInstance();
-	if (!GameInstance)
+	UDDLobbySessionSubsystem* Sessions = GetLobbySessions();
+	if (!Sessions)
 	{
 		ShowNotice(LOCTEXT("NoGameInstance", "세션을 시작할 수 없어요. 게임 인스턴스 설정을 확인해 주세요"));
 		return;
@@ -178,20 +186,20 @@ void UDDUISubsystem::StartJoinSession(const FBlueprintSessionResult& SessionResu
 	{
 		ConnectingWidget->SetMode(EDDNameInputMode::Join);     // "방에 참가하는 중"
 	}
-	GameInstance->RequestJoinSession(SessionResult);
+	Sessions->RequestJoinSession(SessionResult);
 }
 
 void UDDUISubsystem::LeaveSession()
 {
-	UDDGameInstance* GameInstance = GetDDGameInstance();
-	if (!GameInstance)
+	UDDLobbySessionSubsystem* Sessions = GetLobbySessions();
+	if (!Sessions)
 	{
 		return;
 	}
 
 	bIsLeaving = true;   // 스스로 나갈 때 생기는 연결 종료는 에러로 보지 않음
 	CloseAllPopups();
-	GameInstance->RequestLeaveSession();
+	Sessions->RequestLeaveSession();
 }
 
 void UDDUISubsystem::BindGameData()
@@ -262,7 +270,7 @@ void UDDUISubsystem::HandleMatchStateChanged(const FMatchStateData& MatchData)
 	RefreshScreen();
 }
 
-bool UDDUISubsystem::IsLocalPlayerEliminated(const FMatchStateData& MatchData) const
+bool UDDUISubsystem::ShouldShowSpectatorHUD(const FMatchStateData& MatchData) const
 {
 	const APlayerController* PlayerController = GetOwningPlayerController();
 	const APlayerState* PlayerState = PlayerController ? PlayerController->PlayerState.Get() : nullptr;
@@ -279,7 +287,8 @@ bool UDDUISubsystem::IsLocalPlayerEliminated(const FMatchStateData& MatchData) c
 			return Player.bEliminated;
 		}
 	}
-	return false;
+	// Mid-match arrivals have no result entry of their own.
+	return true;
 }
 
 EDDScreen UDDUISubsystem::DecideScreen() const
@@ -301,12 +310,9 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 
 	// 2. 게임 화면 - 구현 예정 -> 내 탈락 여부로 Lobby / InGame / Spectate / Result 결정
 
-	if (const UDDGameInstance* GameInstance = GetDDGameInstance())
+	if (CurrentLevelName == UDDLobbySettings::Get().LobbyLevel.GetAssetName())
 	{
-		if (CurrentLevelName == GameInstance->LobbyLevelName.ToString())
-		{
-			return EDDScreen::Lobby;
-		}
+		return EDDScreen::Lobby;
 	}
 
 	// 3. 게임 단계
@@ -330,7 +336,7 @@ EDDScreen UDDUISubsystem::DecideScreen() const
 		return EDDScreen::None; // Hide waiting UI during the camera fade and intro.
 
 	case EMatchPhase::Playing:
-		return IsLocalPlayerEliminated(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
+		return ShouldShowSpectatorHUD(MatchData) ? EDDScreen::Spectate : EDDScreen::InGame;
 
 	case EMatchPhase::Lobby:
 	default:
@@ -391,17 +397,18 @@ void UDDUISubsystem::HandleCreateSessionComplete(bool bSuccess)
 {
 	if (bSuccess)
 	{
-		return;   // BP가 로비 레벨을 엶 → PlayerControllerChanged에서 화면 결정
+		return;   // 세션 서브시스템(또는 BP)이 로비 레벨을 엶 → PlayerControllerChanged에서 화면 결정
 	}
 
 	RefreshScreen();   // 메인 화면으로
 	ShowNotice(LOCTEXT("CreateSessionFailed", "방을 만들지 못했어요. 다시 시도해 주세요"));
 }
 
-UDDGameInstance* UDDUISubsystem::GetDDGameInstance() const
+UDDLobbySessionSubsystem* UDDUISubsystem::GetLobbySessions() const
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
-	return LocalPlayer ? Cast<UDDGameInstance>(LocalPlayer->GetGameInstance()) : nullptr;
+	const UGameInstance* GameInstance = LocalPlayer ? LocalPlayer->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UDDLobbySessionSubsystem>() : nullptr;
 }
 
 void UDDUISubsystem::HandleJoinSessionComplete(bool bSuccess)
@@ -509,6 +516,20 @@ void UDDUISubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, 
 		break;
 	}
 
+	// Lobby GameMode가 PreLogin에서 돌려준 거절 사유 (DDLobbyError, Lock 서브시스템 문구)
+	if (ErrorString.Contains(DDLobbyError::Full))
+	{
+		Reason = EDDConnectFailReason::LobbyFull;
+	}
+	else if (ErrorString.Contains(DDLobbyError::MatchStarted))
+	{
+		Reason = EDDConnectFailReason::MatchStarted;
+	}
+	else if (ErrorString.Contains(TEXT("locked")))
+	{
+		Reason = EDDConnectFailReason::LobbyLocked;
+	}
+
 	SetPendingFailReason(Reason);
 }
 
@@ -562,6 +583,12 @@ FText UDDUISubsystem::GetFailReasonText(EDDConnectFailReason Reason)
 		return LOCTEXT("FailConnect", "방이 가득 찼거나 닫혔을 수 있어요");
 	case EDDConnectFailReason::TravelFailed:
 		return LOCTEXT("FailTravel", "이동 중 문제가 생겼어요. 다시 시도해 주세요");
+	case EDDConnectFailReason::LobbyFull:
+		return LOCTEXT("FailLobbyFull", "방이 가득 찼어요");
+	case EDDConnectFailReason::LobbyLocked:
+		return LOCTEXT("FailLobbyLocked", "방장이 방을 잠갔어요");
+	case EDDConnectFailReason::MatchStarted:
+		return LOCTEXT("FailMatchStarted", "이미 게임이 시작된 방이에요");
 	default:
 		return LOCTEXT("FailUnknown", "연결에 문제가 생겼어요");
 	}
@@ -645,6 +672,29 @@ void UDDUISubsystem::BindUIInput(APlayerController* PlayerController)
 		{
 			InputSubsystem->AddMappingContext(Context, Settings->UIMappingPriority);
 		}
+
+		// 로비 팀 / 모드 키: 입력 에셋 없이 코드로 만든다 (키는 Project Settings > DD Lobby)
+		if (!LobbyMappingContext)
+		{
+			const UDDLobbySettings& LobbySettings = UDDLobbySettings::Get();
+			LobbyMappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_DDLobbyRuntime"));
+			TeamAction = NewObject<UInputAction>(this, TEXT("IA_DDLobbyTeam"));
+			MatchTypeAction = NewObject<UInputAction>(this, TEXT("IA_DDLobbyMatchType"));
+			TeamAction->ValueType = EInputActionValueType::Boolean;
+			MatchTypeAction->ValueType = EInputActionValueType::Boolean;
+			if (LobbySettings.TeamSwitchKey.IsValid())
+			{
+				LobbyMappingContext->MapKey(TeamAction, LobbySettings.TeamSwitchKey);
+			}
+			if (LobbySettings.MatchTypeKey.IsValid())
+			{
+				LobbyMappingContext->MapKey(MatchTypeAction, LobbySettings.MatchTypeKey);
+			}
+		}
+		if (!InputSubsystem->HasMappingContext(LobbyMappingContext))
+		{
+			InputSubsystem->AddMappingContext(LobbyMappingContext, Settings->UIMappingPriority);
+		}
 	}
 
 	// 2. 입력 액션 연결
@@ -677,6 +727,14 @@ void UDDUISubsystem::BindUIInput(APlayerController* PlayerController)
 	if (UInputAction* Action = Settings->ReadyAction.LoadSynchronous())
 	{
 		InputComponent->BindAction(Action, ETriggerEvent::Started, this, &UDDUISubsystem::HandleReadyInput);
+	}
+	if (TeamAction)
+	{
+		InputComponent->BindAction(TeamAction.Get(), ETriggerEvent::Started, this, &UDDUISubsystem::HandleTeamInput);
+	}
+	if (MatchTypeAction)
+	{
+		InputComponent->BindAction(MatchTypeAction.Get(), ETriggerEvent::Started, this, &UDDUISubsystem::HandleMatchTypeInput);
 	}
 }
 
@@ -741,16 +799,103 @@ void UDDUISubsystem::HandleReadyInput()
 	}
 
 	const APlayerController* PlayerController = GetOwningPlayerController();
-	ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr;
-	if (LobbyPlayerState)
+	bool bRequested = false;
+
+	// Lobby 스택(ADDListenGameMode) 우선, 없으면 기존 System 로비
+	if (ADDListenPlayerState* ListenPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDListenPlayerState>() : nullptr)
+	{
+		ListenPlayerState->ServerSetLobbyReady(!ListenPlayerState->IsLobbyReady());
+		bRequested = true;
+	}
+	else if (ADDLobbyPlayerState* LobbyPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDLobbyPlayerState>() : nullptr)
 	{
 		LobbyPlayerState->ServerSetLobbyReady(!LobbyPlayerState->IsLobbyReady());
+		bRequested = true;
+	}
 
-		// 결과(글자 변경)는 복제 후 로비 HUD가 반영. 키캡 눌림은 입력 즉시 보여준다
+	// 결과(글자 변경)는 복제 후 로비 HUD가 반영. 키캡 눌림은 입력 즉시 보여준다
+	if (bRequested)
+	{
 		if (UDDLobbyWidget* LobbyWidget = Cast<UDDLobbyWidget>(CurrentScreenWidget))
 		{
 			LobbyWidget->PlayReadyKeyFeedback();
 		}
+	}
+}
+
+// T 키: 다른 팀으로 이동 (팀전, 준비 전). 결과는 복제로 반영, 거절은 OnRequestRejected 알림
+void UDDUISubsystem::HandleTeamInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
+	{
+		return;
+	}
+
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	ADDListenPlayerState* ListenPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDListenPlayerState>() : nullptr;
+	const ADDListenGameState* ListenGameState = PlayerController ? PlayerController->GetWorld()->GetGameState<ADDListenGameState>() : nullptr;
+	if (!ListenPlayerState || !ListenGameState)
+	{
+		return;   // System 로비에는 팀이 없음
+	}
+
+	if (ListenGameState->GetMatchType() != EMatchType::Team)
+	{
+		ShowNotice(LOCTEXT("TeamOnlyInTeamMode", "팀전일 때만 팀을 바꿀 수 있어요"));
+		return;
+	}
+	if (ListenPlayerState->IsLobbyReady())
+	{
+		ShowNotice(LOCTEXT("TeamLockedWhileReady", "준비를 취소해야 팀을 바꿀 수 있어요"));
+		return;
+	}
+
+	ListenPlayerState->ServerRequestTeam(ListenPlayerState->GetTeam() == ETeam::Red ? ETeam::Blue : ETeam::Red);
+}
+
+// M 키: 방장만 개인전 / 팀전 전환 (모두의 준비가 풀린다)
+void UDDUISubsystem::HandleMatchTypeInput()
+{
+	if (CurrentScreen != EDDScreen::Lobby || !PopupStack.IsEmpty())
+	{
+		return;
+	}
+
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	ADDListenPlayerState* ListenPlayerState = PlayerController ? PlayerController->GetPlayerState<ADDListenPlayerState>() : nullptr;
+	const ADDListenGameState* ListenGameState = PlayerController ? PlayerController->GetWorld()->GetGameState<ADDListenGameState>() : nullptr;
+	if (!ListenPlayerState || !ListenGameState)
+	{
+		return;
+	}
+
+	if (!ListenGameState->IsHost(ListenPlayerState))
+	{
+		ShowNotice(LOCTEXT("ModeHostOnly", "방장만 게임 방식을 바꿀 수 있어요"));
+		return;
+	}
+
+	ListenPlayerState->ServerRequestMatchType(ListenGameState->GetMatchType() == EMatchType::Team ? EMatchType::Solo : EMatchType::Team);
+}
+
+FText UDDUISubsystem::GetLobbyRejectText(EDDLobbyRejectReason Reason)
+{
+	switch (Reason)
+	{
+	case EDDLobbyRejectReason::Ready:
+		return LOCTEXT("RejectReady", "준비를 취소한 뒤 다시 시도해 주세요");
+	case EDDLobbyRejectReason::NotHost:
+		return LOCTEXT("RejectNotHost", "방장만 할 수 있어요");
+	case EDDLobbyRejectReason::NotTeamMode:
+		return LOCTEXT("RejectNotTeamMode", "팀전일 때만 팀을 바꿀 수 있어요");
+	case EDDLobbyRejectReason::TeamFull:
+		return LOCTEXT("RejectTeamFull", "그 팀은 자리가 꽉 찼어요");
+	case EDDLobbyRejectReason::InvalidTeam:
+		return LOCTEXT("RejectInvalidTeam", "선택할 수 없는 팀이에요");
+	case EDDLobbyRejectReason::NotInLobby:
+		return LOCTEXT("RejectNotInLobby", "지금은 바꿀 수 없어요");
+	default:
+		return LOCTEXT("RejectUnknown", "요청을 처리하지 못했어요");
 	}
 }
 
@@ -823,3 +968,5 @@ void UDDUISubsystem::DebugForceScreen(EDDScreen NewScreen)
 	ShowScreen(NewScreen);
 }
 #endif
+
+#undef LOCTEXT_NAMESPACE

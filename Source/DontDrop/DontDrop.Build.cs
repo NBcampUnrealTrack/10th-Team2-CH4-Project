@@ -16,6 +16,7 @@ public class DontDrop : ModuleRules
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
+			"AssetRegistry",
 			"AIModule",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
@@ -28,7 +29,7 @@ public class DontDrop : ModuleRules
             "MediaAssets",
     });
 
-        PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "CoreOnline", "LevelSequence", "MovieScene" });
+        PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "CoreOnline", "LevelSequence", "MovieScene", "DeveloperSettings" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

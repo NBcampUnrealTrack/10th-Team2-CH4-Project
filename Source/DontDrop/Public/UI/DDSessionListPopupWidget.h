@@ -10,7 +10,7 @@ class UPanelWidget;
 class UWidgetSwitcher;
 class UDDButtonWidget;
 class UDDSessionRowWidget;
-class UDDGameInstance;
+class UDDLobbySessionSubsystem;
 
 // 세션 목록 팝업. 상태 3가지를 Widget Switcher로 바꿔 보여준다
 //   결과 있음 → Panel_Results / 찾는 중 → Panel_Searching / 없음·실패 → Panel_Message
@@ -62,6 +62,6 @@ private:
     UFUNCTION()
     void HandleRefreshClicked();
 
-    TWeakObjectPtr<UDDGameInstance> CachedGameInstance;
+    TWeakObjectPtr<UDDLobbySessionSubsystem> CachedGameInstance;   // 세션 요청 창구 (이름은 기존 유지)
     FDelegateHandle FindSessionsHandle;
 };

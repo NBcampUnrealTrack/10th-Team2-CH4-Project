@@ -3,175 +3,126 @@
 // Base include
 #include "Lobby/SubSystem/DDMakeLobbySubsystem.h"
 
-// Advanced Sessions include
-#include "Kismet/BlueprintAsyncActionBase.h"
+// Controller include
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 
-// UObject include
-#include "UObject/StructOnScope.h"
-#include "UObject/UnrealType.h"
+// Level travel
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 
-bool UDDMakeLobbySubsystem::MakeLobby(APlayerController* Player, int32 MaxPlayers)
+// Session settings include
+#include "AdvancedSessionsLibrary.h"
+#include "Lobby/BlueprintFunctionLibrary/DDSessionPropertyHelpers.h"
+#include "BlueprintDataDefinitions.h"
+#include "System/DDSessionKeys.h"
+
+// Settings include
+#include "Lobby/Settings/DDLobbySettings.h"
+
+// BFL include
+#include "Lobby/BlueprintFunctionLibrary/DDBFLGetProxy.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDDLobbyMake, Log, All);
+
+// Lobby Methods
+//
+// Make Lobby
+bool UDDMakeLobbySubsystem::MakeLobby(APlayerController* Player, int32 MaxPlayers, const FString& RoomName, bool bOpenListenLevel)
 {
-	//PlayerController Check
+	// PlayerController, duplicate request and capacity validation
 	if (!IsValid(Player) || !Player->IsLocalController() || AdvancedSessionProxy || MaxPlayers < 2 || MaxPlayers > 6)
 	{
 		return false;
 	}
 
-	//Plugin Check
-	UClass* ProxyClass = FindObject<UClass>(nullptr,
-		TEXT("/Script/AdvancedSessions.CreateSessionCallbackProxyAdvanced"));
-
-	if (!ProxyClass)
+	// Extra settings every DD lobby carries. The search filters on the first one.
+	const UDDLobbySettings& Settings = UDDLobbySettings::Get();
+	TArray<FSessionPropertyKeyPair> ExtraSettings;
+	if (!Settings.SessionFilterKey.IsNone())
 	{
-		return false;
+		ExtraSettings.Add(DDSessionProperty::MakeString(Settings.SessionFilterKey, Settings.SessionFilterValue));
 	}
-
-	UFunction* CreateFunction = ProxyClass->FindFunctionByName(TEXT("CreateAdvancedSession"));
-
-	if (!CreateFunction)
+	if (!Settings.RoomNameKey.IsNone())
 	{
-		return false;
+		const FString Room = RoomName.IsEmpty() ? Player->PlayerState ? Player->PlayerState->GetPlayerName() : FString() : RoomName;
+		ExtraSettings.Add(DDSessionProperty::MakeString(Settings.RoomNameKey, DDSessionKeys::EncodeText(Room)));
 	}
+	ExtraSettings.Add(DDSessionProperty::MakeInt(DDSessionKeys::PlayerCount, 1));
 
-	FStructOnScope Params(CreateFunction);
-	void* ParamData = Params.GetStructMemory();
+	bOpenAfterCreate = bOpenListenLevel;
 
-	// Lamda
-	//
-	// Object
-	auto SetObjectParam = [&](const TCHAR* Name, UObject* Value)
+	// Configure the lobby capacity and Steam join settings.
+	return UDDBFLGetProxy::StartSessionProxy(
+		TEXT("/Script/AdvancedSessions.CreateSessionCallbackProxyAdvanced"), TEXT("CreateAdvancedSession"), Player, this,
+		GET_FUNCTION_NAME_CHECKED(UDDMakeLobbySubsystem, OnAdvancedSessionSuccess),
+		GET_FUNCTION_NAME_CHECKED(UDDMakeLobbySubsystem, OnAdvancedSessionFailure), AdvancedSessionProxy,
+		[MaxPlayers, &ExtraSettings](const FDDSessionProxyParams& Params)
 		{
-			if (FObjectPropertyBase* Property =
-				FindFProperty<FObjectPropertyBase>(CreateFunction, FName(Name)))
-			{
-				Property->SetObjectPropertyValue_InContainer(ParamData, Value);
-			}
-
-		};
-	//
-	// Int
-	auto SetIntParam = [&](const TCHAR* Name, int32 Value)
-		{
-			if (FIntProperty* Property =
-				FindFProperty<FIntProperty>(CreateFunction, FName(Name)))
-			{
-				Property->SetPropertyValue_InContainer(ParamData, Value);
-			}
-		};
-	//
-	// Bool
-	auto SetBoolParam = [&](const TCHAR* Name, bool Value)
-		{
-			if (FBoolProperty* Property =
-				FindFProperty<FBoolProperty>(CreateFunction, FName(Name)))
-			{
-				Property->SetPropertyValue_InContainer(ParamData, Value);
-			}
-		};
-
-	// Object Set
-	SetObjectParam(TEXT("WorldContextObject"), Player);
-	SetObjectParam(TEXT("PlayerController"), Player);
-
-	// Int Set
-	SetIntParam(TEXT("PublicConnections"), MaxPlayers);
-	SetIntParam(TEXT("PrivateConnections"), 0);
-
-	// Bool Set
-	SetBoolParam(TEXT("bUseLAN"), false);
-	SetBoolParam(TEXT("bAllowInvites"), true);
-	SetBoolParam(TEXT("bIsDedicatedServer"), false);
-	SetBoolParam(TEXT("bUseLobbiesIfAvailable"), true);
-	SetBoolParam(TEXT("bShouldAdvertise"), true);
-	SetBoolParam(TEXT("bStartAfterCreate"), true);
-	SetBoolParam(TEXT("bUsePresence"), true);
-	SetBoolParam(TEXT("bAllowJoinViaPresence"), true);
-	SetBoolParam(TEXT("bAllowJoinViaPresenceFriendsOnly"), true);
-
-	// Stable Function
-	UObject* ClassDefalutObject = ProxyClass->GetDefaultObject();
-
-	ClassDefalutObject->ProcessEvent(CreateFunction, ParamData);
-
-	FObjectPropertyBase* ReturnProperty =
-		FindFProperty<FObjectPropertyBase>(CreateFunction, FName(TEXT("ReturnValue")));
-
-	if (!ReturnProperty)
+			return Params.SetStructArray(TEXT("ExtraSettings"), ExtraSettings) && Params.SetInt(TEXT("PublicConnections"), MaxPlayers) && Params.SetInt(TEXT("PrivateConnections"), 0) && Params.SetBool(TEXT("bUseLAN"), false) && Params.SetBool(TEXT("bAllowInvites"), true) && Params.SetBool(TEXT("bIsDedicatedServer"), false) && Params.SetBool(TEXT("bUseLobbiesIfAvailable"), true) && Params.SetBool(TEXT("bShouldAdvertise"), true) && Params.SetBool(TEXT("bStartAfterCreate"), true) && Params.SetBool(TEXT("bAllowJoinViaPresence"), true) && Params.SetBool(TEXT("bAllowJoinViaPresenceFriendsOnly"), false);
+		});
+}
+//
+// Open Listen Level
+bool UDDMakeLobbySubsystem::OpenListenLevel()
+{
+	UWorld* World = GetWorld();
+	if (!IsValid(World))
 	{
+		UE_LOG(LogDDLobbyMake, Error, TEXT("Cannot open the listen level: game world is unavailable."));
 		return false;
 	}
 
-	UObject* ProxyObject = ReturnProperty->GetObjectPropertyValue_InContainer(ParamData);
-
-	if (!ProxyObject)
+	// Keep the full package path so maps with the same short name remain distinct.
+	FString MapPackage = UDDLobbySettings::Get().GetLobbyLevelPackage();
+	const FString CurrentPackage = UWorld::RemovePIEPrefix(World->GetOutermost()->GetName());
+	if (MapPackage.IsEmpty())
 	{
-		return false;
+		MapPackage = CurrentPackage;
 	}
 
-	AdvancedSessionProxy = ProxyObject;
-
-	if (FMulticastDelegateProperty* SuccessProperty =
-		FindFProperty<FMulticastDelegateProperty>(
-			ProxyClass,
-			FName(TEXT("OnSuccess"))
-		))
+	// Already listening on that level: reopening would drop the connected guests.
+	if (World->GetNetMode() == NM_ListenServer && MapPackage == CurrentPackage)
 	{
-		FScriptDelegate Delegate;
-		Delegate.BindUFunction(
-			this,
-			GET_FUNCTION_NAME_CHECKED(
-				UDDMakeLobbySubsystem,
-				OnAdvancedSessionSuccess
-			)
-		);
-
-		SuccessProperty->AddDelegate(Delegate, ProxyObject);
-
-	}
-
-	if (FMulticastDelegateProperty* FailureProperty =
-		FindFProperty<FMulticastDelegateProperty>(
-			ProxyClass,
-			FName(TEXT("OnFailure"))
-		))
-	{
-		FScriptDelegate Delegate;
-		Delegate.BindUFunction(
-			this,
-			GET_FUNCTION_NAME_CHECKED(
-				UDDMakeLobbySubsystem,
-				OnAdvancedSessionFailure
-			)
-		);
-
-		FailureProperty->AddDelegate(Delegate, ProxyObject);
-
-	}
-
-	if (UBlueprintAsyncActionBase* AsyncAction =
-		Cast<UBlueprintAsyncActionBase>(ProxyObject))
-	{
-		AsyncAction->Activate();
 		return true;
 	}
-
-	AdvancedSessionProxy = nullptr;
-	return false;
+	FString Options = TEXT("listen");
+	const FSoftClassPath& GameModeOverride = UDDLobbySettings::Get().ListenGameModeOverride;
+	if (GameModeOverride.IsValid())
+	{
+		Options += FString::Printf(TEXT("?game=%s"), *GameModeOverride.ToString());
+	}
+	UE_LOG(LogDDLobbyMake, Display, TEXT("Opening listen level: %s?%s"), *MapPackage, *Options);
+	UGameplayStatics::OpenLevel(World, FName(*MapPackage), true, Options);
+	return true;
 }
 
+// Make Callback Methods
+//
+// Success Callback
 void UDDMakeLobbySubsystem::OnAdvancedSessionSuccess()
 {
-	UE_LOG(LogTemp, Warning, TEXT("Advanced Session Creation Success"));
+	UE_LOG(LogDDLobbyMake, Display, TEXT("Advanced Session Creation Success"));
 
 	AdvancedSessionProxy = nullptr;
+	const bool bOpen = bOpenAfterCreate;
+	bOpenAfterCreate = true;
+
+	if (bOpen && !OpenListenLevel())
+	{
+		OnLobbyCreateCompleted.Broadcast(false);
+		return;
+	}
 	OnLobbyCreateCompleted.Broadcast(true);
 }
 
+//
+// Failure Callback
 void UDDMakeLobbySubsystem::OnAdvancedSessionFailure()
 {
-	UE_LOG(LogTemp, Error, TEXT("Advanced Session Creation Failed"));
+	UE_LOG(LogDDLobbyMake, Error, TEXT("Advanced Session Creation Failed"));
 
 	AdvancedSessionProxy = nullptr;
+	bOpenAfterCreate = true;
 	OnLobbyCreateCompleted.Broadcast(false);
 }

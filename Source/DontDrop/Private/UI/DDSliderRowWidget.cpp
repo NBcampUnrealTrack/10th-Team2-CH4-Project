@@ -9,6 +9,7 @@
 void UDDSliderRowWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	CurrentValue = DefaultValue;
 
 	if (Slider_Value)
 	{
@@ -29,18 +30,13 @@ void UDDSliderRowWidget::NativePreConstruct()
 
 	SizeBox_Label->SetWidthOverride(LabelWidth);
 
-	// 글자: 본문 Bold
+	// Use the typeface defined by the shared font asset for both label and value.
 	FSlateFontInfo Font = Style->BodyFont.HasValidFont() ? Style->BodyFont : Txt_Label->GetFont();
-	if (Style->BodyFont.HasValidFont())
-	{
-		Font.TypefaceFontName = FName(TEXT("Bold"));
-	}
 	Font.Size = 16;
 	Txt_Label->SetFont(Font);
 	Txt_Label->SetColorAndOpacity(FSlateColor(Style->TextMain));
 	Txt_Label->SetText(LabelText);
 
-	Font.Size = 15;
 	Txt_Value->SetFont(Font);
 	Txt_Value->SetColorAndOpacity(FSlateColor(Style->TextMain));
 	Txt_Value->SetJustification(ETextJustify::Right);
@@ -49,7 +45,7 @@ void UDDSliderRowWidget::NativePreConstruct()
 	Slider_Value->SetMinValue(MinValue);
 	Slider_Value->SetMaxValue(MaxValue);
 	Slider_Value->SetStepSize(StepSize);
-	SetValue(DefaultValue);
+	SetValue(IsDesignTime() ? DefaultValue : CurrentValue);
 }
 
 void UDDSliderRowWidget::SetValue(float InValue)
@@ -57,6 +53,9 @@ void UDDSliderRowWidget::SetValue(float InValue)
 	CurrentValue = FMath::Clamp(InValue, MinValue, MaxValue);
 	if (Slider_Value)
 	{
+		// UE 5.6 broadcasts OnValueChanged synchronously from USlider::SetValue.
+		// Initializing or restoring the row must never write back to player settings.
+		TGuardValue<bool> Guard(bUpdatingSlider, true);
 		Slider_Value->SetValue(CurrentValue);
 	}
 	UpdateValueText();
@@ -64,6 +63,11 @@ void UDDSliderRowWidget::SetValue(float InValue)
 
 void UDDSliderRowWidget::HandleSliderChanged(float NewValue)
 {
+	if (bUpdatingSlider)
+	{
+		return;
+	}
+
 	CurrentValue = NewValue;
 	UpdateValueText();
 	OnValueChanged.Broadcast(CurrentValue);

@@ -47,6 +47,9 @@ enum class EDDConnectFailReason : uint8
     ListenFailed,      // 방을 열지 못함 (호스트)
     ConnectFailed,     // 접속 실패, 거부
     TravelFailed,      // 레벨 이동 실패
+    LobbyFull,         // 방 정원 초과 (Lobby GameMode 거절)
+    LobbyLocked,       // 호스트가 방을 잠금
+    MatchStarted,      // 이미 게임이 시작됨
     Unknown
 };
 

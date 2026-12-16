@@ -6,14 +6,16 @@
 #include "CoreMinimal.h"
 
 // Base include
-#include "Engine/GameInstance.h"
+#include "AdvancedFriendsGameInstance.h"
 
 // UHT include
 #include "DDLobbyInstance.generated.h"
 
 
+// Future parent of BP_DDGameInstance. Lobby logic lives in GameInstanceSubsystems (Lobby/SubSystem),
+// so it already runs under the System GameInstance; this class only takes over Steam invites (see DDInviteLobbySubsystem).
 UCLASS()
-class DONTDROP_API UDDLobbyInstance : public UGameInstance
+class DONTDROP_API UDDLobbyInstance : public UAdvancedFriendsGameInstance
 {
 	GENERATED_BODY()
 
