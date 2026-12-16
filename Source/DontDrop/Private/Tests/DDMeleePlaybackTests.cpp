@@ -107,6 +107,16 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         };
         for (int32 I = 0; I < Fps / 4; ++I) { Step(); }
 
+        // The Guardian gloves follow the forearm bones, not the mannequin's hands.
+        // Measure in world space so the terrain hammer's shorter shaft is accounted for.
+        constexpr double WoodGripZ = 20., SlamGripZ = 31., GripToleranceCm = 2.;
+        auto SupportHandGap = [&](double LocalGripZ)
+        {
+            const FVector Palm = Mesh->GetSocketTransform(TEXT("lowerarm_l")).TransformPosition(-Combat->RightGloveCenter);
+            const FVector Grip = Combat->EquippedWeaponMesh->GetComponentTransform().TransformPosition(FVector(0, 0, LocalGripZ));
+            return FVector::Dist(Palm, Grip);
+        };
+
         for (const FName Weapon : {FName(TEXT("Bat")), FName(TEXT("WoodHammer")), FName(TEXT("ToyHammer")), FName(TEXT("Unarmed"))})
         {
             const FString Label = FString::Printf(TEXT("%s @ %d fps"), *Weapon.ToString(), Fps);
@@ -134,6 +144,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             const float Duration = bHeld ? 2.5f * FMath::Max(Row.AttackAnimation->GetPlayLength(), Row.AttackInterval)
                 : FMath::Max(Start.Duration, Row.AttackInterval) + Dt;
             float FirstHit = -1.f, LastHit = -1.f, FirstPoseTime = -1.f, Rate = 0.f;
+            double MaxSupportGap = 0.;
             double MaxHeadTilt = 0., MaxHandleTilt = 0.;
             int32 FrontHits = 0;
             bool bMatchedMontage = false;
@@ -152,6 +163,10 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 }
                 if (!bHeld && Combat->GetAttackState().Phase == EAttackState::Active && Combat->EquippedWeaponMesh)
                 {
+                    if (Weapon == TEXT("WoodHammer"))
+                    {
+                        MaxSupportGap = FMath::Max(MaxSupportGap, SupportHandGap(WoodGripZ));
+                    }
                     const FQuat Rotation = Combat->EquippedWeaponMesh->GetComponentQuat();
                     MaxHeadTilt = FMath::Max(MaxHeadTilt, FMath::Abs(Rotation.GetAxisX().Z));
                     MaxHandleTilt = FMath::Max(MaxHandleTilt, FMath::Abs(Rotation.GetAxisZ().Z));
@@ -214,6 +229,11 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 AddInfo(FString::Printf(TEXT("%s: peak head and handle tilt %.1f / %.1f deg"), *Label,
                     FMath::RadiansToDegrees(FMath::Asin(MaxHeadTilt)), FMath::RadiansToDegrees(FMath::Asin(MaxHandleTilt))));
                 TestTrue(Label + TEXT(" swings with level striking faces"), MaxHeadTilt < .15 && MaxHandleTilt < .35);
+                if (Weapon == TEXT("WoodHammer"))
+                {
+                    AddInfo(FString::Printf(TEXT("WoodHammer support grip gap %.2f cm"), MaxSupportGap));
+                    TestTrue(Label + TEXT(" keeps the supporting glove on the handle"), MaxSupportGap < GripToleranceCm);
+                }
                 TestTrue(Label + TEXT(" hits before recovery"), FirstHit <= Row.Windup + Row.ActiveTime + Dt);
             }
             else
@@ -245,16 +265,26 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         if (!TestNotNull(TEXT("Terrain hammer cooldown row"), Tuning)) { return false; }
         ADDArenaZone* Platform = World->SpawnActor<ADDArenaZone>(FVector(300, 0, -138), FRotator::ZeroRotator, Spawn);
         if (!TestNotNull(TEXT("Platform"), Platform)) { return false; }
-        auto HeadHeight = [&]()
+        // Use the actor's frame so the test can move and turn during the slam.
+        auto HammerPoint = [&](double LocalZ)
         {
-            return Combat->EquippedWeaponMesh->GetComponentTransform().TransformPosition(FVector(0,0,90)).Z
-                - Attacker->GetActorLocation().Z;
+            const FVector Point = Combat->EquippedWeaponMesh->GetComponentTransform().TransformPosition(FVector(0, 0, LocalZ));
+            return Attacker->GetActorTransform().InverseTransformPosition(Point);
         };
+        auto HeadHeight = [&]() { return HammerPoint(90.).Z; };
         Combat->RequestAttack();
         for (int32 I = 0; I < 2 * Fps; ++I) { Step(); }
         UAnimMontage* Overhead = Anim->GetCurrentActiveMontage();
         const float HoldPosition = Overhead ? Anim->Montage_GetPosition(Overhead) : -1.f;
-        const double Raised = HeadHeight();
+        const FVector Top = HammerPoint(90.);
+        const double Raised = Top.Z;
+        double MaxSlamGap = SupportHandGap(SlamGripZ);
+        const FVector Grip = HammerPoint(SlamGripZ);
+        TestTrue(TEXT("Held hammer stands vertically above the hands"), (Top - Grip).Size2D() < 3. && Top.Z > Grip.Z);
+        double MaxSide = FMath::Max(FMath::Abs(Top.Y), FMath::Abs(Grip.Y));
+        double PreviousHeight = Raised;
+        double FurthestX = Top.X;
+        bool bDescending = true;
         TestTrue(TEXT("Warning remains through long hold"), Combat->IsTerrainCharging() && Platform->HasHammerWarning());
         TestTrue(TEXT("Slam remains overhead"), Raised > 100. && FMath::IsNearlyEqual(HoldPosition, Slam.Windup * .5f, Dt));
         // Turn between two warning updates, then move during the downswing.
@@ -269,11 +299,23 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         {
             Step();
             ++StrikeFrame;
+            MaxSlamGap = FMath::Max(MaxSlamGap, SupportHandGap(SlamGripZ));
+            const FVector Head = HammerPoint(90.);
+            MaxSide = FMath::Max3(MaxSide, FMath::Abs(Head.Y), FMath::Abs(HammerPoint(SlamGripZ).Y));
+            FurthestX = FMath::Max(FurthestX, Head.X);
+            bDescending &= Head.Z <= PreviousHeight + 1.;
+            PreviousHeight = Head.Z;
         }
         AddInfo(FString::Printf(TEXT("Slam @ %d fps: hold %.3fs, head %.1f -> %.1f, impact %.3fs after release"),
             Fps, HoldPosition, Raised, HeadHeight(), StrikeFrame * Dt));
         TestTrue(TEXT("Warned platform breaks on contact"), FMath::IsNearlyEqual(StrikeFrame * Dt, Slam.Windup * .5f, Dt + KINDA_SMALL_NUMBER)
             && Platform->GetZoneData().State == EZoneState::Collapsed && HeadHeight() < -30.);
+        const double ImpactX = HammerPoint(90.).X;
+        const double Pullback = FurthestX - ImpactX;
+        AddInfo(FString::Printf(TEXT("Vertical slam @ %d fps: lateral drift %.2f cm, pullback %.2f cm"), Fps, MaxSide, Pullback));
+        TestTrue(TEXT("Slam drops straight down in front"), bDescending && MaxSide < 4. && Pullback < 18. && ImpactX > 60.);
+        AddInfo(FString::Printf(TEXT("Slam support grip gap %.2f cm"), MaxSlamGap));
+        TestTrue(TEXT("Both hands grip the hammer through hold and impact"), MaxSlamGap < GripToleranceCm);
         // After contact the head should recover without a second downward swing.
         double PeakHeight = HeadHeight(), Drop = 0.;
         const int32 ReadyFrame = FMath::CeilToInt(FMath::Max3(Tuning->CooldownSeconds, Slam.AttackInterval,
@@ -313,6 +355,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         for (int32 I = 0; I < FMath::RoundToInt(Slam.Windup * Fps) - 1; ++I) { Step(); }
         TestTrue(TEXT("Tap winds up before impact"), Platform->GetZoneData().State != EZoneState::Collapsed);
         Step(); Step();
+        TestTrue(TEXT("Both hands grip on a quick slam"), SupportHandGap(SlamGripZ) < GripToleranceCm);
         TestTrue(TEXT("Tap still lands"), Platform->GetZoneData().State == EZoneState::Collapsed && HeadHeight() < -30.);
         for (int32 I = 0; I < 3 * Fps; ++I) { Step(); }
         TestFalse(TEXT("Custom four-second cooldown still active after three seconds"), Combat->CanAttack());

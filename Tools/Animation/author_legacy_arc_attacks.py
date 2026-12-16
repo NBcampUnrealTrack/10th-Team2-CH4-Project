@@ -119,6 +119,33 @@ def level_hammer(tip,head_axis,direction):
     target=add(mul(forward,along),mul(across,math.sqrt(1-along*along)))
     return orient(tip,head_axis,aim,target)
 
+def support_grip(pose,body,pivot,shaft,palm,terrain,weight):
+    # Solve a two-bone chain to the shaft. The Guardian glove follows
+    # lowerarm_l, so the palm is the endpoint of the second link.
+    if weight<=0: return
+    upper,lower='upperarm_l','lowerarm_l'
+    shoulder=pose.world(upper)[0]
+    elbow=pose.world(lower)[0]
+    # Grip about 17 cm above the main hand on each model. The shorter
+    # slam handle is scaled to .70 with its right hand at local Z = 7.
+    target=pose.point('lowerarm_r',add(pivot,mul(shaft,31 if terrain else 20)))
+    reach=sub(target,shoulder)
+    direction=norm(reach)
+    a,b=length(sub(elbow,shoulder)),length(palm)
+    dist=max(abs(a-b)+.1,min(length(reach),a+b-.3))
+    along=(a*a-b*b+dist*dist)/(2*dist)
+    # Keep the left elbow outside the ribs, below the grip on the side swing.
+    pole=qrot(inv(body[1]),(.65,-1,-2.3) if terrain else (0,-.45,-1))
+    out=norm(sub(pole,mul(direction,dot(pole,direction))))
+    bend=add(mul(direction,along),mul(out,math.sqrt(max(0,a*a-along*along))))
+    start_upper,start_lower=pose.local[upper][1],pose.local[lower][1]
+    delta=qbetween(sub(elbow,shoulder),bend)
+    pose.rotate_world(upper,qmul(delta,pose.world(upper)[1]))
+    q=pose.world(lower)[1]
+    pose.rotate_world(lower,qmul(qbetween(qrot(q,palm),sub(reach,bend)),q))
+    pose.local[upper][1]=blendq(start_upper,pose.local[upper][1],weight)
+    pose.local[lower][1]=blendq(start_lower,pose.local[lower][1],weight)
+
 def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
     bp,bq,_=body
     def at(bone): return add(bp,qrot(bq,pose.world(bone)[0]))
@@ -191,21 +218,28 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
         return
 
     if name=='TerrainHammer':
-        # Raise over the shoulder, accelerate through the front and absorb
-        # the impact with the torso. The server holds the midpoint of windup.
-        wind=row['Windup']
-        u=(t-wind*.5)/(wind*.5)
-        contact=smooth(max(0,u)**1.25)
-        chest(16-44*contact,-13+52*contact,6-13*contact)
-        # Bend the elbow below the shoulder on the hold. Lead with it as
-        # the head begins to fall, then extend through the ground contact.
+        # Keep the hammer in the character's sagittal plane. Distribute the
+        # drop between a forward bow and rotation around the elbow.
+        u=(t-row['Windup']*.5)/(row['Windup']*.5)
+        # Gather both hands in front before raising the shaft to vertical.
+        contact=.40*smooth(-u/.75) if u<0 else smooth(u**1.25)
         lead=math.sin(math.pi*contact)
-        elbow=(-.54+1.22*contact+.56*lead,.78-.54*contact,-.19-.81*contact+.26*lead)
-        angle=math.radians(mix(105,-63,contact))
-        goal=add(at('upperarm_r'),(143*math.cos(angle),30-37*contact,143*math.sin(angle)))
-        arm('r',elbow,goal,(add(grip,mul(shaft,90)),shaft,(-.48,-1,-.5)))
-        rotate('upperarm_l',rot((0,1,0),-26+54*contact))
-        rotate('lowerarm_l',rot((0,1,0),-10+25*contact))
+        chest(12-4*contact,-3+52*contact**2.6,-2*contact)
+        rotate('clavicle_l',qmul(rot((1,0,0),-12*(1-contact)),rot((0,0,1),24+18*contact)))
+        rotate('clavicle_r',rot((0,0,1),-15-17*contact))
+        # The mesh's +Z is the shaft. Align its +Y with character left so
+        # both the handle and striking faces stay in the forward plane.
+        angle=math.radians(mix(90,-39,contact))
+        q=orient(shaft,(-.04,-.38,-.93),(math.cos(angle),0,math.sin(angle)),(0,-1,0))
+        shoulder=at('upperarm_r')
+        upper=sub(at('lowerarm_r'),shoulder)
+        side=-qrot(q,grip)[1]-shoulder[1]
+        swing=math.radians(mix(78,37,contact)-(39+42*contact)*lead)
+        below=(math.sin(swing),0,-math.cos(swing))
+        assert abs(side)<length(upper), "Hammer centerline is out of reach"
+        elbow=add(mul(below,math.sqrt(dot(upper,upper)-side*side)),(0,side,0))
+        rotate('upperarm_r',qbetween(upper,elbow))
+        pose.rotate_world('lowerarm_r',qmul(inv(bq),q))
         return
 
     if name=='Unarmed':
@@ -223,7 +257,6 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
             arm(side,elbow,(mix(37,90,a),y,34+12*a))
         return
 
-    heavy=name=='WoodHammer'
     wind,active,rest=row['Windup'],row['ActiveTime'],row['Recovery']
     u=(t-wind)/active
     # Anticipation, a fast middle, then follow-through. Begin moving before
@@ -232,18 +265,22 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
     load=smooth(t/(wind*.83))
     release=smooth((t-wind-active-rest*.12)/(rest*.88))
     reach=load*(1-release)
-    yaw=mix(8 if heavy else 6,-65 if heavy else -56,smooth((u+.46)/1.60))
-    lean=(17 if heavy else 21)+4*math.sin(math.pi*sweep)
-    chest(yaw*reach,lean*reach,(5-10*sweep)*reach)
-    angle=(80 if heavy else 63)*(1-2*sweep)
-    lift=(63 if heavy else 49)-(43 if heavy else 21)*sweep
-    goal=radial(angle,173 if heavy else 123,lift)
+    if name=='WoodHammer':
+        # Turn the shoulders with the horizontal sweep, leaving room for the
+        # support hand above the right glove at both ends of the swing.
+        angle=76*(1-2*sweep)
+        chest(angle*.86+11,33,0)
+        rotate('clavicle_l',rot((0,0,1),44))
+        rotate('clavicle_r',rot((0,0,1),-12))
+        arm('r',radial(angle-30+20*sweep,1,-.46),radial(angle,169,49-20*sweep))
+        return
+    chest(mix(6,-56,smooth((u+.46)/1.60))*reach,(21+4*math.sin(math.pi*sweep))*reach,(5-10*sweep)*reach)
+    angle=63*(1-2*sweep)
+    lift=49-21*sweep
+    goal=radial(angle,123,lift)
     shoulder=at('upperarm_r')
     ahead=radial(angle-8,130,lift-9)
     elbow=norm(sub(ahead,shoulder))
-    if heavy:
-        # Let the elbow trail the glove, with the bend pointing back and down.
-        elbow=norm(add(elbow,(-.39+.26*sweep,.21-.13*sweep,-.57+.28*sweep)))
     arm('r',elbow,goal)
     # A small counter-swing keeps the free glove out of the hammer's path.
     rotate('upperarm_l',rot((0,1,0),-20+37*sweep))
@@ -266,6 +303,7 @@ def author():
     bones=list(A.get_bone_names(native))
     parents={str(b):str(body.get_parent_bone(b)) for b in bones}
     grips=combat.get_editor_property('weapon_grip_offsets')
+    left_palm=mul(vec(combat.get_editor_property('right_glove_center')),-1)
     for row in rows:
         name=row['Name']
         if name not in NAMES: continue
@@ -316,9 +354,14 @@ def author():
                     pause=.2*row['ActiveTime']
                     pull=smooth((t-row['Windup']-pause)/max(.001,row['Recovery']+pause))
                     pull+=.036*math.sin(2*math.pi*pull)
-                    w=smooth(t/(row['Windup']*.5))*(1-pull)
+                    w=smooth(t/(row['Windup']*.36))*(1-pull)
                 else:
                     w=smooth(t/(row['Windup']*.84))*(1-smooth((t-row['Windup']-row['ActiveTime']-row['Recovery']*.14)/(row['Recovery']*.78)))
+                # Blend both arms toward the overhead pose together. Chasing the
+                # moving grip before it is reachable twists the shoulder on lift.
+                raising=terrain and t<row['Windup']*.5
+                if raising:
+                    support_grip(pose,bodytf,pivot,shaft,left_palm,True,1.)
                 for bone,values in pose.local.items():
                     values[1]=blendq(original_q[bone],values[1],w)
                 # Carry the glove back in FRONT of the torso. Independent shortest-path
@@ -332,6 +375,9 @@ def author():
                     raise_arm=-26*math.sin(math.pi*w)
                     lift=rot(qrot(inv(bodytf[1]),(0,1,0)),raise_arm)
                     pose.rotate_world('upperarm_r',qmul(lift,pose.world('upperarm_r')[1]))
+                # Follow the final right-arm pose until the support hand releases.
+                if not raising and (terrain or name=='WoodHammer'):
+                    support_grip(pose,bodytf,pivot,shaft,left_palm,terrain,smooth(w/.87))
             for bone,(p,q,s) in pose.local.items():
                 tr,qr,sc=keys[bone]
                 if qr and dot(qtuple(qr[-1]),q)<0: q=mul(q,-1)
