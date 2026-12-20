@@ -1,4 +1,5 @@
 #include "System/DDMatchGameMode.h"
+#include "DDOcclusionHUD.h"
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -23,6 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDDMatch, Log, All);
 
 ADDMatchGameMode::ADDMatchGameMode()
 {
+	HUDClass = ADDOcclusionHUD::StaticClass();
 	GameStateClass = ADDGameState::StaticClass();
 	bUseSeamlessTravel = true;
 	ArenaIntroSequence = TSoftObjectPtr<ULevelSequence>(FSoftObjectPath(TEXT("/Game/LevelSequence/LS_ArenaIntro.LS_ArenaIntro")));

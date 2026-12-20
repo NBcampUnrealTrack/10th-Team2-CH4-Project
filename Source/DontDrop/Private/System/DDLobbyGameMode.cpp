@@ -1,4 +1,5 @@
 #include "System/DDLobbyGameMode.h"
+#include "DDOcclusionHUD.h"
 #include "Combat/CombatComponent.h"
 #include "Combat/ArmorComponent.h"
 #include "Combat/CombatEquipmentInterface.h"
@@ -65,6 +66,7 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 
 ADDLobbyGameMode::ADDLobbyGameMode()
 {
+    HUDClass = ADDOcclusionHUD::StaticClass();
     bUseSeamlessTravel = true;
     PlayerControllerClass = ADontDropPlayerController::StaticClass();
     static ConstructorHelpers::FObjectFinder<UDataTable> Weapons(TEXT("/Game/CombatData/DT_Weaponss.DT_Weaponss"));
