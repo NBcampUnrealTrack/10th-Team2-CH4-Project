@@ -95,6 +95,8 @@ void ADontDropCharacter::BeginPlay()
 	// 화면 밖 본 갱신과 이동 후 그림자 갱신
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	GetMesh()->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
+	// 이미 등록된 컴포넌트는 렌더 프록시를 다시 만들어야 그림자 설정이 적용됩니다(움직일 때 그림자 잔상 방지).
+	GetMesh()->MarkRenderStateDirty();
 
 	ApplyCharacterData();
     RefreshAppearance();
