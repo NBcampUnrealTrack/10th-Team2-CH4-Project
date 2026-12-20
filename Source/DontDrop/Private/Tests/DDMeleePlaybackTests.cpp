@@ -197,6 +197,12 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 }
                 if (bSpin && Frame + 1 >= SpinBlendFrames)
                 {
+                    for (UStaticMeshComponent* Hammer : {Combat->EquippedWeaponMesh.Get(), OtherHand})
+                    {
+                        const FQuat Rotation = Hammer->GetComponentQuat();
+                        MaxHeadTilt = FMath::Max(MaxHeadTilt, FMath::Abs(Rotation.GetAxisX().Z));
+                        MaxHandleTilt = FMath::Max(MaxHandleTilt, FMath::Abs(Rotation.GetAxisZ().Z));
+                    }
                     const auto HammerDirection = [&](UStaticMeshComponent* Hammer)
                     {
                         const FVector Head = Hammer->GetComponentTransform().TransformPosition(FVector(0, 0, 57));
@@ -242,6 +248,9 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             TestTrue(Label + TEXT(" montage stays on the server clock"), FMath::Abs(FirstPoseTime - FirstHit) <= Dt + KINDA_SMALL_NUMBER);
             if (bSpin)
             {
+                AddInfo(FString::Printf(TEXT("%s: both hands peak head and handle tilt %.2f / %.2f deg"), *Label,
+                    FMath::RadiansToDegrees(FMath::Asin(MaxHeadTilt)), FMath::RadiansToDegrees(FMath::Asin(MaxHandleTilt))));
+                TestTrue(TEXT("Both spinning hammers stay level after blending"), MaxHeadTilt < .08 && MaxHandleTilt < .08);
                 TestTrue(TEXT("Two hammers reach opposite sides during the spin"), MaxHammerDot < -.95);
                 TestTrue(TEXT("Spin reaches the same target about twice per revolution"), FrontHits >= 4 && LastHit - FirstHit <= .7f);
                 TestTrue(TEXT("Both hammer trails visible during the spin"), FDDSpinTestAccess::BothTrailsVisible(Combat));

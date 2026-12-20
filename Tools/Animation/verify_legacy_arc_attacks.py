@@ -72,6 +72,10 @@ for row in rows:
             if name=='ToyHammer':
                 left=(mul(gp,-1),qmul(rotation,rot((1,0,0),180)),scale)
                 mounts.append(compose(compose(bodytf,pose.world('lowerarm_l')),left))
+                for hand,mount in enumerate(mounts):
+                    for axis in ((1,0,0),(0,0,1)):
+                        tilt=abs(qrot(mount[1],axis)[2])
+                        assert tilt<.05, ('Spin hammer not level',hand,axis,time,tilt)
             if name in SIDE_SWINGS:
                 vertical=abs(qrot(tf[1],(1,0,0))[2])
                 assert vertical<.1, (name,'head not level',time,vertical)

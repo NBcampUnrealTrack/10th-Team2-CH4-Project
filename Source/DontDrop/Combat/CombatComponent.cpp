@@ -332,6 +332,17 @@ void UCombatComponent::OnRep_WeaponID()
         const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(HammerGripTwistDegrees));
         Grip.SetRotation(Grip.GetRotation() * Twist);
     }
+    else if (EquippedWeapon.WeaponType == EDDWeaponType::Spin)
+    {
+        // Keep the forearm, handle (local Z) and head (local X) in one plane.
+        // The spin clip levels this plane on both arms without moving the grip.
+        const FVector LocalPalm = Grip.GetRotation().UnrotateVector(Grip.GetLocation());
+        if (LocalPalm.SizeSquared2D() > FMath::Square(KINDA_SMALL_NUMBER))
+        {
+            const FQuat Twist(FVector::UpVector, FMath::Atan2(-LocalPalm.Y, -LocalPalm.X));
+            Grip.SetRotation(Grip.GetRotation() * Twist);
+        }
+    }
     Grip.SetScale3D(Grip.GetScale3D() * EquippedWeapon.WeaponMeshScale);
     EquippedWeaponMesh->SetRelativeTransform(Grip);
     if (EquippedWeapon.WeaponType == EDDWeaponType::Spin && Body->DoesSocketExist(TEXT("lowerarm_l")))
