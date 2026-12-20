@@ -110,9 +110,9 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float SwingSoundVolume = 0.5f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.25", ClampMax="4")) float SwingSoundPitch = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.1", Units="s")) float SpinSwingSoundInterval = 0.35f;
-    // Additional armor damage per cm/s of actual horizontal rush velocity.
+    // Legacy fallback for custom tables missing the Unarmed or WoodHammer reference row.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0")) float ChargeDamagePerSpeed = 0.05f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="1", ClampMax="3")) float ChargeSpeedMultiplier = 1.2f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="1", ClampMax="3")) float ChargeSpeedMultiplier = 2.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="1", ClampMax="3")) float ChargeAccelerationMultiplier = 1.25f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0", ClampMax="180", Units="deg/s")) float ChargeTurnRate = 55.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0.1", Units="s")) float FullChargeTime = 2.f;
@@ -159,4 +159,6 @@ struct DONTDROP_API FDDAttackState
     UPROPERTY(BlueprintReadOnly, Category="Combat") float HorizontalKnockback = 0.f;
     UPROPERTY(BlueprintReadOnly, Category="Combat") float VerticalKnockback = 0.f;
     UPROPERTY(BlueprintReadOnly, Category="Combat") float SwingYaw = 0.f;
+    // Only voluntary release carries momentum. Parry and elimination interrupt the rush.
+    UPROPERTY() bool bChargeReleased = false;
 };

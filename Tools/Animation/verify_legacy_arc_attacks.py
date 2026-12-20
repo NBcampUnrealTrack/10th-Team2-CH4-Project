@@ -66,7 +66,12 @@ for row in rows:
             grip=combat.get_editor_property('weapon_grip_offsets')[name]
             gp,gq,gs=native_tf(grip)
             rotation=grip_rotation(combat,row,gp,gq)
-            tf=compose(compose(bodytf,pose.world('lowerarm_r')),(gp,rotation,mul(gs,row['WeaponMeshScale'])))
+            scale=mul(gs,row['WeaponMeshScale'])
+            tf=compose(compose(bodytf,pose.world('lowerarm_r')),(gp,rotation,scale))
+            mounts=[tf]
+            if name=='ToyHammer':
+                left=(mul(gp,-1),qmul(rotation,rot((1,0,0),180)),scale)
+                mounts.append(compose(compose(bodytf,pose.world('lowerarm_l')),left))
             if name in SIDE_SWINGS:
                 vertical=abs(qrot(tf[1],(1,0,0))[2])
                 assert vertical<.1, (name,'head not level',time,vertical)
@@ -77,11 +82,14 @@ for row in rows:
             shaft=min(half_size[:2])*.36
             boxes=[((*center[:2],(split+bounds.max.z)*.5),(*half_size[:2],half_size[2]*head)),
                    ((0,0,(bounds.min.z+split)*.5),(shaft,shaft,half_size[2]*(1-head)))]
-            for index,(offset,box) in enumerate(boxes):
-                ext=tuple(x*abs(sc)+combat.get_editor_property('mesh_hit_padding') for x,sc in zip(box,tf[2]))
-                point=add(tf[0],qrot(tf[1],tuple(x*y for x,y in zip(offset,tf[2]))))
-                shapes.append(('box',(point,tf[1],ext)))
-                if index==0:tips.append(point)
+            for hand,mount in enumerate(mounts):
+                for index,(offset,box) in enumerate(boxes):
+                    ext=tuple(x*abs(sc)+combat.get_editor_property('mesh_hit_padding') for x,sc in zip(box,mount[2]))
+                    point=add(mount[0],qrot(mount[1],tuple(x*y for x,y in zip(offset,mount[2]))))
+                    shapes.append(('box',(point,mount[1],ext)))
+                    if index==0 and hand==0:tips.append(point)
+                    if index==0 and hand==1:
+                        assert dot(norm(point[:2]),norm(tips[-1][:2]))<-.95, ('Spin heads misaligned',time)
     points=[];expected=matched=extra=missed=0
     outside_contacts=0;misses=[]
     for r in [70,75,90,110,130,150,170,190,200,220]:

@@ -1,5 +1,6 @@
 """Run with UnrealEditor-Cmd -run=pythonscript -script=<this file>.
 Bake swings, an overhead slam, a full-body turn, a shield rush and alternating punches on SK_DD_Body.
+Set DD_ATTACK_TO_BAKE to a weapon row name (e.g. ToyHammer) to bake only its clip.
 """
 import unreal
 import json
@@ -196,11 +197,13 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
         # leaving the capsule free to travel with held movement input.
         phase=2*math.pi*t/SPIN_CYCLE_SECONDS
         bob=math.sin(phase*2)
-        chest(-14,5+2*bob,7)
-        arm('r',(-.2,.5,-1),(38,64,29+6*bob),
-            (add(grip,mul(shaft,57)),shaft,(-.5,.35,.85)))
-        arm('l',(-.38,-1,-.64),(-35,-77,19-5*bob))
+        chest(-10,-4+bob,0)
+        # Aim both head centers half a turn apart. The left forearm mount
+        # reverses the pivot and the handle (+Z) around the mesh's X axis.
+        head=add(grip,mul(shaft,57))
         for side,sign in [('r',1),('l',-1)]:
+            arm(side,(.05*sign,.46*sign,-1),(39*sign,66*sign,30+4*bob),
+                (mul(head,sign),mul(shaft,sign),(.43,-.22,1)))
             rotate('thigh_'+side,rot((0,1,0),-7-9*sign*math.sin(phase)))
             rotate('calf_'+side,rot((0,1,0),15+10*sign*math.sin(phase)))
             rotate('foot_'+side,rot((0,1,0),-8))
@@ -304,9 +307,12 @@ def author():
     parents={str(b):str(body.get_parent_bone(b)) for b in bones}
     grips=combat.get_editor_property('weapon_grip_offsets')
     left_palm=mul(vec(combat.get_editor_property('right_glove_center')),-1)
+    selected=os.getenv('DD_ATTACK_TO_BAKE')
+    if selected and (selected not in NAMES or not any(row['Name']==selected for row in rows)):
+        raise ValueError('Unknown DD_ATTACK_TO_BAKE row: '+selected)
     for row in rows:
         name=row['Name']
-        if name not in NAMES: continue
+        if name not in NAMES or (selected and name!=selected): continue
         rush=name=='ChargeShield'
         held=rush or name in ('Unarmed','ToyHammer')
         terrain=name=='TerrainHammer'

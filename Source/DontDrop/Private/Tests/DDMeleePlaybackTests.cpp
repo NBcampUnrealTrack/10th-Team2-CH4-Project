@@ -11,6 +11,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Map/DDArenaZone.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
@@ -23,6 +24,11 @@
 struct FDDSpinTestAccess
 {
     static UProceduralMeshComponent* ChargeTrail(UCombatComponent* Combat) { return Combat->ChargeTrailMesh; }
+    static bool BothTrailsVisible(UCombatComponent* Combat)
+    {
+        return Combat->SwingTrail && Combat->SwingTrail->IsVisible()
+            && Combat->OffhandSwingTrail && Combat->OffhandSwingTrail->IsVisible();
+    }
     static UWeaponHitDetectionComponent* InitializeDetector(UCombatComponent* Combat)
     {
         Combat->InitializeMeshHitDetection();
@@ -124,6 +130,14 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             const FDDWeaponRow Row = Combat->GetWeaponData();
             if (!TestNotNull(Label + TEXT(" attack clip"), Row.AttackAnimation.Get())) { return false; }
             const bool bSpin = Row.WeaponType == EDDWeaponType::Spin;
+            UStaticMeshComponent* OtherHand = Combat->OffhandWeaponMesh;
+            if (bSpin)
+            {
+                if (!TestTrue(TEXT("Matching spin hammer on left forearm"), OtherHand && OtherHand->GetStaticMesh()
+                    && OtherHand->GetStaticMesh() == Combat->EquippedWeaponMesh->GetStaticMesh()
+                    && OtherHand->GetAttachSocketName() == TEXT("lowerarm_l"))) { return false; }
+            }
+            else { TestFalse(TEXT("Switching weapons removes the second hammer"), OtherHand && OtherHand->GetStaticMesh()); }
             const bool bHeld = bSpin || Row.WeaponType == EDDWeaponType::Unarmed;
             const float Distance = FMath::Max(72.f, Row.Range * .75f);
             Front->GetOwner()->SetActorLocation(FVector(Distance, 0, 0));
@@ -151,6 +165,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             const int32 SpinBlendFrames = FMath::RoundToInt(.1f * Fps);
             const int32 SpinCycleFrames = FMath::RoundToInt(.4f * Fps);
             double PreviousFootYaw = 0., SpinDegrees = 0., MinFootAlignment = 1.;
+            double MaxHammerDot = -1.;
             for (int32 Frame = 0; Frame < FMath::CeilToInt(Duration * Fps); ++Frame)
             {
                 const float Before = Front->CurrentDurability;
@@ -182,6 +197,13 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 }
                 if (bSpin && Frame + 1 >= SpinBlendFrames)
                 {
+                    const auto HammerDirection = [&](UStaticMeshComponent* Hammer)
+                    {
+                        const FVector Head = Hammer->GetComponentTransform().TransformPosition(FVector(0, 0, 57));
+                        return (Head - Attacker->GetActorLocation()).GetSafeNormal2D();
+                    };
+                    MaxHammerDot = FMath::Max(MaxHammerDot, FVector::DotProduct(
+                        HammerDirection(Combat->EquippedWeaponMesh), HammerDirection(OtherHand)));
                     // Sample the final ABP pose, including foot IK. The thigh origins follow the pelvis.
                     const FVector Hips = (Mesh->GetSocketLocation(TEXT("thigh_r")) - Mesh->GetSocketLocation(TEXT("thigh_l"))).GetSafeNormal2D();
                     const FVector Feet = (Mesh->GetSocketLocation(TEXT("foot_r")) - Mesh->GetSocketLocation(TEXT("foot_l"))).GetSafeNormal2D();
@@ -194,6 +216,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                     PreviousFootYaw = FootYaw;
                 }
                 if (Front->CurrentDurability >= Before) { continue; }
+                if (bSpin) { TestEqual(TEXT("Spin damage per contact"), Before - Front->CurrentDurability, 75.f); }
                 const float Time = float(World->GetTimeSeconds() - Start.ServerStartTime);
                 if (FrontHits++ == 0)
                 {
@@ -219,6 +242,9 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             TestTrue(Label + TEXT(" montage stays on the server clock"), FMath::Abs(FirstPoseTime - FirstHit) <= Dt + KINDA_SMALL_NUMBER);
             if (bSpin)
             {
+                TestTrue(TEXT("Two hammers reach opposite sides during the spin"), MaxHammerDot < -.95);
+                TestTrue(TEXT("Spin reaches the same target about twice per revolution"), FrontHits >= 4 && LastHit - FirstHit <= .7f);
+                TestTrue(TEXT("Both hammer trails visible during the spin"), FDDSpinTestAccess::BothTrailsVisible(Combat));
                 AddInfo(FString::Printf(TEXT("%s: feet turned %.1f degrees in 0.4s, minimum hip alignment %.2f"),
                     *Label, SpinDegrees, MinFootAlignment));
                 TestTrue(Label + TEXT(" feet turn once in 0.4s"), FMath::IsNearlyEqual(FMath::Abs(SpinDegrees), 360., 20.));
@@ -265,6 +291,25 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         if (!TestNotNull(TEXT("Terrain hammer cooldown row"), Tuning)) { return false; }
         ADDArenaZone* Platform = World->SpawnActor<ADDArenaZone>(FVector(300, 0, -138), FRotator::ZeroRotator, Spawn);
         if (!TestNotNull(TEXT("Platform"), Platform)) { return false; }
+        if (!Platform->HasActorBegunPlay()) { Platform->DispatchBeginPlay(); }
+        UStaticMeshComponent* Tile = Platform->FindComponentByClass<UStaticMeshComponent>();
+        UMaterialInterface* BaseMaterial = Tile->GetMaterial(0);
+        auto* HammerMID = Cast<UMaterialInstanceDynamic>(Combat->EquippedWeaponMesh->GetMaterial(0));
+        if (!TestNotNull(TEXT("Slam hammer color material"), HammerMID)) { return false; }
+        auto Tint = [&]() { return HammerMID->K2_GetVectorParameterValue(TEXT("DiffuseColor")); };
+        const FLinearColor Ready = Tint();
+        TestTrue(TEXT("Ready hammer is green"), Ready.G > .8f && Ready.R < .2f);
+        for (int32 I = 0; I < Fps / 5; ++I) { Step(); }
+        auto* Preview = Cast<UMaterialInstanceDynamic>(Tile->GetMaterial(0));
+        if (!TestNotNull(TEXT("Forward tile has a local aim preview"), Preview)) { return false; }
+        const FLinearColor Orange = Preview->K2_GetVectorParameterValue(TEXT("DiffuseColor"));
+        TestTrue(TEXT("Preview shows orange without a replicated warning"), !Platform->HasHammerWarning()
+            && Orange.R > Orange.G && Orange.G > Orange.B && Orange.G > .15f);
+        Attacker->SetActorRotation(FRotator(0,90,0));
+        for (int32 I = 0; I < Fps / 5; ++I) { Step(); }
+        TestTrue(TEXT("Looking away restores the tile"), Tile->GetMaterial(0) == BaseMaterial);
+        Attacker->SetActorRotation(FRotator::ZeroRotator);
+        for (int32 I = 0; I < Fps / 5; ++I) { Step(); }
         // Use the actor's frame so the test can move and turn during the slam.
         auto HammerPoint = [&](double LocalZ)
         {
@@ -286,12 +331,15 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         double FurthestX = Top.X;
         bool bDescending = true;
         TestTrue(TEXT("Warning remains through long hold"), Combat->IsTerrainCharging() && Platform->HasHammerWarning());
+        TestTrue(TEXT("Visible warning takes priority over preview"), Tile->GetMaterial(0) != Preview && Tile->GetMaterial(0) != BaseMaterial);
         TestTrue(TEXT("Slam remains overhead"), Raised > 100. && FMath::IsNearlyEqual(HoldPosition, Slam.Windup * .5f, Dt));
         // Turn between two warning updates, then move during the downswing.
         // The strike must still hit the last warning set.
         Attacker->SetActorRotation(FRotator(0,90,0));
         Combat->RequestStopAttack();
         TestFalse(TEXT("Release clears warning"), Platform->HasHammerWarning());
+        TestTrue(TEXT("Release immediately turns the hammer red"), Tint().R > .9f && Tint().G < .1f);
+        TestTrue(TEXT("No preview during cooldown"), Tile->GetMaterial(0) == BaseMaterial);
         Attacker->SetActorRotation(FRotator::ZeroRotator);
         Attacker->SetActorLocation(FVector(0,150,0));
         int32 StrikeFrame = 0;
@@ -323,6 +371,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         for (int32 I = StrikeFrame + 1; I < ReadyFrame; ++I)
         {
             Step();
+            if (I == ReadyFrame / 2) { TestTrue(TEXT("Hammer transitions through yellow"), Tint().R > .65f && Tint().G > .65f); }
             if ((I - StrikeFrame) * Dt <= .6f)
             {
                 PeakHeight = FMath::Max(PeakHeight, HeadHeight());
@@ -336,6 +385,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         Combat->RequestAttack();
         TestFalse(TEXT("Re-press rejected until cooldown expires"), Combat->IsTerrainCharging() || Platform->HasHammerWarning());
         Step(); Step();
+        TestTrue(TEXT("Green returns when the cooldown ends"), Tint().Equals(Ready, .01f));
         Combat->RequestAttack();
         TestTrue(TEXT("Can charge again after cooldown"), Combat->IsTerrainCharging());
         for (int32 I = 0; I < Fps / 2; ++I) { Step(); }
@@ -379,7 +429,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
         const float Walk = Movement->MaxWalkSpeed, Accel = Movement->MaxAcceleration;
         Combat->RequestAttack();
         TestTrue(TEXT("Charge increases speed and acceleration"), Walk > 0.f && Accel > 0.f
-            && FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Walk * 1.65f, .01f)
+            && FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Walk * 2.f, .01f)
             && FMath::IsNearlyEqual(Movement->MaxAcceleration, Accel * 1.8f, .01f));
         const FDDWeaponRow Rush = Combat->GetWeaponData();
         if (!TestNotNull(TEXT("Shield rush animation"), Rush.AttackAnimation.Get())) { return false; }

@@ -24,6 +24,8 @@ public:
 	void ResetZone();
 	void SetHammerWarning(AActor* Source, bool bEnabled);
 	bool HasHammerWarning() const { return bHammerWarning; }
+    // Owner-side aim preview only. Actual danger warnings remain replicated.
+    void SetHammerPreview(UMaterialInterface* Material);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
@@ -56,4 +58,5 @@ private:
     UFUNCTION() void OnRep_HammerWarning();
     UPROPERTY(ReplicatedUsing=OnRep_HammerWarning) bool bHammerWarning = false;
     TSet<TWeakObjectPtr<AActor>> HammerWarningSources;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> HammerPreviewMaterial;
 };
