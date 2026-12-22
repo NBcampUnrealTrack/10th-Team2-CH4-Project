@@ -379,7 +379,6 @@ void ADontDropCharacter::RefreshArmorColor()
 {
 	if (!ArmorComponent || AppliedArmorColorID == ArmorComponent->ArmorID) return;
 	AppliedArmorColorID = ArmorComponent->ArmorID;
-	const FDDArmorRow ArmorData = ArmorComponent->GetArmorData();
 
 	for (const auto& Entry : ArmorAppearanceParts)
 	{
@@ -387,40 +386,46 @@ void ADontDropCharacter::RefreshArmorColor()
 		if (!Parts) continue;
 		for (USkeletalMeshComponent* Part : Parts->Meshes)
 		{
-			if (!IsValid(Part) || !Part->GetSkeletalMeshAsset()) continue;
-			const auto& Slots = Part->GetSkeletalMeshAsset()->GetMaterials();
-			for (int32 Index = 0; Index < Slots.Num(); ++Index)
-			{
-				UMaterialInterface* Original = Slots[Index].MaterialInterface.Get();
-				if (!Original) continue;
-
-				// 기존 방어구: M_DD_Shell 슬롯을 통째로 교체합니다. 비어 있으면 원래 머티리얼로 되돌립니다.
-				if (Original->GetFName() == ArmorShellMaterialName)
-				{
-					Part->SetMaterial(Index, ArmorData.ShellMaterial);
-					continue;
-				}
-
-				// 텍스처가 있는 방어구: ArmorTint 파라미터로 색만 적용합니다.
-				FLinearColor DefaultTint;
-				if (!Original->GetVectorParameterValue(FHashedMaterialParameterInfo(ArmorTintParameterName), DefaultTint))
-					continue;
-
-				if (!ArmorData.bApplyShellTint)
-				{
-					Part->SetMaterial(Index, nullptr);
-					continue;
-				}
-
-				UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Index));
-				if (!Dynamic || Dynamic->Parent != Original)
-				{
-					Dynamic = UMaterialInstanceDynamic::Create(Original, Part);
-					Part->SetMaterial(Index, Dynamic);
-				}
-				Dynamic->SetVectorParameterValue(ArmorTintParameterName, ArmorData.ShellTint);
-			}
+			if (IsValid(Part)) ApplyArmorColor(*Part);
 		}
+	}
+}
+
+void ADontDropCharacter::ApplyArmorColor(USkeletalMeshComponent& Part) const
+{
+	if (!ArmorComponent || !Part.GetSkeletalMeshAsset()) return;
+	const FDDArmorRow ArmorData = ArmorComponent->GetArmorData();
+	const auto& Slots = Part.GetSkeletalMeshAsset()->GetMaterials();
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		UMaterialInterface* Original = Slots[Index].MaterialInterface.Get();
+		if (!Original) continue;
+
+		// 기존 방어구: M_DD_Shell 슬롯을 통째로 교체합니다. 비어 있으면 원래 머티리얼로 되돌립니다.
+		if (Original->GetFName() == ArmorShellMaterialName)
+		{
+			Part.SetMaterial(Index, ArmorData.ShellMaterial);
+			continue;
+		}
+
+		// 텍스처가 있는 방어구: ArmorTint 파라미터로 색만 적용합니다.
+		FLinearColor DefaultTint;
+		if (!Original->GetVectorParameterValue(FHashedMaterialParameterInfo(ArmorTintParameterName), DefaultTint))
+			continue;
+
+		if (!ArmorData.bApplyShellTint)
+		{
+			Part.SetMaterial(Index, nullptr);
+			continue;
+		}
+
+		UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Index));
+		if (!Dynamic || Dynamic->Parent != Original)
+		{
+			Dynamic = UMaterialInstanceDynamic::Create(Original, &Part);
+			Part.SetMaterial(Index, Dynamic);
+		}
+		Dynamic->SetVectorParameterValue(ArmorTintParameterName, ArmorData.ShellTint);
 	}
 }
 

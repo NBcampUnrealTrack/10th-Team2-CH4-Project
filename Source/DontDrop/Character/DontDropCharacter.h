@@ -169,6 +169,12 @@ public:
     bool CanSelectFace(int32 Index) const;
 	const TArray<FCharacterAppearanceSelection>& GetAppearanceSelections() const { return AppearanceSelections; }	
 
+	// 커스터마이징 미리보기에서 현재 외형을 복사할 때 씁니다.
+	const TMap<FName, FCharacterAppearanceComponents>& GetAppearancePartComponents() const { return AppearancePartComponents; }
+	const UDataTable* GetAppearanceTable() const { return DefaultAppearanceRow.DataTable; }
+	bool IsArmorAppearanceRow(FName RowName) const { return ArmorAppearanceParts.Contains(RowName); }
+	void ApplyArmorColor(USkeletalMeshComponent& Part) const;
+
 protected:
 
 	/** Initialize input action bindings */
