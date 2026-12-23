@@ -46,7 +46,7 @@ bool FDDAppearanceTravelTest::RunTest(const FString& Parameters)
 		Face.PartIndex = 1;
 		// 직접 조종하면 해금 기록을 검사하므로 조종하기 전에 고릅니다.
 		FCharacterAppearanceSelection Armor;
-		Armor.RowName = ADontDropCharacter::ArmorDesignRowName;
+		Armor.RowName = ADontDropCharacter::GetArmorDesignRowName(EDDArmorType::Medium);	// 처음 입는 갑옷은 중형입니다.
 		Armor.PartIndex = 1;
 		Old->ApplyAppearanceSelections({ Face, Armor });
 		First->Possess(Old);
@@ -58,11 +58,11 @@ bool FDDAppearanceTravelTest::RunTest(const FString& Parameters)
 		};
 		TestTrue(TEXT("Face is applied"), HasFace(*Old));
 		// 고른 디자인의 메시가 방어구 행마다 빠짐없이 붙어 있는지 봅니다.
-		const auto HasDesign = [](const ADontDropCharacter& Character, int32 Design, TArray<FName> Rows)
+		const auto HasDesign = [](const ADontDropCharacter& Character, int32 Design, TArray<FName> Rows, EDDArmorType Type = EDDArmorType::Medium)
 		{
 			for (const FName Row : Rows)
 			{
-				const FCharacterMeshPart* Part = Character.FindAppearancePart(Row, 0, Design);
+				const FCharacterMeshPart* Part = Character.FindAppearancePart(Row, 0, Character.FindArmorDesign(Type, Design));
 				const FCharacterAppearanceComponents* Worn = Character.GetAppearancePartComponents().Find(Row);
 				if (!Part || !Worn || Worn->Meshes.Num() != Part->AdditionalMeshes.Num() + 1
 					|| Worn->Meshes[0]->GetSkeletalMeshAsset() != Part->SkeletalMesh.LoadSynchronous()) return false;
@@ -74,9 +74,21 @@ bool FDDAppearanceTravelTest::RunTest(const FString& Parameters)
 			return true;
 		};
 		const TArray<FName> ArmorRows = { TEXT("Helmet"), TEXT("Chest"), TEXT("Legs") };
-		TestTrue(TEXT("At least two armor designs"), Old->GetArmorDesigns().Num() >= 2);
-		TestTrue(TEXT("Designs use different meshes"),
-			Old->FindAppearancePart(TEXT("Chest"), 0, 0)->SkeletalMesh != Old->FindAppearancePart(TEXT("Chest"), 0, 1)->SkeletalMesh);
+		TestTrue(TEXT("At least two medium armor designs"), Old->GetArmorDesigns(EDDArmorType::Medium).Num() >= 2);
+		TestTrue(TEXT("Light and heavy armor have designs"),
+			Old->GetArmorDesigns(EDDArmorType::Light).Num() >= 1 && Old->GetArmorDesigns(EDDArmorType::Heavy).Num() >= 1);
+		// 종류와 디자인이 다르면 모두 다른 메시여야 합니다.
+		TSet<FString> ChestMeshes;
+		int32 DesignCount = 0;
+		for (const EDDArmorType Type : { EDDArmorType::Light, EDDArmorType::Medium, EDDArmorType::Heavy })
+		{
+			for (const FDDArmorDesign& Design : Old->GetArmorDesigns(Type))
+			{
+				ChestMeshes.Add(Old->FindAppearancePart(TEXT("Chest"), 0, &Design)->SkeletalMesh.ToString());
+				++DesignCount;
+			}
+		}
+		TestEqual(TEXT("Designs use different meshes"), ChestMeshes.Num(), DesignCount);
 		TestTrue(TEXT("Armor design is worn"), HasDesign(*Old, 1, ArmorRows));
 		First->UnPossess();
 		Old->Destroy();
@@ -85,7 +97,7 @@ bool FDDAppearanceTravelTest::RunTest(const FString& Parameters)
 		First->Possess(New);
 		TestTrue(TEXT("Face returns on the new character"), HasFace(*New));
 		TestTrue(TEXT("Armor design returns on the new character"), New->GetAppearanceSelections().ContainsByPredicate(
-			[](const auto& Entry) { return Entry.RowName == ADontDropCharacter::ArmorDesignRowName && Entry.PartIndex == 1; }));
+			[](const auto& Entry) { return Entry.RowName == ADontDropCharacter::GetArmorDesignRowName(EDDArmorType::Medium) && Entry.PartIndex == 1; }));
 		TestTrue(TEXT("Colors return on the new character"), New->GetBodyColors() == Colors);
 		TestTrue(TEXT("Paint returns on the new character"), New->GetBodyPaint() == TArray<FDDPaintStroke>{ Stroke });
 
@@ -97,7 +109,7 @@ bool FDDAppearanceTravelTest::RunTest(const FString& Parameters)
 		Armor.PartIndex = 99;
 		Other->ApplyAppearanceSelections({ Armor });
 		TestTrue(TEXT("Unknown design is rejected"), Other->GetAppearanceSelections().ContainsByPredicate([](const auto& Entry)
-			{ return Entry.RowName == ADontDropCharacter::ArmorDesignRowName && Entry.PartIndex == 99; }) == false);
+			{ return Entry.RowName == ADontDropCharacter::GetArmorDesignRowName(EDDArmorType::Medium) && Entry.PartIndex == 99; }) == false);
 		auto* Hat = World->SpawnActor<ADontDropCharacter>(CharacterClass);
 		FCharacterAppearanceSelection Fedora;
 		Fedora.RowName = TEXT("Helmet");
@@ -108,6 +120,25 @@ bool FDDAppearanceTravelTest::RunTest(const FString& Parameters)
 		Armor.PartIndex = 0;
 		Hat->ApplyAppearanceSelections({ Armor });
 		TestTrue(TEXT("Default design can be chosen again"), HasDesign(*Hat, 0, ArmorRows));
+
+		// 갑옷 종류를 바꾸면 그 종류의 디자인으로 갈아입고, 다른 종류로 고른 것은 기억합니다.
+		auto* Changer = World->SpawnActor<ADontDropCharacter>(CharacterClass);
+		Changer->DispatchBeginPlay();
+		UArmorComponent* ChangerArmor = Changer->FindComponentByClass<UArmorComponent>();
+		Armor.PartIndex = 1;
+		Changer->ApplyAppearanceSelections({ Armor });
+		TestTrue(TEXT("Medium armor wears the medium design"), HasDesign(*Changer, 1, ArmorRows));
+		ChangerArmor->InitializeArmor(TEXT("Light"));
+		TestTrue(TEXT("Light armor wears the light design"), HasDesign(*Changer, 0, ArmorRows, EDDArmorType::Light));
+		ChangerArmor->InitializeArmor(TEXT("Heavy"));
+		TestTrue(TEXT("Heavy armor wears the heavy design"), HasDesign(*Changer, 0, ArmorRows, EDDArmorType::Heavy));
+		// 부서진 부위는 디자인을 다시 골라도 숨겨진 채로 남습니다.
+		ChangerArmor->ApplyDurabilityDamage(ChangerArmor->MaxDurability - ChangerArmor->HelmetBreakThreshold);
+		Changer->ApplyAppearanceSelections({ Armor });
+		TestTrue(TEXT("Broken helmet stays hidden"), !Changer->GetAppearancePartComponents()[TEXT("Helmet")].Meshes[0]->GetVisibleFlag()
+			&& Changer->GetAppearancePartComponents()[TEXT("Chest")].Meshes[0]->GetVisibleFlag());
+		ChangerArmor->InitializeArmor(TEXT("Medium"));
+		TestTrue(TEXT("Medium design is remembered"), HasDesign(*Changer, 1, ArmorRows));
 
 		// 모두 지운 상태도 그대로 이어져야 합니다.
 		New->ApplyBodyPaint({});

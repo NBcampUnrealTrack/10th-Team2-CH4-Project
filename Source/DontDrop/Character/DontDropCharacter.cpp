@@ -44,28 +44,49 @@ namespace
 	};
 	static_assert(UE_ARRAY_COUNT(BodyColorParameterNames) == DDBodyRegionCount);
 	const FName BodyPaintParameterName(TEXT("BodyPaintTexture"));
+
+	constexpr EDDArmorType DesignedArmorTypes[] = { EDDArmorType::Light, EDDArmorType::Medium, EDDArmorType::Heavy };
 }
 
-const FName ADontDropCharacter::ArmorDesignRowName(TEXT("Armor"));
+FName ADontDropCharacter::GetArmorDesignRowName(EDDArmorType Type)
+{
+	static const FName LightRow(TEXT("Armor_Light")), MediumRow(TEXT("Armor_Medium")), HeavyRow(TEXT("Armor_Heavy"));
+	switch (Type)
+	{
+	case EDDArmorType::Light: return LightRow;
+	case EDDArmorType::Medium: return MediumRow;
+	case EDDArmorType::Heavy: return HeavyRow;
+	default: return NAME_None;
+	}
+}
 
-TConstArrayView<FDDArmorDesign> ADontDropCharacter::GetArmorDesigns() const
+TConstArrayView<FDDArmorDesign> ADontDropCharacter::GetArmorDesigns(EDDArmorType Type) const
 {
 	const UDataTable* Table = GetAppearanceTable();
 	const FCharacterAppearanceRow* Row = Table
-		? Table->FindRow<FCharacterAppearanceRow>(ArmorDesignRowName, TEXT("GetArmorDesigns"), false) : nullptr;
+		? Table->FindRow<FCharacterAppearanceRow>(GetArmorDesignRowName(Type), TEXT("GetArmorDesigns"), false) : nullptr;
 	return Row ? TConstArrayView<FDDArmorDesign>(Row->ArmorDesigns) : TConstArrayView<FDDArmorDesign>();
 }
 
-const FCharacterMeshPart* ADontDropCharacter::FindAppearancePart(FName RowName, int32 PartIndex, int32 ArmorDesign) const
+const FDDArmorDesign* ADontDropCharacter::FindArmorDesign(EDDArmorType Type, int32 Index) const
+{
+	const TConstArrayView<FDDArmorDesign> Designs = GetArmorDesigns(Type);
+	return Designs.IsValidIndex(Index) ? &Designs[Index] : nullptr;
+}
+
+EDDArmorType ADontDropCharacter::GetWornArmorType() const
+{
+	return ArmorComponent ? ArmorComponent->GetArmorData().ArmorType : EDDArmorType::Unarmored;
+}
+
+const FCharacterMeshPart* ADontDropCharacter::FindAppearancePart(FName RowName, int32 PartIndex, const FDDArmorDesign* ArmorDesign) const
 {
 	const UDataTable* Table = GetAppearanceTable();
 	const FCharacterAppearanceRow* Row = Table
 		? Table->FindRow<FCharacterAppearanceRow>(RowName, TEXT("FindAppearancePart"), false) : nullptr;
 	if (!Row || !Row->MeshParts.IsValidIndex(PartIndex)) return nullptr;
 
-	const TConstArrayView<FDDArmorDesign> Designs = GetArmorDesigns();
-	const FCharacterMeshPart* DesignPart = PartIndex == 0 && Designs.IsValidIndex(ArmorDesign)
-		? Designs[ArmorDesign].Parts.Find(RowName) : nullptr;
+	const FCharacterMeshPart* DesignPart = PartIndex == 0 && ArmorDesign ? ArmorDesign->Parts.Find(RowName) : nullptr;
 	return DesignPart ? DesignPart : &Row->MeshParts[PartIndex];
 }
 
@@ -164,7 +185,8 @@ void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 
 	if (GetNetMode() != NM_DedicatedServer && !State.ArmorID.IsNone())
 	{
-		RefreshArmorColor();
+		// 갑옷을 갈아입었으면 그 종류로 골라 둔 디자인으로 바꿉니다.
+		if (AppliedArmorColorID != State.ArmorID) RefreshAppearance();
 		UpdateArmorAppearance(State.RemainingParts);
 	}
 }
@@ -424,25 +446,31 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		RequestedIndices.Add(Selection.RowName, Selection.PartIndex);
 	}
 
-	const int32* RequestedDesign = RequestedIndices.Find(ArmorDesignRowName);
-	int32 ArmorDesign = RequestedDesign ? *RequestedDesign : 0;
-	if (!GetArmorDesigns().IsValidIndex(ArmorDesign))
+	// 디자인은 갑옷 종류마다 따로 기억하고, 지금 입은 종류의 것만 메시에 씁니다.
+	const EDDArmorType WornType = GetWornArmorType();
+	const FDDArmorDesign* ArmorDesign = nullptr;
+	for (const EDDArmorType Type : DesignedArmorTypes)
 	{
-		if (bValidateRequestedSelections && RequestedDesign) return false;
-		ArmorDesign = 0;
+		const FName DesignRow = GetArmorDesignRowName(Type);
+		const int32* Requested = RequestedIndices.Find(DesignRow);
+		int32 Index = Requested ? *Requested : 0;
+		if (!FindArmorDesign(Type, Index))
+		{
+			if (bValidateRequestedSelections && Requested) return false;
+			Index = 0;
+		}
+		if (Type == WornType) ArmorDesign = FindArmorDesign(Type, Index);
+		if (!AppearanceTable->GetRowMap().Contains(DesignRow)) continue;
+		FCharacterAppearanceSelection& Applied = AppliedSelections.AddDefaulted_GetRef();
+		Applied.RowName = DesignRow;
+		Applied.PartIndex = Index;
 	}
 
 	// 모든 요청을 확인한 뒤 메시를 교체합니다.
 	TMap<FName, TArray<USkeletalMesh*>> ResolvedMeshes;
 	for (const FName RowName : RowNames)
 	{
-		if (RowName == ArmorDesignRowName)
-		{
-			FCharacterAppearanceSelection& Applied = AppliedSelections.AddDefaulted_GetRef();
-			Applied.RowName = RowName;
-			Applied.PartIndex = ArmorDesign;
-			continue;
-		}
+		if (AppliedSelections.ContainsByPredicate([RowName](const auto& Entry) { return Entry.RowName == RowName; })) continue;
 		const FCharacterAppearanceRow* Row = AppearanceTable->FindRow<FCharacterAppearanceRow>(
 			RowName, TEXT("ApplyAppearanceSelections"));
 		const int32* RequestedIndex = RequestedIndices.Find(RowName);
@@ -583,15 +611,21 @@ void ADontDropCharacter::RefreshArmorColor()
 		if (!Parts) continue;
 		for (USkeletalMeshComponent* Part : Parts->Meshes)
 		{
-			if (IsValid(Part)) ApplyArmorColor(*Part);
+			if (IsValid(Part)) ApplyArmorColor(*Part, GetWornArmorType());
 		}
 	}
 }
 
-void ADontDropCharacter::ApplyArmorColor(USkeletalMeshComponent& Part) const
+void ADontDropCharacter::ApplyArmorColor(USkeletalMeshComponent& Part, EDDArmorType Type) const
 {
 	if (!ArmorComponent || !Part.GetSkeletalMeshAsset()) return;
-	const FDDArmorRow ArmorData = ArmorComponent->GetArmorData();
+	FDDArmorRow ArmorData = ArmorComponent->GetArmorData();
+	if (ArmorData.ArmorType != Type && ArmorComponent->ArmorTable)
+	{
+		// 미리보기에서 입지 않은 종류를 볼 때는 그 종류의 색을 씁니다.
+		ArmorComponent->ArmorTable->ForeachRow<FDDArmorRow>(TEXT("ApplyArmorColor"),
+			[&ArmorData, Type](const FName&, const FDDArmorRow& Row) { if (Row.ArmorType == Type) ArmorData = Row; });
+	}
 	const auto& Slots = Part.GetSkeletalMeshAsset()->GetMaterials();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Combat/DDCombatTypes.h"
 #include "GameFramework/Actor.h"
 #include "DDAppearancePreviewActor.generated.h"
 
@@ -22,7 +23,7 @@ public:
 	ADDAppearancePreviewActor();
 
 	/** 캐릭터를 복사하고, Overrides에 있는 행만 지정한 후보로 바꿔 보여줍니다. bShowArmor를 끄면 투구를 포함한 방어구를 숨깁니다. */
-	void Build(const ADontDropCharacter& Character, const TMap<FName, int32>& Overrides, bool bShowArmor, UTextureRenderTarget2D* Target);
+	void Build(const ADontDropCharacter& Character, const TMap<FName, int32>& Overrides, EDDArmorType ArmorType, bool bShowArmor, UTextureRenderTarget2D* Target);
 	void SetBodyColors(const TArray<FColor>& Colors, UTexture* Paint);
 	/** 캐릭터를 좌우로 돌립니다. */
 	void Rotate(float Degrees);

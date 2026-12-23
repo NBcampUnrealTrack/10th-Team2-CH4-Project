@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Styling/SlateTypes.h"
 #include "CharacterAppearanceRow.h"
+#include "Combat/DDCombatTypes.h"
 #include "DDHelmetPreviewWidget.generated.h"
 
 class ADDAppearancePreviewActor;
@@ -24,13 +25,17 @@ protected:
 	int32 SelectedIndex = 0;
 	UPROPERTY(BlueprintReadOnly, Category="Appearance")
 	int32 FaceIndex = 0;
+	// 디자인을 고르는 중인 갑옷 종류. 실제로 입는 종류는 장비 창에서 정합니다.
 	UPROPERTY(BlueprintReadOnly, Category="Appearance")
-	int32 ArmorIndex = 0;
+	EDDArmorType ArmorType = EDDArmorType::Medium;
 		UFUNCTION(BlueprintCallable, Category="Appearance")
 	void SelectHelmet(int32 Index);
 	UFUNCTION(BlueprintCallable, Category="Appearance")
 	void SelectFace(int32 Index);
-	/** 방어구 디자인을 고릅니다. 능력치와는 상관없는 겉모습입니다. */
+	/** 디자인을 고를 갑옷 종류를 바꿉니다. */
+	UFUNCTION(BlueprintCallable, Category="Appearance")
+	void SelectArmorType(EDDArmorType Type);
+	/** 고르는 중인 갑옷 종류의 디자인을 고릅니다. 능력치와는 상관없는 겉모습입니다. */
 	UFUNCTION(BlueprintCallable, Category="Appearance")
 	void SelectArmor(int32 Index);
 	/** 고르는 중인 구역의 몸 색을 바꿉니다. 알파가 0이면 원래 몸 색입니다. */
@@ -67,12 +72,14 @@ private:
 	int32 PreviewedHelmet = INDEX_NONE;
 	int32 PreviewedFace = INDEX_NONE;
 	int32 PreviewedArmorDesign = INDEX_NONE;
+	EDDArmorType PreviewedArmorType = EDDArmorType::Unarmored;
 	bool bPreviewedArmor = true;
 
 	// 고르는 중인 구역별 몸 색 (EDDBodyRegion 순서, 알파 0 = 원래 색)
 	TArray<FColor> BodyColors;
 	int32 SelectedTool = 0;	// 0~3은 구역(EDDBodyRegion), 그다음은 브러시와 지우개
 	bool bShowArmor = true;
+	TMap<EDDArmorType, int32> ArmorIndices;	// 갑옷 종류별로 고른 디자인
 
 	// 몸에 직접 칠하기. 마우스 입력을 모아 두었다가 틱마다 한 번만 위치를 읽습니다.
 	enum class EPaintInput : uint8 { Begin, Move, End };
@@ -93,7 +100,8 @@ private:
 	TSharedRef<SWidget> MakePaintToolRow(const FSlateFontInfo& DetailFont);
 	TSharedRef<SWidget> MakeBodyColorSection(const FSlateFontInfo& HeadingFont, const FSlateFontInfo& DetailFont);
 
-	TConstArrayView<FDDArmorDesign> GetArmorDesigns() const;
+	TConstArrayView<FDDArmorDesign> GetArmorDesigns() const;	// 고르는 중인 종류의 디자인
+	TSharedRef<SWidget> MakeArmorTypeTabs(const FSlateFontInfo& DetailFont);
 	bool CanSelectHelmet(int32 Index) const;
 	bool CanSelectFace(int32 Index) const;
 	bool CanApplySelection() const;

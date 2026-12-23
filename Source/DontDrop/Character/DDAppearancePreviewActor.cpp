@@ -84,7 +84,7 @@ USkeletalMeshComponent* ADDAppearancePreviewActor::AddMesh(const ADontDropCharac
 	return Component;
 }
 
-void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const TMap<FName, int32>& Overrides, bool bShowArmor, UTextureRenderTarget2D* Target)
+void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const TMap<FName, int32>& Overrides, EDDArmorType ArmorType, bool bShowArmor, UTextureRenderTarget2D* Target)
 {
 	for (USkeletalMeshComponent* Component : Meshes)
 	{
@@ -103,7 +103,8 @@ void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const
 		BodyMesh->SetMaterial(Index, Source->GetMaterial(Index));
 	}
 
-	const int32 ArmorDesign = Overrides.FindRef(ADontDropCharacter::ArmorDesignRowName);
+	const FDDArmorDesign* ArmorDesign = Character.FindArmorDesign(ArmorType,
+		Overrides.FindRef(ADontDropCharacter::GetArmorDesignRowName(ArmorType)));
 	for (const auto& Entry : Character.GetAppearancePartComponents())
 	{
 		if (!bShowArmor && Character.IsArmorAppearanceRow(Entry.Key)) continue;
@@ -112,7 +113,8 @@ void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const
 		for (const USkeletalMeshComponent* Part : Entry.Value.Meshes)
 		{
 			if (!IsValid(Part)) continue;
-			bRowVisible = Part->GetVisibleFlag();
+			// 방어구는 부서졌거나 벗은 상태에서도 고르는 디자인을 볼 수 있게 합니다.
+			bRowVisible = Character.IsArmorAppearanceRow(Entry.Key) || Part->GetVisibleFlag();
 			PartMeshes.Add(Part->GetSkeletalMeshAsset());
 		}
 
@@ -134,7 +136,7 @@ void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const
 			if (!Mesh) continue;
 			USkeletalMeshComponent* Part = AddMesh(Character, Mesh);
 			Part->SetVisibility(bRowVisible);
-			if (Character.IsArmorAppearanceRow(Entry.Key)) Character.ApplyArmorColor(*Part);
+			if (Character.IsArmorAppearanceRow(Entry.Key)) Character.ApplyArmorColor(*Part, ArmorType);
 		}
 	}
 

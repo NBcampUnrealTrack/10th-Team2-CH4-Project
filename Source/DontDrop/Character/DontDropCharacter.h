@@ -205,13 +205,16 @@ public:
 	// 커스터마이징 미리보기에서 현재 외형을 복사할 때 씁니다.
 	const TMap<FName, FCharacterAppearanceComponents>& GetAppearancePartComponents() const { return AppearancePartComponents; }
 	const UDataTable* GetAppearanceTable() const { return DefaultAppearanceRow.DataTable; }
-	/** 고른 방어구 디자인을 저장하는 외형 행 이름 */
-	static const FName ArmorDesignRowName;
-	TConstArrayView<FDDArmorDesign> GetArmorDesigns() const;
+	/** 갑옷 종류마다 고른 디자인을 저장하는 외형 행 이름. 무방비는 NAME_None입니다. */
+	static FName GetArmorDesignRowName(EDDArmorType Type);
+	TConstArrayView<FDDArmorDesign> GetArmorDesigns(EDDArmorType Type) const;
+	const FDDArmorDesign* FindArmorDesign(EDDArmorType Type, int32 Index) const;
 	/** 외형 행에서 입힐 파츠를 찾습니다. 첫 번째 파츠는 방어구 디자인에 따라 바뀝니다. */
-	const FCharacterMeshPart* FindAppearancePart(FName RowName, int32 PartIndex, int32 ArmorDesign) const;
+	const FCharacterMeshPart* FindAppearancePart(FName RowName, int32 PartIndex, const FDDArmorDesign* ArmorDesign) const;
+	/** 지금 입은 갑옷 종류 */
+	EDDArmorType GetWornArmorType() const;
 	bool IsArmorAppearanceRow(FName RowName) const { return ArmorAppearanceParts.Contains(RowName); }
-	void ApplyArmorColor(USkeletalMeshComponent& Part) const;
+	void ApplyArmorColor(USkeletalMeshComponent& Part, EDDArmorType Type) const;
 
 protected:
 

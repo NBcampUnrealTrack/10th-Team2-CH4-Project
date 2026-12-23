@@ -28,6 +28,11 @@ namespace
 	const TCHAR* const FaceLabels[] = { TEXT("기본 표정"), TEXT("웃음"), TEXT("윙크"), TEXT("화남") };
 	const TCHAR* const HelmetLabels[] = { TEXT("기본 투구"), TEXT("중절모"), TEXT("왕관") };
 
+	const TPair<EDDArmorType, const TCHAR*> ArmorTypes[] =
+	{
+		{ EDDArmorType::Light, TEXT("경갑") }, { EDDArmorType::Medium, TEXT("중형") }, { EDDArmorType::Heavy, TEXT("중갑") }
+	};
+
 	// EDDBodyRegion 순서와 같아야 합니다.
 	const TCHAR* const RegionLabels[] = { TEXT("머리"), TEXT("몸통"), TEXT("팔"), TEXT("다리") };
 	static_assert(UE_ARRAY_COUNT(RegionLabels) == DDBodyRegionCount);
@@ -177,14 +182,42 @@ void UDDHelmetPreviewWidget::SelectFace(int32 Index)
 TConstArrayView<FDDArmorDesign> UDDHelmetPreviewWidget::GetArmorDesigns() const
 {
 	const auto* Character = Cast<ADontDropCharacter>(GetOwningPlayerPawn());
-	return Character ? Character->GetArmorDesigns() : TConstArrayView<FDDArmorDesign>();
+	return Character ? Character->GetArmorDesigns(ArmorType) : TConstArrayView<FDDArmorDesign>();
 }
 
 void UDDHelmetPreviewWidget::SelectArmor(int32 Index)
 {
 	if (!GetArmorDesigns().IsValidIndex(Index)) return;
-	ArmorIndex = Index;
+	ArmorIndices.Add(ArmorType, Index);
 	bShowArmor = true;
+}
+
+void UDDHelmetPreviewWidget::SelectArmorType(EDDArmorType Type)
+{
+	if (Type == EDDArmorType::Unarmored) return;
+	ArmorType = Type;
+	bShowArmor = true;
+}
+
+TSharedRef<SWidget> UDDHelmetPreviewWidget::MakeArmorTypeTabs(const FSlateFontInfo& DetailFont)
+{
+	const UDDUIStyle* Style = UDDUIStyle::Get();
+	const TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
+	for (const auto& Entry : ArmorTypes)
+	{
+		const EDDArmorType Type = Entry.Key;
+		Tabs->AddSlot().AutoWidth().Padding(4.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SButton).ButtonStyle(&AppearanceButtonStyle).HAlign(HAlign_Center).ContentPadding(FMargin(14.f, 4.f))
+			.ButtonColorAndOpacity_Lambda([this, Style, Type]() -> FSlateColor { return ArmorType == Type ? Style->Highlight : Style->PanelRaised; })
+			.OnClicked_Lambda([this, Type] { SelectArmorType(Type); return FReply::Handled(); })
+			[
+				SNew(STextBlock).Text(FText::FromString(Entry.Value)).Font(DetailFont)
+				.ColorAndOpacity_Lambda([this, Style, Type]() -> FSlateColor { return ArmorType == Type ? Style->Background : Style->TextMain; })
+			]
+		];
+	}
+	return Tabs;
 }
 
 void UDDHelmetPreviewWidget::SelectBodyColor(EDDBodyRegion Region, FColor Color)
@@ -315,7 +348,9 @@ void UDDHelmetPreviewWidget::ReadAppearanceSelection()
 {
 	SelectedIndex = 0;
 	FaceIndex = 0;
-	ArmorIndex = 0;
+	ArmorType = EDDArmorType::Medium;
+	ArmorIndices.Reset();
+	for (const auto& Entry : ArmorTypes) ArmorIndices.Add(Entry.Key, 0);
 	bShowArmor = true;
 	BodyColors.Init(FColor(0, 0, 0, 0), DDBodyRegionCount);
 	PaintInputs.Reset();
@@ -325,10 +360,15 @@ void UDDHelmetPreviewWidget::ReadAppearanceSelection()
 	{
 		if (Character->GetBodyColors().Num() == DDBodyRegionCount) BodyColors = Character->GetBodyColors();
 		PaintCanvas->SetStrokes(Character->GetBodyPaint());
+		if (Character->GetWornArmorType() != EDDArmorType::Unarmored) ArmorType = Character->GetWornArmorType();
 		for (const auto& Choice : Character->GetAppearanceSelections())
 		{
 			if (Choice.RowName == FaceRow && Character->CanSelectFace(Choice.PartIndex)) FaceIndex = Choice.PartIndex;
-			if (Choice.RowName == ADontDropCharacter::ArmorDesignRowName && GetArmorDesigns().IsValidIndex(Choice.PartIndex)) ArmorIndex = Choice.PartIndex;
+			for (const auto& Entry : ArmorTypes)
+			{
+				if (Choice.RowName == ADontDropCharacter::GetArmorDesignRowName(Entry.Key) && Character->FindArmorDesign(Entry.Key, Choice.PartIndex))
+					ArmorIndices.Add(Entry.Key, Choice.PartIndex);
+			}
 			if (Choice.RowName == HelmetRow && Character->CanSelectHelmet(Choice.PartIndex)) SelectedIndex = Choice.PartIndex;
 		}
 	}
@@ -362,14 +402,17 @@ void UDDHelmetPreviewWidget::UpdateCharacterPreview()
 		PreviewedCharacter.Reset();
 		if (!PreviewActor) return;
 	}
+	const int32 ArmorIndex = ArmorIndices.FindRef(ArmorType);
 	if (PreviewedCharacter.Get() != Character || PreviewedHelmet != SelectedIndex || PreviewedFace != FaceIndex
-		|| PreviewedArmorDesign != ArmorIndex || bPreviewedArmor != bShowArmor)
+		|| PreviewedArmorDesign != ArmorIndex || PreviewedArmorType != ArmorType || bPreviewedArmor != bShowArmor)
 	{
-		PreviewActor->Build(*Character, { { HelmetRow, SelectedIndex }, { FaceRow, FaceIndex }, { ADontDropCharacter::ArmorDesignRowName, ArmorIndex } }, bShowArmor, PreviewTarget);
+		PreviewActor->Build(*Character, { { HelmetRow, SelectedIndex }, { FaceRow, FaceIndex }, { ADontDropCharacter::GetArmorDesignRowName(ArmorType), ArmorIndex } },
+			ArmorType, bShowArmor, PreviewTarget);
 		PreviewedCharacter = Character;
 		PreviewedHelmet = SelectedIndex;
 		PreviewedFace = FaceIndex;
 		PreviewedArmorDesign = ArmorIndex;
+		PreviewedArmorType = ArmorType;
 		bPreviewedArmor = bShowArmor;
 	}
 	ProcessPaintInputs();
@@ -391,7 +434,10 @@ void UDDHelmetPreviewWidget::ApplySelection()
 	};
 	SetChoice(HelmetRow, SelectedIndex);
 	SetChoice(FaceRow, FaceIndex);
-	if (GetArmorDesigns().IsValidIndex(ArmorIndex)) SetChoice(ADontDropCharacter::ArmorDesignRowName, ArmorIndex);
+	for (const auto& Entry : ArmorIndices)
+	{
+		if (Character->FindArmorDesign(Entry.Key, Entry.Value)) SetChoice(ADontDropCharacter::GetArmorDesignRowName(Entry.Key), Entry.Value);
+	}
 	Character->ApplyAppearanceSelections(Choices);
 	Character->ApplyBodyColors(BodyColors);
 	if (PaintCanvas) Character->ApplyBodyPaint(PaintCanvas->GetStrokes());
@@ -545,21 +591,28 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 	struct FChoiceRow
 	{
 		FText Heading;
-		int32* Index;
+		TFunction<int32*()> Index;
 		TFunction<int32()> Count;
 		TFunction<FText(int32)> Label;
 		TFunction<bool(int32)> CanSelect;
 		TFunction<FText(int32)> LockReason;
 		bool bShowArmor;	// 모자는 방어구와 함께 숨겨지므로 고르면 다시 보여줍니다.
+		TSharedRef<SWidget> HeadingExtra = SNullWidget::NullWidget;
+		TFunction<FText()> Note = [] { return FText::GetEmpty(); };
 	};
 	const auto AddChoiceRow = [&](const FChoiceRow& Choice)
 	{
 		Body->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 8.f)
 		[
-			SNew(STextBlock).Text(Choice.Heading).Font(HeadingFont).ColorAndOpacity(Style->TextMain)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text(Choice.Heading).Font(HeadingFont).ColorAndOpacity(Style->TextMain)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Choice.HeadingExtra]
 		];
 
-		const auto CanSelectCurrent = [Choice] { return Choice.CanSelect(*Choice.Index); };
+		const auto CanSelectCurrent = [Choice] { return Choice.CanSelect(*Choice.Index()); };
 		const auto MakeStepButton = [&](const TCHAR* Arrow, int32 Direction) -> TSharedRef<SWidget>
 		{
 			return SNew(SBox).WidthOverride(52.f)
@@ -572,7 +625,8 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 				.OnClicked_Lambda([this, Choice, Direction]
 				{
 					const int32 Count = Choice.Count();
-					if (Count > 0) *Choice.Index = (*Choice.Index + Direction + Count) % Count;
+					int32& Index = *Choice.Index();
+					if (Count > 0) Index = (Index + Direction + Count) % Count;
 					if (Choice.bShowArmor) bShowArmor = true;
 					return FReply::Handled();
 				})
@@ -602,7 +656,7 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 					[
 						SNew(STextBlock).Font(ChoiceFont)
-						.Text_Lambda([Choice] { return Choice.Label(*Choice.Index); })
+						.Text_Lambda([Choice] { return Choice.Label(*Choice.Index()); })
 						.ColorAndOpacity_Lambda([Style, CanSelectCurrent]() -> FSlateColor
 						{
 							return CanSelectCurrent() ? Style->Background : Style->DisabledText;
@@ -613,10 +667,10 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 						SNew(STextBlock).Font(DetailFont)
 						.Text_Lambda([Choice, CanSelectCurrent]
 						{
-							const FText Position = FText::Format(NSLOCTEXT("DDHelmet", "ChoicePosition", "{0} / {1}"),
-								*Choice.Index + 1, Choice.Count());
+							const FText Position = FText::Format(NSLOCTEXT("DDHelmet", "ChoicePosition", "{0} / {1}{2}"),
+								*Choice.Index() + 1, Choice.Count(), Choice.Note());
 							return CanSelectCurrent() ? Position : FText::Format(
-								NSLOCTEXT("DDHelmet", "LockedChoice", "{0}  ·  {1}"), Position, Choice.LockReason(*Choice.Index));
+								NSLOCTEXT("DDHelmet", "LockedChoice", "{0}  ·  {1}"), Position, Choice.LockReason(*Choice.Index()));
 						})
 						.ColorAndOpacity_Lambda([Style, CanSelectCurrent]() -> FSlateColor
 						{
@@ -634,16 +688,22 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 		return [Labels](int32 Index) { return Labels.IsValidIndex(Index) ? FText::FromString(Labels[Index]) : FText::GetEmpty(); };
 	};
 
-	AddChoiceRow({ NSLOCTEXT("DDHelmet", "ArmorHeading", "방어구"), &ArmorIndex,
+	AddChoiceRow({ NSLOCTEXT("DDHelmet", "ArmorHeading", "방어구"), [this] { return &ArmorIndices.FindOrAdd(ArmorType); },
 		[this] { return GetArmorDesigns().Num(); },
 		[this](int32 Index) { return GetArmorDesigns().IsValidIndex(Index) ? GetArmorDesigns()[Index].DisplayName : FText::GetEmpty(); },
 		[this](int32 Index) { return GetArmorDesigns().IsValidIndex(Index); },
-		[](int32) { return NSLOCTEXT("DDHelmet", "NoArmorDesign", "고를 수 없음"); }, true });
-	AddChoiceRow({ NSLOCTEXT("DDHelmet", "HeadwearHeading", "모자"), &SelectedIndex,
+		[](int32) { return NSLOCTEXT("DDHelmet", "NoArmorDesign", "고를 수 없음"); }, true, MakeArmorTypeTabs(DetailFont),
+		[this]
+		{
+			const auto* Character = Cast<ADontDropCharacter>(GetOwningPlayerPawn());
+			return Character && Character->GetWornArmorType() == ArmorType
+				? NSLOCTEXT("DDHelmet", "WornArmorType", "  ·  착용 중인 종류") : FText::GetEmpty();
+		} });
+	AddChoiceRow({ NSLOCTEXT("DDHelmet", "HeadwearHeading", "모자"), [this] { return &SelectedIndex; },
 		[] { return UE_ARRAY_COUNT(HelmetLabels); }, LabelOf(MakeArrayView(HelmetLabels)),
 		[this](int32 Index) { return CanSelectHelmet(Index); },
 		[](int32 Index) { return FText::Format(NSLOCTEXT("DDHelmet", "LockedByWins", "잠김: 누적 {0}승 필요"), UDDUnlockSubsystem::GetRequiredHelmetWins(Index)); }, true });
-	AddChoiceRow({ NSLOCTEXT("DDHelmet", "FaceHeading", "표정"), &FaceIndex,
+	AddChoiceRow({ NSLOCTEXT("DDHelmet", "FaceHeading", "표정"), [this] { return &FaceIndex; },
 		[] { return UE_ARRAY_COUNT(FaceLabels); }, LabelOf(MakeArrayView(FaceLabels)),
 		[this](int32 Index) { return CanSelectFace(Index); },
 		[](int32 Index) { return FText::Format(NSLOCTEXT("DDHelmet", "LockedByKills", "잠김: 누적 {0}킬 필요"), UDDUnlockSubsystem::GetRequiredFaceKills(Index)); }, false });

@@ -50,7 +50,7 @@ struct FCharacterAppearanceRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     TArray<FCharacterMeshPart> MeshParts;
 
-    // Armor 행에서만 씁니다. 이 행은 메시를 직접 붙이지 않고 다른 행의 기본 메시를 바꿉니다.
+    // 갑옷 종류별 행(Armor_Light, Armor_Medium, Armor_Heavy)에서만 씁니다. 이 행은 메시를 직접 붙이지 않고 다른 행의 기본 메시를 바꿉니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FDDArmorDesign> ArmorDesigns;
 };
