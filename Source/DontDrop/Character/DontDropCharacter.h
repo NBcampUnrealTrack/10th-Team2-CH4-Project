@@ -9,6 +9,7 @@
 #include "Character/PlayerDataRow.h"
 #include "Character/PlayerMovementTuningRow.h"
 #include "Character/CharacterAppearanceRow.h"
+#include "Character/DDBodyPaint.h"
 
 #include "Combat/ArmorComponent.h"
 #include "Combat/CombatEquipmentInterface.h"
@@ -115,6 +116,27 @@ private:
         bool bValidateRequestedSelections, TArray<FCharacterAppearanceSelection>& AppliedSelections);
     UFUNCTION(Server, Reliable)
     void ServerApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
+
+	// 구역별 몸 색. EDDBodyRegion 순서이며, 알파가 0이면 원래 몸 색입니다. 비어 있으면 전부 원래 색입니다.
+	UPROPERTY(ReplicatedUsing=OnRep_BodyColors)
+	TArray<FColor> BodyColors;
+	UFUNCTION()
+	void OnRep_BodyColors();
+	UFUNCTION(Server, Reliable)
+	void ServerApplyBodyColors(const TArray<FColor>& Colors);
+	UPROPERTY(ReplicatedUsing=OnRep_BodyPaint)
+	FDDBodyPaintData BodyPaintData;
+	UFUNCTION()
+	void OnRep_BodyPaint();
+	UFUNCTION(Server, Reliable)
+	void ServerApplyBodyPaint(const FDDBodyPaintData& Paint);
+	UPROPERTY(Transient)
+	TObjectPtr<UDDBodyPaintCanvas> BodyPaint;
+
+	// 맵을 옮겨 새로 만들어진 캐릭터에도 같은 외형을 입히기 위해 서버에 보관합니다.
+	void SaveAppearance() const;
+	void RestoreAppearance();
+	TWeakObjectPtr<APlayerState> AppearanceOwner;
     UFUNCTION()
     void HandleBlockMovementChanged(bool bBlocking);
     void HandleChargeMovementChanged();
@@ -163,11 +185,22 @@ public:
     bool GetLastHitInfo(APlayerState*& OutAttacker, double& OutServerHitTime) const;
     virtual bool InitializeCombatEquipment_Implementation(FName WeaponID, FName ArmorID) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void PossessedBy(AController* NewController) override;
     UFUNCTION(BlueprintCallable, Category="Appearance")
     void ApplyAppearanceSelections(const TArray<FCharacterAppearanceSelection>& Selections);
     bool CanSelectHelmet(int32 Index) const;
     bool CanSelectFace(int32 Index) const;
 	const TArray<FCharacterAppearanceSelection>& GetAppearanceSelections() const { return AppearanceSelections; }	
+
+	/** 구역별 몸 색을 적용합니다. EDDBodyRegion 순서로 DDBodyRegionCount개를 넘겨야 합니다. */
+	UFUNCTION(BlueprintCallable, Category="Appearance")
+	void ApplyBodyColors(const TArray<FColor>& Colors);
+	const TArray<FColor>& GetBodyColors() const { return BodyColors; }
+	/** 몸에 직접 칠한 획을 적용합니다. 서버를 거쳐 모든 플레이어에게 보입니다. */
+	void ApplyBodyPaint(const TArray<FDDPaintStroke>& Strokes);
+	const TArray<FDDPaintStroke>& GetBodyPaint() const { return BodyPaintData.Strokes; }
+	/** 몸 메시의 머티리얼에 구역 색과 칠을 넣습니다. 미리보기 캐릭터도 같은 함수를 씁니다. Paint가 없으면 칠하지 않은 상태입니다. */
+	static void SetBodyMeshColors(USkeletalMeshComponent& Body, const TArray<FColor>& Colors, UTexture* Paint = nullptr);
 
 	// 커스터마이징 미리보기에서 현재 외형을 복사할 때 씁니다.
 	const TMap<FName, FCharacterAppearanceComponents>& GetAppearancePartComponents() const { return AppearancePartComponents; }

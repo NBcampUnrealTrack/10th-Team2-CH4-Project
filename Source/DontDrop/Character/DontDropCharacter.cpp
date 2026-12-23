@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DontDropCharacter.h"
+#include "DDAppearanceSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/PlayerState.h"
 #include "System/DDPlayerSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/LocalPlayer.h"
@@ -25,12 +28,22 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
 	// 방어구 색을 바꿀 슬롯을 찾는 이름입니다.
 	const FName ArmorShellMaterialName(TEXT("M_DD_Shell"));
 	const FName ArmorTintParameterName(TEXT("ArmorTint"));
+
+	// EDDBodyRegion 순서와 같아야 합니다.
+	const FName BodyColorParameterNames[] =
+	{
+		TEXT("BodyColor_Head"), TEXT("BodyColor_Torso"), TEXT("BodyColor_Arms"), TEXT("BodyColor_Legs")
+	};
+	static_assert(UE_ARRAY_COUNT(BodyColorParameterNames) == DDBodyRegionCount);
+	const FName BodyPaintParameterName(TEXT("BodyPaintTexture"));
 }
 
 void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
@@ -100,6 +113,8 @@ void ADontDropCharacter::BeginPlay()
 
 	ApplyCharacterData();
     RefreshAppearance();
+	if (!BodyPaint) OnRep_BodyPaint();	// 서버에서 BeginPlay 전에 복원한 칠을 그립니다.
+	OnRep_BodyColors();
     if (CombatComponent)
     {
         CombatComponent->OnBlockStateChanged.AddUniqueDynamic(this, &ADontDropCharacter::HandleBlockMovementChanged);
@@ -135,6 +150,8 @@ void ADontDropCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ADontDropCharacter, AppearanceSelections);
+	DOREPLIFETIME(ADontDropCharacter, BodyColors);
+	DOREPLIFETIME(ADontDropCharacter, BodyPaintData);
 }
 
 void ADontDropCharacter::RefreshAppearance()
@@ -194,6 +211,7 @@ void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppear
     if (UpdateAppearanceMeshes(Selections, true, Applied))
     {
         AppearanceSelections = MoveTemp(Applied);
+        SaveAppearance();
         ForceNetUpdate();
     }
 }
@@ -202,6 +220,147 @@ void ADontDropCharacter::ServerApplyAppearanceSelections_Implementation(const TA
 {
     ApplyAppearanceSelections(Selections);
 }
+
+void ADontDropCharacter::ApplyBodyColors(const TArray<FColor>& Colors)
+{
+	if (Colors.Num() != DDBodyRegionCount) return;
+	if (!HasAuthority())
+	{
+		if (IsLocallyControlled()) ServerApplyBodyColors(Colors);
+		return;
+	}
+
+	BodyColors = Colors;
+	for (FColor& Color : BodyColors)
+	{
+		// 알파는 색을 골랐는지만 나타냅니다. 반투명한 값이 섞이지 않게 정리합니다.
+		Color = Color.A > 0 ? FColor(Color.R, Color.G, Color.B, 255) : FColor(0, 0, 0, 0);
+	}
+	OnRep_BodyColors();
+	SaveAppearance();
+	ForceNetUpdate();
+}
+
+void ADontDropCharacter::ServerApplyBodyColors_Implementation(const TArray<FColor>& Colors)
+{
+	ApplyBodyColors(Colors);
+}
+
+void ADontDropCharacter::OnRep_BodyColors()
+{
+	if (GetNetMode() != NM_DedicatedServer && GetMesh())
+	{
+		SetBodyMeshColors(*GetMesh(), BodyColors, BodyPaint ? BodyPaint->GetTexture() : nullptr);
+	}
+}
+
+void ADontDropCharacter::ApplyBodyPaint(const TArray<FDDPaintStroke>& Strokes)
+{
+	FDDBodyPaintData Paint;
+	Paint.Strokes = UDDBodyPaintCanvas::LimitStrokes(Strokes);
+	if (!HasAuthority())
+	{
+		if (IsLocallyControlled()) ServerApplyBodyPaint(Paint);
+		return;
+	}
+	if (Paint == BodyPaintData) return;
+
+	BodyPaintData = MoveTemp(Paint);
+	OnRep_BodyPaint();
+	SaveAppearance();
+	ForceNetUpdate();
+}
+
+void ADontDropCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	RestoreAppearance();
+}
+
+void ADontDropCharacter::SaveAppearance() const
+{
+	UDDAppearanceSubsystem* Store = UGameInstance::GetSubsystem<UDDAppearanceSubsystem>(GetGameInstance());
+	if (Store) Store->Save(GetPlayerState(), { AppearanceSelections, BodyColors, BodyPaintData });
+}
+
+void ADontDropCharacter::RestoreAppearance()
+{
+	// 같은 플레이어가 같은 캐릭터를 다시 맡을 때는 이미 입고 있으므로 건드리지 않습니다.
+	if (!GetPlayerState() || AppearanceOwner == GetPlayerState()) return;
+	AppearanceOwner = GetPlayerState();
+
+	const UDDAppearanceSubsystem* Store = UGameInstance::GetSubsystem<UDDAppearanceSubsystem>(GetGameInstance());
+	const FDDSavedAppearance* Saved = Store ? Store->Find(GetPlayerState()) : nullptr;
+	if (!Saved) return;
+
+	// 처음 고를 때 이미 검사한 값입니다. BeginPlay 전이면 BeginPlay가 입힙니다.
+	AppearanceSelections = Saved->Selections;
+	BodyColors = Saved->BodyColors;
+	BodyPaintData = Saved->BodyPaint;
+	if (HasActorBegunPlay())
+	{
+		RefreshAppearance();
+		OnRep_BodyPaint();
+		OnRep_BodyColors();
+	}
+	ForceNetUpdate();
+}
+
+void ADontDropCharacter::ServerApplyBodyPaint_Implementation(const FDDBodyPaintData& Paint)
+{
+	ApplyBodyPaint(Paint.Strokes);
+}
+
+void ADontDropCharacter::OnRep_BodyPaint()
+{
+	if (GetNetMode() == NM_DedicatedServer || (!BodyPaint && BodyPaintData.Strokes.IsEmpty())) return;
+	if (!BodyPaint) BodyPaint = NewObject<UDDBodyPaintCanvas>(this);
+	BodyPaint->SetStrokes(BodyPaintData.Strokes, true);
+	OnRep_BodyColors();
+}
+
+void ADontDropCharacter::SetBodyMeshColors(USkeletalMeshComponent& Body, const TArray<FColor>& Colors, UTexture* Paint)
+{
+	const bool bPainted = Paint || Colors.ContainsByPredicate([](const FColor& Color) { return Color.A > 0; });
+	for (int32 Index = 0; Index < Body.GetNumMaterials(); ++Index)
+	{
+		UMaterialInterface* Material = Body.GetMaterial(Index);
+		FLinearColor Unused;
+		if (!Material || !Material->GetVectorParameterValue(FHashedMaterialParameterInfo(BodyColorParameterNames[0]), Unused))
+			continue;
+
+		UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material);
+		// 다른 캐릭터의 인스턴스를 물려받았다면 함께 바뀌지 않도록 새로 만듭니다.
+		if (!Dynamic || Dynamic->GetOuter() != &Body)
+		{
+			if (!Dynamic && !bPainted) continue;
+			Dynamic = UMaterialInstanceDynamic::Create(Dynamic ? Dynamic->Parent.Get() : Material, &Body);
+			Body.SetMaterial(Index, Dynamic);
+		}
+		for (int32 Region = 0; Region < DDBodyRegionCount; ++Region)
+		{
+			const FColor Color = Colors.IsValidIndex(Region) ? Colors[Region] : FColor(0, 0, 0, 0);
+			Dynamic->SetVectorParameterValue(BodyColorParameterNames[Region], FLinearColor(Color));
+		}
+		UTexture* PaintTexture = Paint;
+		if (!PaintTexture) Dynamic->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(BodyPaintParameterName), PaintTexture);
+		Dynamic->SetTextureParameterValue(BodyPaintParameterName, PaintTexture);
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs GBodyColorCommand(TEXT("DD.BodyColor"),
+	TEXT("Set the local character's body colors: DD.BodyColor <head> <torso> <arms> <legs> (RRGGBB or 'none')."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		ADontDropCharacter* Character = PC ? Cast<ADontDropCharacter>(PC->GetPawn()) : nullptr;
+		if (!Character || Args.Num() != DDBodyRegionCount) return;
+		TArray<FColor> Colors;
+		for (const FString& Arg : Args) Colors.Add(Arg == TEXT("none") ? FColor(0, 0, 0, 0) : FColor::FromHex(Arg));
+		Character->ApplyBodyColors(Colors);
+	}));
+#endif
 
 void ADontDropCharacter::HandleBlockMovementChanged(bool bBlocking)
 {

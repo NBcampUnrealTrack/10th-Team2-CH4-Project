@@ -7,6 +7,19 @@
 #include "CharacterMeshPart.h"
 #include "CharacterAppearanceRow.generated.h"
 
+// 몸에서 따로 색을 고를 수 있는 구역. M_DD_Body의 BodyColor_* 파라미터와 짝을 이룹니다.
+UENUM(BlueprintType)
+enum class EDDBodyRegion : uint8
+{
+	Head,
+	Torso,
+	Arms,
+	Legs,
+	Count UMETA(Hidden)
+};
+
+inline constexpr int32 DDBodyRegionCount = static_cast<int32>(EDDBodyRegion::Count);
+
 // 기본 캐릭터 외형
 USTRUCT(BlueprintType)
 struct FCharacterAppearanceRow : public FTableRowBase
