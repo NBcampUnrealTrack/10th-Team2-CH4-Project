@@ -25,6 +25,7 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Lobby")
     int32 MinParticipantsToStart = 2;   // 서준님 PrepareMatchFromLobby 최소 인원과 맞춤
 
+    virtual void Tick(float DeltaSeconds) override;
     virtual void Logout(AController* Exiting) override;
     virtual void PostLogin(APlayerController* NewPlayer) override;
 

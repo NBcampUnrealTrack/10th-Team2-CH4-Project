@@ -4,6 +4,9 @@
 #include "Combat/CombatEquipmentInterface.h"
 #include "Engine/World.h"
 #include "Engine/DataTable.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/Pawn.h"
 #include "System/DDGameInstance.h"
 #include "System/DDLobbyGameState.h"
@@ -65,6 +68,8 @@ void ADDLobbyGameMode::HandleStartingNewPlayer_Implementation(APlayerController*
 
 ADDLobbyGameMode::ADDLobbyGameMode()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = true;
     bUseSeamlessTravel = true;
     PlayerControllerClass = ADontDropPlayerController::StaticClass();
     static ConstructorHelpers::FObjectFinder<UDataTable> Weapons(TEXT("/Game/CombatData/DT_Weaponss.DT_Weaponss"));
@@ -75,6 +80,42 @@ ADDLobbyGameMode::ADDLobbyGameMode()
     PlayerStateClass = ADDLobbyPlayerState::StaticClass();
 	static ConstructorHelpers::FClassFinder<APawn> Character(TEXT("/Game/Characters/Blueprint/BP_DontDropCharacter"));
 	if (Character.Succeeded()) LobbyCharacterClass = Character.Class;
+}
+
+void ADDLobbyGameMode::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (bIsTraveling) return;
+
+    for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APlayerController* PC = It->Get();
+        ACharacter* Character = IsValid(PC) ? PC->GetCharacter() : nullptr;
+        if (!IsValid(Character)) continue;
+
+        const double Z = Character->GetActorLocation().Z;
+        if (Z > -1000.0 && Z < 5000.0) continue;
+
+        // L_Lobby's central PlayerStart, then nearby spots if the center is occupied.
+        const FVector Center(0.0, 0.0, 437.0);
+        const double Spacing = 2.0 * Character->GetCapsuleComponent()->GetScaledCapsuleRadius() + 10.0;
+        static const FIntPoint Offsets[] = {
+            {0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {-1, 1}, {1, -1}, {-1, -1}
+        };
+        for (const FIntPoint& Offset : Offsets)
+        {
+            const FVector Target = Center + FVector(Offset.X * Spacing, Offset.Y * Spacing, 0.0);
+            if (Character->TeleportTo(Target, Character->GetActorRotation()))
+            {
+                UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+                Movement->StopMovementImmediately();
+                Movement->ClearAccumulatedForces();
+                Character->ForceNetUpdate();
+                break;
+            }
+        }
+    }
 }
 
 UClass* ADDLobbyGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
