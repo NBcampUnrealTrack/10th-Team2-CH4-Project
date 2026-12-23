@@ -103,7 +103,7 @@ void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const
 		BodyMesh->SetMaterial(Index, Source->GetMaterial(Index));
 	}
 
-	const UDataTable* Table = Character.GetAppearanceTable();
+	const int32 ArmorDesign = Overrides.FindRef(ADontDropCharacter::ArmorDesignRowName);
 	for (const auto& Entry : Character.GetAppearancePartComponents())
 	{
 		if (!bShowArmor && Character.IsArmorAppearanceRow(Entry.Key)) continue;
@@ -117,13 +117,13 @@ void ADDAppearancePreviewActor::Build(const ADontDropCharacter& Character, const
 		}
 
 		const int32* Choice = Overrides.Find(Entry.Key);
-		const FCharacterAppearanceRow* Row = Choice && Table
-			? Table->FindRow<FCharacterAppearanceRow>(Entry.Key, TEXT("AppearancePreview")) : nullptr;
-		if (Row && Row->MeshParts.IsValidIndex(*Choice))
+		const FCharacterMeshPart* ChosenPart = Choice || Character.IsArmorAppearanceRow(Entry.Key)
+			? Character.FindAppearancePart(Entry.Key, Choice ? *Choice : 0, ArmorDesign) : nullptr;
+		if (ChosenPart)
 		{
 			PartMeshes.Reset();
-			PartMeshes.Add(Row->MeshParts[*Choice].SkeletalMesh.LoadSynchronous());
-			for (const TSoftObjectPtr<USkeletalMesh>& Mesh : Row->MeshParts[*Choice].AdditionalMeshes)
+			PartMeshes.Add(ChosenPart->SkeletalMesh.LoadSynchronous());
+			for (const TSoftObjectPtr<USkeletalMesh>& Mesh : ChosenPart->AdditionalMeshes)
 			{
 				PartMeshes.Add(Mesh.LoadSynchronous());
 			}

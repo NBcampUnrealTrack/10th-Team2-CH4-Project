@@ -24,10 +24,15 @@ protected:
 	int32 SelectedIndex = 0;
 	UPROPERTY(BlueprintReadOnly, Category="Appearance")
 	int32 FaceIndex = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Appearance")
+	int32 ArmorIndex = 0;
 		UFUNCTION(BlueprintCallable, Category="Appearance")
 	void SelectHelmet(int32 Index);
 	UFUNCTION(BlueprintCallable, Category="Appearance")
 	void SelectFace(int32 Index);
+	/** 방어구 디자인을 고릅니다. 능력치와는 상관없는 겉모습입니다. */
+	UFUNCTION(BlueprintCallable, Category="Appearance")
+	void SelectArmor(int32 Index);
 	/** 고르는 중인 구역의 몸 색을 바꿉니다. 알파가 0이면 원래 몸 색입니다. */
 	UFUNCTION(BlueprintCallable, Category="Appearance")
 	void SelectBodyColor(EDDBodyRegion Region, FColor Color);
@@ -61,6 +66,7 @@ private:
 	TWeakObjectPtr<ADontDropCharacter> PreviewedCharacter;
 	int32 PreviewedHelmet = INDEX_NONE;
 	int32 PreviewedFace = INDEX_NONE;
+	int32 PreviewedArmorDesign = INDEX_NONE;
 	bool bPreviewedArmor = true;
 
 	// 고르는 중인 구역별 몸 색 (EDDBodyRegion 순서, 알파 0 = 원래 색)
@@ -87,6 +93,7 @@ private:
 	TSharedRef<SWidget> MakePaintToolRow(const FSlateFontInfo& DetailFont);
 	TSharedRef<SWidget> MakeBodyColorSection(const FSlateFontInfo& HeadingFont, const FSlateFontInfo& DetailFont);
 
+	TConstArrayView<FDDArmorDesign> GetArmorDesigns() const;
 	bool CanSelectHelmet(int32 Index) const;
 	bool CanSelectFace(int32 Index) const;
 	bool CanApplySelection() const;

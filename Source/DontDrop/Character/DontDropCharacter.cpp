@@ -46,6 +46,29 @@ namespace
 	const FName BodyPaintParameterName(TEXT("BodyPaintTexture"));
 }
 
+const FName ADontDropCharacter::ArmorDesignRowName(TEXT("Armor"));
+
+TConstArrayView<FDDArmorDesign> ADontDropCharacter::GetArmorDesigns() const
+{
+	const UDataTable* Table = GetAppearanceTable();
+	const FCharacterAppearanceRow* Row = Table
+		? Table->FindRow<FCharacterAppearanceRow>(ArmorDesignRowName, TEXT("GetArmorDesigns"), false) : nullptr;
+	return Row ? TConstArrayView<FDDArmorDesign>(Row->ArmorDesigns) : TConstArrayView<FDDArmorDesign>();
+}
+
+const FCharacterMeshPart* ADontDropCharacter::FindAppearancePart(FName RowName, int32 PartIndex, int32 ArmorDesign) const
+{
+	const UDataTable* Table = GetAppearanceTable();
+	const FCharacterAppearanceRow* Row = Table
+		? Table->FindRow<FCharacterAppearanceRow>(RowName, TEXT("FindAppearancePart"), false) : nullptr;
+	if (!Row || !Row->MeshParts.IsValidIndex(PartIndex)) return nullptr;
+
+	const TConstArrayView<FDDArmorDesign> Designs = GetArmorDesigns();
+	const FCharacterMeshPart* DesignPart = PartIndex == 0 && Designs.IsValidIndex(ArmorDesign)
+		? Designs[ArmorDesign].Parts.Find(RowName) : nullptr;
+	return DesignPart ? DesignPart : &Row->MeshParts[PartIndex];
+}
+
 void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 {
 	// Kill Z may destroy the pawn before the next FallDetector timer fires.
@@ -401,10 +424,25 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		RequestedIndices.Add(Selection.RowName, Selection.PartIndex);
 	}
 
+	const int32* RequestedDesign = RequestedIndices.Find(ArmorDesignRowName);
+	int32 ArmorDesign = RequestedDesign ? *RequestedDesign : 0;
+	if (!GetArmorDesigns().IsValidIndex(ArmorDesign))
+	{
+		if (bValidateRequestedSelections && RequestedDesign) return false;
+		ArmorDesign = 0;
+	}
+
 	// 모든 요청을 확인한 뒤 메시를 교체합니다.
 	TMap<FName, TArray<USkeletalMesh*>> ResolvedMeshes;
 	for (const FName RowName : RowNames)
 	{
+		if (RowName == ArmorDesignRowName)
+		{
+			FCharacterAppearanceSelection& Applied = AppliedSelections.AddDefaulted_GetRef();
+			Applied.RowName = RowName;
+			Applied.PartIndex = ArmorDesign;
+			continue;
+		}
 		const FCharacterAppearanceRow* Row = AppearanceTable->FindRow<FCharacterAppearanceRow>(
 			RowName, TEXT("ApplyAppearanceSelections"));
 		const int32* RequestedIndex = RequestedIndices.Find(RowName);
@@ -424,9 +462,9 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		}
 
 		TArray<USkeletalMesh*> PartMeshes;
-		if (Row && Row->MeshParts.IsValidIndex(PartIndex))
+		if (const FCharacterMeshPart* FoundPart = FindAppearancePart(RowName, PartIndex, ArmorDesign))
 		{
-			const FCharacterMeshPart& Part = Row->MeshParts[PartIndex];
+			const FCharacterMeshPart& Part = *FoundPart;
 			USkeletalMesh* MainMesh = Part.SkeletalMesh.LoadSynchronous();
 			if (MainMesh && MainMesh->GetSkeleton() == BodyMesh->GetSkeleton())
 			{
