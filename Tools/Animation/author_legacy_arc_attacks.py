@@ -1,5 +1,6 @@
 """Run with UnrealEditor-Cmd -run=pythonscript -script=<this file>.
 Bake swings, an overhead slam, a full-body turn, a shield rush and alternating punches on SK_DD_Body.
+Set DD_ATTACK_TO_BAKE to a weapon row name (e.g. ToyHammer) to bake only its clip.
 """
 import unreal
 import json
@@ -105,6 +106,10 @@ def grip_rotation(combat,row,pivot,base):
     rotation=qmul(roll,qmul(tilt,base))
     if row['Name'] in SIDE_SWINGS:
         rotation=qmul(rotation,rot((0,0,1),combat.get_editor_property('hammer_grip_twist_degrees')))
+    elif row['Name']=='ToyHammer':
+        palm=qrot(inv(rotation),pivot)
+        if math.hypot(*palm[:2])>1e-4:
+            rotation=qmul(rotation,qaxis((0,0,1),math.atan2(-palm[1],-palm[0])))
     return rotation
 
 def level_hammer(tip,head_axis,direction):
@@ -151,17 +156,20 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
     def at(bone): return add(bp,qrot(bq,pose.world(bone)[0]))
     def rotate(bone,delta):
         pose.rotate_world(bone,qmul(inv(bq),qmul(delta,qmul(bq,pose.world(bone)[1]))))
-    def arm(side,elbow_dir,goal,tool=None):
+    def arm(side,elbow_dir,goal):
         upper,lower='upperarm_'+side,'lowerarm_'+side
         sign=1 if side=='r' else -1
         # Keep the elbow on a single bend plane; the glove follows a short arc into contact.
         rotate(upper,qbetween(sub(at(lower),at(upper)),elbow_dir))
-        if head_axis is not None and side=='r':
+        if name=='ToyHammer':
+            # Keep the radial aim, but let the head rise and fall with the elbow.
+            # The mirrored mount reverses the shaft axis while preserving local X.
+            tip=mul(add(grip,mul(shaft,57)),sign)
+            direction=sub(goal,at(lower))
+            q=level_hammer(tip,mul(head_axis,-sign),(*direction[:2],0.))
+        elif head_axis is not None and side=='r':
             tip=add(grip,mul(shaft,93 if name=='WoodHammer' else 14))
             q=level_hammer(tip,head_axis,sub(goal,at(lower)))
-        elif tool:
-            point,guide,normal=tool
-            q=orient(point,guide,sub(goal,at(lower)),normal)
         else:
             q=orient(mul(grip,sign),mul(shaft,sign),sub(goal,at(lower)),(0,0,1))
         pose.rotate_world(lower,qmul(inv(bq),q))
@@ -196,11 +204,10 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
         # leaving the capsule free to travel with held movement input.
         phase=2*math.pi*t/SPIN_CYCLE_SECONDS
         bob=math.sin(phase*2)
-        chest(-14,5+2*bob,7)
-        arm('r',(-.2,.5,-1),(38,64,29+6*bob),
-            (add(grip,mul(shaft,57)),shaft,(-.5,.35,.85)))
-        arm('l',(-.38,-1,-.64),(-35,-77,19-5*bob))
+        chest(-10,-4+bob,0)
+        # Aim the two heads half a turn apart in the horizontal plane.
         for side,sign in [('r',1),('l',-1)]:
+            arm(side,(.05*sign,.46*sign,-1),(39*sign,66*sign,0))
             rotate('thigh_'+side,rot((0,1,0),-7-9*sign*math.sin(phase)))
             rotate('calf_'+side,rot((0,1,0),15+10*sign*math.sin(phase)))
             rotate('foot_'+side,rot((0,1,0),-8))
@@ -304,9 +311,12 @@ def author():
     parents={str(b):str(body.get_parent_bone(b)) for b in bones}
     grips=combat.get_editor_property('weapon_grip_offsets')
     left_palm=mul(vec(combat.get_editor_property('right_glove_center')),-1)
+    selected=os.getenv('DD_ATTACK_TO_BAKE')
+    if selected and (selected not in NAMES or not any(row['Name']==selected for row in rows)):
+        raise ValueError('Unknown DD_ATTACK_TO_BAKE row: '+selected)
     for row in rows:
         name=row['Name']
-        if name not in NAMES: continue
+        if name not in NAMES or (selected and name!=selected): continue
         rush=name=='ChargeShield'
         held=rush or name in ('Unarmed','ToyHammer')
         terrain=name=='TerrainHammer'
@@ -328,7 +338,7 @@ def author():
             pivot=vec(grip.translation)
             rotation=grip_rotation(combat,row,pivot,qtuple(grip.rotation))
             shaft=qrot(rotation,(0,0,row['WeaponMeshScale']))
-            if name in SIDE_SWINGS: head_axis=qrot(rotation,(1,0,0))
+            if name in SIDE_SWINGS or name=='ToyHammer': head_axis=qrot(rotation,(1,0,0))
             if name=='Unarmed': pivot=vec(combat.get_editor_property('right_glove_center'))
         dest='/Game/Characters/Animations/Combat/LegacyArc/AN_DD_LegacyArc_'+NAMES[name]
         source=SOURCES['ToyHammer'] if terrain or rush else SOURCES[name]

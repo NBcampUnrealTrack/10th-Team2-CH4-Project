@@ -44,6 +44,7 @@ void ADDArenaZone::CollapseZone()
 void ADDArenaZone::ResetZone()
 {
 	if (!HasAuthority()) return;
+    HammerPreviewMaterial = nullptr;
     HammerWarningSources.Reset();
     bHammerWarning = false;
 	ZoneData = FZoneStateData();
@@ -77,6 +78,7 @@ void ADDArenaZone::ApplyZoneState()
 		bAppearanceCached = true;
 	}
 	const bool bCollapsed = ZoneData.State == EZoneState::Collapsed;
+    if (bCollapsed) { HammerPreviewMaterial = nullptr; }
 	PlatformMesh->SetVisibility(!bCollapsed, true);
 	TArray<USceneComponent*> Components;
 	PlatformMesh->GetChildrenComponents(true, Components);
@@ -108,11 +110,18 @@ void ADDArenaZone::ApplyZoneState()
 void ADDArenaZone::ApplyWarningMaterials()
 {
     UMaterialInterface* Override = bHammerWarning && HammerWarningMaterial ? HammerWarningMaterial.Get()
-        : (ZoneData.State == EZoneState::Warning ? WarningMaterial.Get() : nullptr);
+        : (ZoneData.State == EZoneState::Warning ? WarningMaterial.Get() : HammerPreviewMaterial.Get());
     for (int32 Slot = 0; Slot < OriginalMaterials.Num(); ++Slot)
     {
         PlatformMesh->SetMaterial(Slot, Override ? Override : OriginalMaterials[Slot].Get());
     }
+}
+
+void ADDArenaZone::SetHammerPreview(UMaterialInterface* Material)
+{
+    if (HammerPreviewMaterial == Material) { return; }
+    HammerPreviewMaterial = Material;
+    if (bAppearanceCached) { ApplyWarningMaterials(); }
 }
 
 void ADDArenaZone::OnRep_HammerWarning()

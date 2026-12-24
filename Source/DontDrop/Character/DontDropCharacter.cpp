@@ -700,7 +700,6 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
     GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed * (bBlocking ? BlockMoveSpeedMultiplier : 1.f);
     const float WeightedAcceleration = FMath::Max(BaseMaxAcceleration - ArmorWeight * WeightAccelerationReductionFactor, 0.f);
     GetCharacterMovement()->MaxAcceleration = WeightedAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
-    ChargeMovementComponent->ApplyMovementModifiers();
 	// 무게에 따른 지상 감속도 적용
 	float NewBrakingDecelerationWalking = BaseBrakingDecelerationWalking + (ArmorWeight * WeightGroundBrakingReductionFactor);
 	NewBrakingDecelerationWalking = FMath::Max(NewBrakingDecelerationWalking, 0.f);
@@ -724,6 +723,7 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 	// 무게에 따른 중력 배율 적용
 	float NewGravityScale = BaseGravityScale + (ArmorWeight * WeightGravityIncreaseFactor);
 	GetCharacterMovement()->GravityScale = FMath::Max(NewGravityScale, 0.f);
+    ChargeMovementComponent->ApplyMovementModifiers();
 
 	UE_LOG(LogDontDrop, Log, TEXT("Applied armor weight: %f. New MaxWalkSpeed: %f"), ArmorWeight, NewMaxWalkSpeed);
 }
@@ -892,7 +892,6 @@ void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 
 void ADontDropCharacter::Look(const FInputActionValue& Value)
 {
-    if (ChargeMovementComponent && ChargeMovementComponent->IsCharging()) { return; }
 	// input is a Vector2D
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 	// Keep 5 at normal speed and 10 at double speed, with usable aim at 0.
@@ -904,8 +903,11 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 
 	if (GetController() != nullptr)
 	{
-		// 카메라의 수평 및 수직 회전 처리
-		AddControllerYawInput(LookAxisVector.X);
+		// Steering controls yaw during a rush. Pitch always uses the normal camera limits.
+		if (!ChargeMovementComponent || !ChargeMovementComponent->IsCharging())
+		{
+			AddControllerYawInput(LookAxisVector.X);
+		}
 		AddControllerPitchInput(LookAxisVector.Y);
 	}
 }

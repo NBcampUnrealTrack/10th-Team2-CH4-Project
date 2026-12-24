@@ -31,7 +31,10 @@ private:
     UPROPERTY(Transient) TObjectPtr<ACharacter> Character;
     UPROPERTY(Transient) TObjectPtr<UCombatComponent> Combat;
     float Steering = 0.f;
-    FRotator CameraRotation = FRotator::ZeroRotator;
+    float ChargeYaw = 0.f;
+    float InitialDrive = 0.f;
+    float DriveTime = 0.f;
+    float CoastTimeRemaining = 0.f;
     float ViewYawStartOffset = 0.f;
     float ViewBlendTimeRemaining = 0.f;
     bool bMovementApplied = false;
