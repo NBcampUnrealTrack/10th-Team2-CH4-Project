@@ -1,0 +1,2 @@
+Name,MaxSpeed,MaxAcceleration,BrakingDeceleration,GroundFriction,GravityScale,JumpZVelocity,AirControl,BrakingDecelerationFalling,FallingLateralFriction,RotationRateYaw
+Default,900,800,20,8,1,700,8,2,0,400

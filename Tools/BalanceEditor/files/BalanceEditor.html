@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>밸런스 편집기</title>
+<style>
+  :root { --ink:#1d2a2f; --sub:#566469; --line:#d5dcdd; --bg:#f4f6f5; --panel:#fff; --accent:#0b6b62; --changed:#fff3d1; --error:#b3261e; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Malgun Gothic",system-ui,sans-serif; word-break:keep-all; }
+  header { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); padding:10px 20px; }
+  .bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
+  h1 { font-size:20px; margin:0 8px 0 0; }
+  h2 { font-size:18px; margin:0; }
+  button, select, input, textarea { font:inherit; color:var(--ink); }
+  button { min-height:40px; padding:0 16px; border:1px solid #87969a; border-radius:6px; background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
+  button:disabled { background:#e6eaea; border-color:#d0d6d7; color:#5d696d; cursor:default; }
+  :focus-visible { outline:3px solid #e39a1b; outline-offset:1px; }
+  #status { flex:1 1 200px; margin:0; font-size:14px; color:var(--sub); }
+  #status.error { color:var(--error); font-weight:700; }
+  #report { margin:12px 20px 0; padding:12px 16px; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:6px; }
+  #report.error { border-left-color:var(--error); }
+  #report p { margin:4px 0; overflow-wrap:anywhere; white-space:pre-line; }
+  #report code { display:block; padding:8px; background:var(--bg); font-family:Consolas,monospace; user-select:all; }
+  #report button { margin:6px 8px 0 0; }
+  .layout { display:grid; grid-template-columns:210px minmax(0,1fr); gap:20px; padding:16px 20px 40px; align-items:start; }
+  .layout.single { grid-template-columns:minmax(0,1fr); }
+  .form { columns:360px 3; column-gap:16px; }
+  .form section { break-inside:avoid; margin-bottom:16px; }
+  .form h2 { font-size:16px; padding:9px 14px; border-bottom:1px solid var(--line); }
+  .field { display:grid; grid-template-columns:minmax(0,1fr) 120px; gap:0 12px; align-items:center; padding:5px 14px; }
+  .field + .field { border-top:1px solid #eef1f1; }
+  .field.wide { grid-template-columns:minmax(0,1fr); }
+  .field label { font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
+  .field small { display:block; font-weight:400; font-size:13px; color:var(--sub); }
+  .field:has(.changed) { background:var(--changed); }
+  nav { display:flex; flex-direction:column; gap:4px; }
+  nav button { text-align:left; border-color:transparent; background:none; overflow-wrap:anywhere; padding:8px 12px; }
+  nav button[aria-current=true] { background:#fff; border-color:var(--line); font-weight:700; box-shadow:inset 4px 0 var(--accent); }
+  nav small { display:block; color:var(--sub); font-weight:400; }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .tools input { flex:1 1 220px; min-width:0; min-height:44px; padding:0 12px; border:1px solid #87969a; border-radius:6px; background:#fff; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; margin-bottom:20px; overflow:hidden; }
+  .head { padding:10px 16px; border-bottom:1px solid var(--line); }
+  .head span, details { color:var(--sub); font-size:14px; overflow-wrap:anywhere; }
+  .note { margin:0 0 12px; color:var(--sub); font-size:14px; }
+  .scroll { overflow:auto; max-height:calc(100vh - 190px); }
+  table { border-collapse:separate; border-spacing:0; }
+  th, td { border-bottom:1px solid #e9eded; padding:3px 8px; text-align:left; vertical-align:middle; background:var(--panel); }
+  thead th { position:sticky; top:0; z-index:2; border-bottom:1px solid var(--line); min-width:120px; }
+  tbody th { position:sticky; left:0; z-index:1; min-width:150px; max-width:260px; border-right:1px solid var(--line); overflow-wrap:anywhere; }
+  thead th:first-child { left:0; z-index:3; border-right:1px solid var(--line); }
+  th { font-weight:600; line-height:1.35; }
+  th small { display:block; font-weight:400; font-size:13px; color:var(--sub); }
+  th small.lost { color:#8a4b00; font-weight:700; }
+  .cell.changed { background:var(--changed); }
+  .cell.na { color:#6b767a; text-align:center; }
+  .cell input, .cell select, .cell textarea { width:100%; min-height:36px; padding:0 8px; border:1px solid #a9b5b8; border-radius:5px; background:#fff; }
+  td input, td select { min-width:112px; }
+  .cell textarea { padding:8px; min-height:64px; display:block; }
+  td textarea { min-width:220px; }
+  .cell input.num { text-align:right; font-family:Consolas,monospace; }
+  td input.long { min-width:260px; }
+  .cell input[type=checkbox] { width:24px; min-width:24px; min-height:24px; height:24px; display:block; margin:6px auto; accent-color:var(--accent); }
+  .cell [aria-invalid=true] { border:2px solid var(--error); }
+  .cell .msg { margin:2px 0 0; font-size:13px; line-height:1.35; color:#6b4b00; max-width:260px; overflow-wrap:anywhere; }
+  .cell .msg.error { color:var(--error); font-weight:700; }
+  .cell .fixed { font-size:13px; color:var(--sub); overflow-wrap:anywhere; max-width:260px; }
+  details { padding:10px 16px; border-top:1px solid var(--line); }
+  .more { margin:10px 16px; }
+  @media (max-width:760px) {
+    header { padding:10px 16px; } h1 { flex-basis:100%; } .bar button { flex:1 1 auto; padding:0 10px; }
+    #report { margin:12px 16px 0; } .layout { grid-template-columns:minmax(0,1fr); padding:12px 16px 32px; gap:12px; }
+    nav { flex-direction:row; overflow-x:auto; } nav button { flex:0 0 auto; max-width:70vw; }
+    tbody th { min-width:118px; max-width:130px; } button, .cell input, .cell select { min-height:44px; } td input, td select { min-width:104px; }
+    #status { flex-basis:100%; order:-1; } h1 { order:-2; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1 id="title">밸런스 편집기</h1>
+    <p id="status" role="status">불러오는 중입니다.</p>
+    <button id="revert" hidden>변경 취소</button>
+    <button id="save" hidden>CSV만 저장</button>
+    <button id="pull" disabled>언리얼 값 가져오기</button>
+    <button id="apply" class="primary" disabled>언리얼에 반영</button>
+  </div>
+</header>
+<div id="report" role="alert" hidden></div>
+<div class="layout">
+  <nav id="nav" aria-label="데이터 목록"></nav>
+  <main id="main"></main>
+</div>
+<script>
+'use strict';
+const NA = '#N/A', PAGE = 60;
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+let schema = null, groups = new Map(), view = 0, filter = '', flipped = {}, shown = PAGE, busy = false;
+
+function status(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
+
+async function request(path, options) {
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error('편집기 연결이 끊겼습니다. BalanceEditor.bat을 다시 실행하세요.'); }
+  const text = await response.text();
+  if (!response.ok) throw new Error(text || `요청 실패 (${response.status})`);
+  return text;
+}
+
+// ---------- CSV ----------
+function parseCsv(text) {
+  const rows = [[]];
+  let cell = '', quoted = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += c; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { rows.at(-1).push(cell); cell = ''; }
+    else if (c === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); }
+    else if (c !== '\r') cell += c;
+  }
+  rows.at(-1).push(cell);
+  return rows.filter(row => row.some(value => value !== ''));
+}
+const toCsv = rows => '\uFEFF' + rows.map(row => row.map(value => /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value).join(',')).join('\r\n') + '\r\n';
+
+// 번역 키가 붙은 글은 NSLOCTEXT("공간", "키", "글")에서 글만 보여 주고 고친다.
+const LOC = /^(NSLOCTEXT\("(?:[^"\\]|\\.)*",\s*"(?:[^"\\]|\\.)*",\s*")((?:[^"\\]|\\.)*)("\))$/s;
+const ESCAPES = { n: '\n', r: '\r', t: '\t' };
+const plain = text => { const m = LOC.exec(text); return m ? m[2].replace(/\\(.)/gs, (_, c) => ESCAPES[c] ?? c) : text; };
+const wrap = (original, text) => { const m = LOC.exec(original); return m ? m[1] + text.replace(/[\\"]/g, '\\$&').replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t') + m[3] : text; };
+
+// ---------- 필드 ----------
+const isNumber = type => ['float', 'double', 'number', 'int'].includes(type);
+const squash = text => text.split('::').at(-1).replace(/[\W_]/g, '').toLowerCase();
+function meta(name, current = schema.views[view]) {
+  const generic = name.replace(/\[\d+\]/g, '[]'), own = current.fields, all = schema.fields;
+  const info = { ...(all[generic] ?? {}), ...(all[name] ?? {}), ...(own[generic] ?? {}), ...(own[name] ?? {}) };
+  // 배열의 모든 칸에 같은 이름을 쓰면 몇 번째 칸인지 붙인다.
+  if (generic !== name && info.label && !own[name]?.label && !(all[name]?.label && !own[generic]?.label)) info.label += ` ${[...name.matchAll(/\[(\d+)\]/g)].map(m => +m[1] + 1).join('-')}`;
+  return info;
+}
+function same(a, b, type) {
+  if (a === b) return true;
+  if (type === 'int') return /^-?\d+$/.test(a) && /^-?\d+$/.test(b) && BigInt(a) === BigInt(b);
+  if (isNumber(type)) return a.trim() !== '' && b.trim() !== '' && Number(a) === Number(b);
+  if (type === 'bool' || type === 'enum') return squash(a) === squash(b);
+  return false;
+}
+function invalid(value, column, info) {
+  if (!isNumber(column.type)) return '';
+  if (column.type === 'int' ? !/^-?\d+$/.test(value) : value.trim() === '' || !Number.isFinite(Number(value))) return column.type === 'int' ? '정수를 입력하세요.' : '숫자를 입력하세요.';
+  if (column.type === 'float' && !Number.isFinite(Math.fround(Number(value)))) return '값이 너무 큽니다.';
+  if (info.min !== undefined && Number(value) < info.min) return `${info.min} 이상이어야 합니다.`;
+  if (info.max !== undefined && Number(value) > info.max) return `${info.max} 이하여야 합니다.`;
+  return '';
+}
+
+// ---------- 불러오기 ----------
+async function load() {
+  const next = JSON.parse(await request('/schema')), made = new Map();
+  for (const [index, group] of next.groups.entries()) {
+    const text = await request(`/csv?${index}`), rows = parseCsv(text);
+    if (!rows.length) throw new Error(`${group.csv}가 비어 있습니다.`);
+    for (const row of rows) while (row.length < rows[0].length) row.push('');
+    made.set(group.id, { ...group, index, text, rows, saved: rows.map(row => [...row]), errors: new Map() });
+  }
+  schema = next; groups = made; view = Math.min(view, Math.max(schema.views.length - 1, 0));
+  $('title').textContent = document.title = schema.title;
+  render();
+}
+
+const dirtyCells = group => group.rows.flatMap((row, r) => row.flatMap((value, c) => value !== group.saved[r][c] ? [[r, c]] : []));
+function refresh() {
+  let count = 0, errors = 0;
+  for (const group of groups.values()) { count += dirtyCells(group).length; errors += group.errors.size; }
+  $('save').disabled = busy || !count || errors > 0;
+  $('revert').disabled = busy || !count;
+  $('save').hidden = $('revert').hidden = !count;
+  $('apply').disabled = busy || !groups.size || errors > 0;
+  $('pull').disabled = busy || !schema;
+  if (!busy) status(errors ? `${errors}개 값을 고쳐야 저장할 수 있습니다.` : count ? `${count}개 값을 바꿨습니다. 아직 저장하지 않았습니다.` : '바꾼 값이 없습니다.', errors > 0);
+  [...$('nav').children].forEach((button, i) => {
+    const changed = schema.views[i].groups.reduce((sum, id) => sum + dirtyCells(groups.get(id)).length, 0);
+    button.lastChild.textContent = changed ? `${KIND[schema.views[i].kind]} · 변경 ${changed}` : KIND[schema.views[i].kind];
+  });
+}
+
+// ---------- 화면 ----------
+const KIND = { table: '데이터 테이블', composite: 'Composite 테이블', assets: '데이터 에셋' };
+// 줄이 하나뿐인 데이터는 표 대신 묶음별 입력란으로 보여 준다. 모두 그렇고 양이 적으면 목록 없이 한 화면에 모은다.
+const isForm = item => item.kind !== 'composite' && item.groups.every(id => groups.get(id).rows.length === 2);
+const isMerged = () => schema.views.length > 0 && schema.views.every(isForm) && [...groups.values()].reduce((sum, g) => sum + g.rows[0].length, 0) <= 60;
+
+function form(items) {
+  const cards = new Map(), box = el('div', { className: 'form' }), skipped = [];
+  for (const item of items) for (const id of item.groups) {
+    const group = groups.get(id);
+    skipped.push(...group.skipped);
+    group.rows[0].forEach((name, c) => {
+      const info = meta(name, item);
+      if (!c || info.hidden || group.rows[1][c] === NA) return;
+      const title = info.group ?? (item.groups.length > 1 ? group.title : item.title), note = info.note ?? group.columns[name]?.tip;
+      if (!cards.has(title)) cards.set(title, el('section', {}, el('h2', { textContent: title })));
+      const label = el('label', { title: `${group.title}.${name}` }, info.label ?? name), value = cell(group, 1, c, item, 'div'), input = value.querySelector('input,select,textarea');
+      if (note) label.append(el('small', { textContent: note }));
+      if (input) { input.id = `f-${group.index}-${c}`; label.htmlFor = input.id; }
+      const short = isNumber(group.columns[name]?.type) || group.columns[name]?.type === 'bool';
+      cards.get(title).append(el('div', { className: short ? 'field' : 'field wide' }, label, value));
+    });
+  }
+  box.append(...cards.values());
+  if (skipped.length) box.append(el('section', {}, el('details', {}, el('summary', { textContent: `언리얼에서 고쳐야 하는 필드 ${skipped.length}개` }), skipped.join(', '))));
+  return box;
+}
+
+function render() {
+  const merged = isMerged();
+  $('nav').hidden = merged; document.querySelector('.layout').classList.toggle('single', merged);
+  $('nav').replaceChildren(...schema.views.map((item, i) => {
+    const button = el('button', { onclick: () => { view = i; filter = ''; shown = PAGE; render(); } }, item.title, el('small'));
+    button.setAttribute('aria-current', i === view);
+    return button;
+  }));
+  const current = schema.views[view];
+  if (!current) { $('main').replaceChildren(el('p', { textContent: '편집할 데이터가 없습니다. config.json의 targets를 확인하세요.' })); return refresh(); }
+  if (merged || isForm(current)) { $('main').replaceChildren(form(merged ? schema.views : [current])); return refresh(); }
+  const search = el('input', { type: 'search', value: filter, placeholder: '행이나 필드 이름으로 찾기' });
+  search.setAttribute('aria-label', '행이나 필드 이름으로 찾기');
+  const body = el('div');
+  const draw = () => body.replaceChildren(...current.groups.map(id => section(groups.get(id), current, draw)));
+  search.addEventListener('input', () => { filter = search.value; shown = PAGE; draw(); });
+  const flip = el('button', { textContent: '행/열 바꾸기', onclick: () => { flipped[view] = !isFlipped(current); draw(); } });
+  $('main').replaceChildren(el('div', { className: 'tools' }, search, flip));
+  if (current.kind === 'composite') $('main').append(el('p', { className: 'note', textContent: `Composite 테이블은 아래 부모 테이블을 합친 결과입니다. 이름이 같은 행은 아래쪽 테이블의 값이 게임에 쓰입니다.` }));
+  $('main').append(body);
+  draw(); refresh();
+}
+// 행이 적으면 필드를 세로로 놓아 가로 스크롤을 줄인다.
+const isFlipped = current => flipped[view] ?? current.groups.every(id => groups.get(id).rows.length <= 7);
+
+function section(group, current, draw) {
+  const head = group.rows[0], words = filter.trim().toLowerCase();
+  let columns = head.map((name, c) => c).slice(1).filter(c => !meta(head[c]).hidden), rows = group.rows.map((_, r) => r).slice(1);
+  if (words) {
+    const byRow = rows.filter(r => group.rows[r][0].toLowerCase().includes(words));
+    const byColumn = columns.filter(c => `${head[c]} ${meta(head[c]).label ?? ''}`.toLowerCase().includes(words));
+    if (byRow.length) rows = byRow;
+    if (byColumn.length) columns = byColumn;
+    if (!byRow.length && !byColumn.length) rows = [];
+  }
+  const total = rows.length;
+  rows = rows.slice(0, shown);
+  const rowHead = r => {
+    const name = group.rows[r][0], th = el('th', { title: name }, group.kind === 'assets' ? name.split('/').at(-1) : name);
+    const winner = current.groups.slice(current.groups.indexOf(group.id) + 1).map(id => groups.get(id)).filter(g => g.rows.slice(1).some(row => row[0].toLowerCase() === name.toLowerCase())).at(-1);
+    if (current.kind === 'composite' && winner) th.append(el('small', { className: 'lost', textContent: `${winner.title} 값이 쓰임` }));
+    return th;
+  };
+  const columnHead = c => {
+    const info = meta(head[c]), note = info.note ?? group.columns[head[c]]?.tip;
+    const th = el('th', { title: head[c] }, info.label ?? head[c]);
+    if (note) th.append(el('small', { textContent: note }));
+    return th;
+  };
+  const vertical = isFlipped(current), table = el('table');
+  const [across, down] = vertical ? [rows, columns] : [columns, rows];
+  table.append(el('thead', {}, el('tr', {}, el('th', { textContent: vertical ? '필드' : '이름' }), ...across.map(vertical ? rowHead : columnHead))));
+  table.append(el('tbody', {}, ...down.map(d => el('tr', {}, (vertical ? columnHead : rowHead)(d), ...across.map(a => cell(group, vertical ? a : d, vertical ? d : a, current))))));
+  const box = el('section', {}, el('div', { className: 'head' }, el('h2', { textContent: group.title }), el('span', { textContent: group.csv })));
+  if (total) box.append(el('div', { className: 'scroll' }, table)); else box.append(el('p', { className: 'more', textContent: words ? '찾는 이름이 없습니다.' : '행이 없습니다.' }));
+  if (total > rows.length) box.append(el('button', { className: 'more', textContent: `${total - rows.length}개 행 더 보기`, onclick: () => { shown += PAGE; draw(); } }));
+  if (group.skipped.length) box.append(el('details', {}, el('summary', { textContent: `언리얼에서 고쳐야 하는 필드 ${group.skipped.length}개` }), group.skipped.join(', ')));
+  return box;
+}
+
+function cell(group, r, c, current, tag = 'td') {
+  const name = group.rows[0][c], column = group.columns[name] ?? { type: 'raw' }, info = meta(name, current), td = el(tag, { className: 'cell' });
+  const value = group.rows[r][c];
+  if (value === NA) { td.classList.add('na'); td.textContent = '없음'; return td; }
+  if (column.readonly) { td.append(el('div', { className: 'fixed', textContent: value || '비어 있음' })); return td; }
+  let input;
+  const text = plain(value);
+  if (column.type === 'bool') input = el('input', { type: 'checkbox', checked: squash(value) === 'true' || value === '1' });
+  else if (column.type === 'enum') {
+    const known = column.options.some(option => squash(option) === squash(value));
+    input = el('select', {}, ...(known ? [] : [el('option', { value, textContent: value || '비어 있음' })]), ...column.options.map(option => el('option', { value: option, textContent: option })));
+    input.value = known ? column.options.find(option => squash(option) === squash(value)) : value;
+  } else if (text.includes('\n')) input = el('textarea', { value: text });
+  else {
+    input = el('input', { type: 'text', value: text, spellcheck: false, className: isNumber(column.type) ? 'num' : text.length > 14 ? 'long' : '' });
+    if (isNumber(column.type)) input.inputMode = 'decimal';
+  }
+  const msg = el('p', { className: 'msg' }), id = `m-${group.index}-${r}-${c}`;
+  msg.id = id;
+  input.setAttribute('aria-label', `${group.rows[r][0].split('/').at(-1)} ${info.label ?? name}`);
+  input.setAttribute('aria-describedby', id);
+  const paint = () => {
+    const now = group.rows[r][c], before = group.saved[r][c], dirty = now !== before, error = dirty ? invalid(now, column, info) : '';
+    if (error) group.errors.set(`${r},${c}`, error); else group.errors.delete(`${r},${c}`);
+    td.classList.toggle('changed', dirty);
+    input.setAttribute('aria-invalid', !!error);
+    msg.classList.toggle('error', !!error);
+    msg.textContent = error || (dirty ? `원래 ${plain(before) || '비어 있음'}` : '');
+    msg.hidden = !msg.textContent;
+  };
+  input.addEventListener(input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input', () => {
+    const before = group.saved[r][c];
+    const next = input.type === 'checkbox' ? (input.checked ? 'True' : 'False') : isNumber(column.type) ? input.value.trim() : wrap(before, input.value);
+    group.rows[r][c] = same(next, before, column.type) ? before : next;   // 표기만 다르면 원래 표기를 둔다
+    paint(); refresh();
+  });
+  td.append(input, msg); paint();
+  return td;
+}
+
+// ---------- 저장과 반영 ----------
+async function work(label, run) {
+  if (busy) return;
+  busy = true; refresh(); status(label);
+  let end = null;
+  try { end = await run(); } catch (error) { end = [error.message, true]; }
+  busy = false; refresh();
+  if (end) status(...end);
+}
+
+async function saveCsv() {
+  const targets = [...groups.values()].filter(group => dirtyCells(group).length);
+  for (const group of targets) if (await request(`/csv?${group.index}`) !== group.text.replace(/^\uFEFF/, '') && !confirm(`연 뒤에 ${group.csv}가 다른 곳에서 바뀌었습니다. 지금 화면의 값으로 덮어쓸까요?`)) throw new Error('저장하지 않았습니다. 새로고침하면 바뀐 CSV를 볼 수 있습니다.');
+  for (const group of targets) {
+    const text = toCsv(group.rows);
+    try { await request(`/csv?${group.index}`, { method: 'PUT', body: text }); }
+    catch (error) { throw new Error(`저장하지 못했습니다. CSV를 엑셀에서 열어 두었다면 닫고 다시 저장하세요. ${error.message}`); }
+    group.text = text; group.saved = group.rows.map(row => [...row]);
+  }
+  render();
+  return targets.length;
+}
+
+function report(messages, mode) {
+  const box = $('report');
+  box.replaceChildren(); box.hidden = !messages.length;
+  box.classList.toggle('error', messages.some(m => m.level !== 'done' && m.level !== 'info'));
+  for (const { level, text } of messages) {
+    if (level === 'editor') box.append(el('p', { textContent: '이 프로젝트의 언리얼 에디터가 열려 있습니다. CSV는 저장됐습니다. 에디터를 닫고 다시 누르거나, Python 플러그인이 켜져 있으면 Output Log에 아래 명령을 입력하세요. 데이터 테이블은 우클릭 → Reimport로도 됩니다.' }), el('code', { textContent: text }));
+    else box.append(el('p', { textContent: text }));
+  }
+  const again = (label, next, question) => box.append(el('button', { textContent: label, onclick: () => confirm(question) && sync(next) }));
+  if (messages.some(m => m.level === 'conflict')) {
+    again('CSV 값으로 덮어쓰기', 'apply-force', '언리얼에서 바뀐 값을 버리고 CSV 값을 넣을까요?');
+    again('언리얼 값 가져오기', 'export-force', 'CSV에서 고친 값을 버리고 언리얼 값을 가져올까요?');
+  } else if (mode === 'export' && messages.some(m => m.level === 'warn')) again('CSV 값을 버리고 가져오기', 'export-force', 'CSV에서 고친 값을 버리고 언리얼 값을 가져올까요?');
+  box.append(el('button', { textContent: '닫기', onclick: () => { box.hidden = true; } }));
+}
+
+function sync(mode) {
+  const applying = mode.startsWith('apply');
+  return work(applying ? '언리얼에 반영하는 중입니다. 1분 안팎 걸릴 수 있습니다.' : '언리얼 값을 가져오는 중입니다. 1분 안팎 걸릴 수 있습니다.', async () => {
+    if (applying) await saveCsv();
+    const messages = JSON.parse(await request(`/sync?${mode}`, { method: 'PUT' }));
+    report(messages, mode);
+    if (messages.some(m => m.level === 'editor')) return ['에디터가 열려 있어 아직 반영하지 않았습니다.', true];
+    await load();
+    if (messages.some(m => ['error', 'conflict', 'warn'].includes(m.level))) return ['일부를 처리하지 못했습니다. 위 내용을 확인하세요.', true];
+    return [!messages.length ? '언리얼과 이미 같은 값입니다.' : applying ? '언리얼 에셋에 반영하고 저장했습니다.' : '언리얼 값을 가져왔습니다.'];
+  });
+}
+
+$('save').addEventListener('click', () => work('CSV를 저장하는 중입니다.', async () => { await saveCsv(); return ['CSV를 저장했습니다. 게임에 쓰려면 언리얼에 반영하세요.']; }));
+$('apply').addEventListener('click', () => sync('apply'));
+$('pull').addEventListener('click', () => {
+  if ([...groups.values()].some(group => dirtyCells(group).length) && !confirm('저장하지 않은 변경이 사라집니다. 계속할까요?')) return;
+  sync('export');
+});
+$('revert').addEventListener('click', () => { for (const group of groups.values()) { group.rows = group.saved.map(row => [...row]); group.errors.clear(); } render(); });
+addEventListener('keydown', event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (!$('save').disabled) $('save').click(); } });
+addEventListener('beforeunload', event => { if (busy || [...groups.values()].some(group => dirtyCells(group).length)) event.preventDefault(); });
+
+if (location.protocol === 'file:') status('이 HTML 대신 위 폴더의 BalanceEditor.bat을 실행하세요.', true);
+else {
+  // 탭이 열려 있는 동안만 연결 프로그램이 켜져 있게 한다.
+  const tab = crypto.randomUUID();
+  addEventListener('pageshow', () => navigator.sendBeacon(`/open?${tab}`));
+  addEventListener('pagehide', () => navigator.sendBeacon(`/close?${tab}`));
+  load().catch(error => status(`불러오지 못했습니다. ${error.message}`, true));
+}
+</script>
+</body>
+</html>
