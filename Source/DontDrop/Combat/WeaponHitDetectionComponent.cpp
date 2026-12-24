@@ -2,6 +2,7 @@
 #include "CombatComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
@@ -68,17 +69,32 @@ TMap<int32, UWeaponHitDetectionComponent::FShape> UWeaponHitDetectionComponent::
             Shapes.Add(Index, {FTransform(Body->GetSocketLocation(Bone)), FVector(FMath::Max(1.f, Radius)), true});
         }
     }
-    else if (const UStaticMeshComponent* Mesh = Combat->EquippedWeaponMesh)
+    else if (Combat->ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield)
     {
-        if (Mesh->GetStaticMesh())
+        // Sweep the entire front of the charging body, even if the animation
+        // moves the forearm to one side. Leave the rear half of the capsule out.
+        const ACharacter* Character = Cast<ACharacter>(GetOwner());
+        if (!Character) { return Shapes; }
+        const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+        const double Radius = Capsule->GetScaledCapsuleRadius();
+        const double HalfWidth = FMath::Max(Radius, double(Combat->ActiveWeapon.Radius));
+        const double Reach = FMath::Max(Radius, Combat->ActiveWeapon.Range - Radius);
+        const FQuat Facing = FRotator(0., Character->GetActorRotation().Yaw, 0.).Quaternion();
+        const FVector Center = Character->GetActorLocation() + Facing.GetAxisX() * (Reach * .5);
+        Shapes.Add(0, {FTransform(Facing, Center), FVector(Reach * .5, HalfWidth, Capsule->GetScaledCapsuleHalfHeight()), false});
+    }
+    else
+    {
+        auto AddWeapon = [&](const UStaticMeshComponent* Mesh, int32 FirstKey)
         {
+            if (!Mesh || !Mesh->GetStaticMesh()) { return; }
             const FBox Bounds = Mesh->GetStaticMesh()->GetBoundingBox();
             const FTransform Transform = Mesh->GetComponentTransform();
             auto AddBox = [&](int32 Key, const FVector& Center, const FVector& HalfSize)
             {
                 const FVector Extent = HalfSize * Transform.GetScale3D().GetAbs()
                     + FVector(FMath::Max(0.f, Combat->MeshHitPadding));
-                Shapes.Add(Key, {FTransform(Transform.GetRotation(), Transform.TransformPosition(Center)),
+                Shapes.Add(FirstKey + Key, {FTransform(Transform.GetRotation(), Transform.TransformPosition(Center)),
                     Extent.ComponentMax(FVector(1.f)), false});
             };
             const float Head = Combat->ActiveWeapon.HammerHeadFraction;
@@ -93,6 +109,12 @@ TMap<int32, UWeaponHitDetectionComponent::FShape> UWeaponHitDetectionComponent::
                 AddBox(1, FVector(0., 0., (Bounds.Min.Z + Split) * .5), FVector(Shaft, Shaft, Extent.Z * (1. - Head)));
             }
             else { AddBox(0, Bounds.GetCenter(), Bounds.GetExtent()); }
+        };
+        AddWeapon(Combat->EquippedWeaponMesh, 0);
+        if (Combat->ActiveWeapon.WeaponType == EDDWeaponType::Spin)
+        {
+            // Distinct shape histories prevent a sweep between opposite hands.
+            AddWeapon(Combat->OffhandWeaponMesh, 2);
         }
     }
     return Shapes;
@@ -153,6 +175,16 @@ void UWeaponHitDetectionComponent::CollectHits(TArray<FHitResult>& OutHits) cons
             const FCollisionShape Shape = Current.bSphere ? FCollisionShape::MakeSphere(Extent.X) : FCollisionShape::MakeBox(Extent);
             TArray<FHitResult> Swept;
             GetWorld()->SweepMultiByObjectType(Swept, Last, Point, Rotation, Objects, Shape, Params);
+            // Filter against the sampled origin, not the end of a fast frame.
+            const auto BehindRush = [&](const AActor* Target)
+            {
+                return Row.WeaponType == EDDWeaponType::ChargeShield && Target
+                    && FVector::DotProduct(Target->GetActorLocation() - Last, Rotation.GetAxisX()) <= -Extent.X;
+            };
+            if (Row.WeaponType == EDDWeaponType::ChargeShield)
+            {
+                Swept.RemoveAll([&](const FHitResult& Hit) { return BehindRush(Hit.GetActor()); });
+            }
             OutHits.Append(Swept);
             // Explicit overlaps include enemies already touching the weapon/fist at attack activation.
             TArray<FOverlapResult> Overlaps;
@@ -161,6 +193,7 @@ void UWeaponHitDetectionComponent::CollectHits(TArray<FHitResult>& OutHits) cons
             {
                 if (AActor* Actor = Overlap.GetActor())
                 {
+                    if (BehindRush(Actor)) { continue; }
                     FHitResult Hit(Actor, Overlap.GetComponent(), Point, FVector::ZeroVector);
                     Hit.bStartPenetrating = true;
                     OutHits.Add(Hit);

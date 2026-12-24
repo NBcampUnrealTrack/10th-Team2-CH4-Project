@@ -35,6 +35,7 @@
 #include "SwingGeometry.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/CapsuleComponent.h"
 
 namespace
@@ -48,6 +49,17 @@ namespace
 
     // The authored overhead pose is halfway through the terrain hammer windup.
     float TerrainHoldTime(const FDDWeaponRow& Row) { return Row.Windup * .5f; }
+
+    UStaticMeshComponent* MakeWeaponVisual(ACharacter& Owner, FName Name, FName Socket)
+    {
+        UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(&Owner, Name);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->SetGenerateOverlapEvents(false);
+        Mesh->SetCanEverAffectNavigation(false);
+        Mesh->SetupAttachment(Owner.GetMesh(), Socket);
+        Mesh->RegisterComponent();
+        return Mesh;
+    }
 }
 
 UCombatComponent::UCombatComponent()
@@ -204,9 +216,12 @@ void UCombatComponent::BeginPlay()
 
 void UCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ClearTerrainPreview();
     ClearTerrainWarnings();
     if (WeaponHitDetection) { WeaponHitDetection->DestroyComponent(); WeaponHitDetection = nullptr; }
     if (SwingTrail) { SwingTrail->DestroyComponent(); SwingTrail = nullptr; }
+    if (OffhandSwingTrail) { OffhandSwingTrail->DestroyComponent(); OffhandSwingTrail = nullptr; }
+    if (OffhandWeaponMesh) { OffhandWeaponMesh->DestroyComponent(); OffhandWeaponMesh = nullptr; }
     ResetChargeTrail();
     if (ChargeTrailMesh) { ChargeTrailMesh->DestroyComponent(); ChargeTrailMesh = nullptr; }
     if (EquippedWeaponMesh) { EquippedWeaponMesh->DestroyComponent(); EquippedWeaponMesh = nullptr; }
@@ -216,6 +231,11 @@ void UCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UCombatComponent::OnRep_WeaponID()
 {
     ResetChargeTrail();
+    ResetSwingTrails();
+    ClearTerrainPreview();
+    TerrainCooldownMaterial = nullptr;
+    LastCooldownAlpha = -1.f;
+    if (OffhandWeaponMesh) { OffhandWeaponMesh->SetStaticMesh(nullptr); }
     // The server also needs the attached mesh for authoritative hit detection.
     ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Character->GetMesh()) { return; }
@@ -259,19 +279,14 @@ void UCombatComponent::OnRep_WeaponID()
     }
     if (!EquippedWeaponMesh)
     {
-        EquippedWeaponMesh = NewObject<UStaticMeshComponent>(Character, TEXT("EquippedWeaponVisual"));
-        EquippedWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        EquippedWeaponMesh->SetGenerateOverlapEvents(false);
-        EquippedWeaponMesh->SetCanEverAffectNavigation(false);
-        EquippedWeaponMesh->SetupAttachment(Body, Socket);
-        EquippedWeaponMesh->RegisterComponent();
+        EquippedWeaponMesh = MakeWeaponVisual(*Character, TEXT("EquippedWeaponVisual"), Socket);
     }
     EquippedWeaponMesh->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
     EquippedWeaponMesh->SetStaticMesh(FoundMesh->Get());
     EquippedWeaponMesh->EmptyOverrideMaterials();
-    if (bTerrainHammer && TerrainHammerMaterial)
+    if (bTerrainHammer && TerrainHammerMaterial && GetNetMode() != NM_DedicatedServer)
     {
-        EquippedWeaponMesh->SetMaterial(0, TerrainHammerMaterial);
+        TerrainCooldownMaterial = EquippedWeaponMesh->CreateDynamicMaterialInstance(0, TerrainHammerMaterial);
     }
 
     const FTransform* Offset = WeaponGripOffsets.Find(WeaponID);
@@ -317,8 +332,31 @@ void UCombatComponent::OnRep_WeaponID()
         const FQuat Twist(FVector::UpVector, FMath::DegreesToRadians(HammerGripTwistDegrees));
         Grip.SetRotation(Grip.GetRotation() * Twist);
     }
+    else if (EquippedWeapon.WeaponType == EDDWeaponType::Spin)
+    {
+        // Keep the forearm, handle (local Z) and head (local X) in one plane.
+        // The spin clip levels this plane on both arms without moving the grip.
+        const FVector LocalPalm = Grip.GetRotation().UnrotateVector(Grip.GetLocation());
+        if (LocalPalm.SizeSquared2D() > FMath::Square(KINDA_SMALL_NUMBER))
+        {
+            const FQuat Twist(FVector::UpVector, FMath::Atan2(-LocalPalm.Y, -LocalPalm.X));
+            Grip.SetRotation(Grip.GetRotation() * Twist);
+        }
+    }
     Grip.SetScale3D(Grip.GetScale3D() * EquippedWeapon.WeaponMeshScale);
     EquippedWeaponMesh->SetRelativeTransform(Grip);
+    if (EquippedWeapon.WeaponType == EDDWeaponType::Spin && Body->DoesSocketExist(TEXT("lowerarm_l")))
+    {
+        if (!OffhandWeaponMesh)
+        {
+            OffhandWeaponMesh = MakeWeaponVisual(*Character, TEXT("OffhandWeaponVisual"), TEXT("lowerarm_l"));
+        }
+        OffhandWeaponMesh->SetStaticMesh(FoundMesh->Get());
+        // The two glove bones have opposite axes. Flip the shaft without mirroring mesh normals.
+        OffhandWeaponMesh->SetRelativeTransform(FTransform(Grip.GetRotation() * FQuat(FVector::ForwardVector, PI),
+            -Grip.GetLocation(), Grip.GetScale3D()));
+    }
+    if (bTerrainHammer) { UpdateTerrainFeedback(); }
 }
 
 void UCombatComponent::CreateDefaultTablesIfMissing()
@@ -345,12 +383,12 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         WeaponTable->AddRow(TEXT("ToyHammer"), Spin);
         FDDWeaponRow Fist;
         Fist.WeaponType = EDDWeaponType::Unarmed; Fist.Range = 90.f;
-        Fist.HorizontalKnockback = 400.f; Fist.VerticalKnockback = 100.f;
+        Fist.HorizontalKnockback = 600.f; Fist.VerticalKnockback = 100.f;
         WeaponTable->AddRow(TEXT("Unarmed"), Fist);
         FDDWeaponRow Shield;
         Shield.WeaponType = EDDWeaponType::ChargeShield; Shield.Range = 120.f;
         Shield.HorizontalKnockback = 600.f; Shield.VerticalKnockback = 120.f;
-        Shield.ChargeSpeedMultiplier = 1.65f; Shield.ChargeAccelerationMultiplier = 1.8f;
+        Shield.ChargeSpeedMultiplier = 2.f; Shield.ChargeAccelerationMultiplier = 1.8f;
         WeaponTable->AddRow(TEXT("ChargeShield"), Shield);
         FDDWeaponRow Terrain = Heavy;
         Terrain.WeaponType = EDDWeaponType::TerrainHammer; Terrain.Range = 500.f;
@@ -365,7 +403,7 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME(UCombatComponent, WeaponID);
     DOREPLIFETIME(UCombatComponent, bHasStoredParryBuff);
     DOREPLIFETIME(UCombatComponent, ParryAttackLockedUntil);
-    DOREPLIFETIME_CONDITION(UCombatComponent, NextTerrainAttackTime, COND_OwnerOnly);
+    DOREPLIFETIME(UCombatComponent, NextTerrainAttackTime);
     DOREPLIFETIME(UCombatComponent, bEquipmentReady);
     DOREPLIFETIME(UCombatComponent, bCombatEnabled);
     DOREPLIFETIME(UCombatComponent, bEliminated);
@@ -500,16 +538,16 @@ void UCombatComponent::ServerStopAttack_Implementation()
         AttackData.Duration = ActiveWeapon.Windup + ActiveWeapon.ActiveTime + ActiveWeapon.Recovery;
         NextAllowedAttackTime = Now + FMath::Max(ActiveWeapon.AttackInterval, AttackData.Duration - Lift);
         // Count from release, so holding the warning cannot consume the cooldown.
-        const FDDWeaponCooldownRow* Tuning = WeaponCooldownTable
-            ? WeaponCooldownTable->FindRow<FDDWeaponCooldownRow>(AttackData.WeaponID, TEXT("TerrainCooldown"), false)
-            : nullptr;
-        const float Cooldown = Tuning && FMath::IsFinite(Tuning->CooldownSeconds)
-            ? FMath::Max(0.f, Tuning->CooldownSeconds) : FDDWeaponCooldownRow().CooldownSeconds;
-        NextTerrainAttackTime = Now + Cooldown;
+        NextTerrainAttackTime = Now + TerrainCooldownSeconds();
         NotifyAttackStateChanged();
         GetOwner()->ForceNetUpdate();
     }
-    else if (bHeldAttack) { EndAttack(); }
+    else if (bHeldAttack)
+    {
+        AttackData.bChargeReleased = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield
+            && AttackData.Phase == EAttackState::Active;
+        EndAttack();
+    }
 }
 
 void UCombatComponent::RequestCombatBlock(bool bPressed)
@@ -566,6 +604,7 @@ void UCombatComponent::StartAttack(float ViewYaw)
 {
     if (!GetOwner() || !GetOwner()->HasAuthority() || !CanAttack()) { return; }
     ActiveWeapon = EquippedWeapon;
+    AttackData.bChargeReleased = false;
     bPlayedSwingSound = false;
     NextSwingSoundTime = 0.0;
     const bool bChargeShield = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield;
@@ -600,9 +639,10 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         SetBlocking(false);
     }
     UpdateAttackPhase();
-    if (EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer && AttackData.Phase != EAttackState::Idle)
+    if (EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer)
     {
-        UpdateTerrainMontage(DeltaTime);
+        if (AttackData.Phase != EAttackState::Idle) { UpdateTerrainMontage(DeltaTime); }
+        UpdateTerrainFeedback();
     }
     if (GetOwner()->HasAuthority() && ServerTime() >= NextTerrainWarningUpdate)
     {
@@ -624,21 +664,43 @@ bool UCombatComponent::IsBlockingAttackFrom(const AActor* Attacker) const
         Attacker->GetActorLocation() - Defender->GetActorLocation(), Armor->GetArmorData().GuardAngleDegrees);
 }
 
+float UCombatComponent::GetBaseArmorDamage() const
+{
+    // Balance damage independently of launch velocity. Read the same reference
+    // rows as the equipped weapons so future table edits stay in sync.
+    const float Damage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage;
+    if (ActiveWeapon.WeaponType == EDDWeaponType::Spin)
+    {
+        const FDDWeaponRow* Light = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("Bat"), TEXT("SpinDamage"), false) : nullptr;
+        return Light ? .75f * Light->HorizontalKnockback / KnockbackSpeedPerArmorDamage : Damage;
+    }
+    if (ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield)
+    {
+        const ACharacter* Character = CastChecked<ACharacter>(GetOwner());
+        const float Speed = Character->GetVelocity().Size2D();
+        const FDDWeaponRow* Fist = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("Unarmed"), TEXT("ChargeDamage"), false) : nullptr;
+        const FDDWeaponRow* Heavy = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("WoodHammer"), TEXT("ChargeDamage"), false) : nullptr;
+        if (!Fist || !Heavy) { return Damage + Speed * ActiveWeapon.ChargeDamagePerSpeed; }
+        const float MaxSpeed = FMath::Max(1.f, Character->GetCharacterMovement()->MaxWalkSpeed);
+        return FMath::Lerp(Fist->HorizontalKnockback, Heavy->HorizontalKnockback,
+            FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f)) / KnockbackSpeedPerArmorDamage;
+    }
+    return Damage;
+}
+
 void UCombatComponent::PerformHitCheck()
 {
     AActor* Attacker = GetOwner();
     const int32 CheckedAttackID = AttackData.AttackID;
     const EAttackState CheckedPhase = AttackData.Phase;
-    // Use server velocity at contact; jumping/falling speed adds no rush damage.
-    const float SpeedBonusDamage = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield
-        ? Attacker->GetVelocity().Size2D() * ActiveWeapon.ChargeDamagePerSpeed : 0.f;
-    const float BaseArmorDamage = ActiveWeapon.HorizontalKnockback / KnockbackSpeedPerArmorDamage + SpeedBonusDamage;
     const FVector Start = Attacker->GetActorLocation() + FVector(0, 0, ActiveWeapon.TraceHeight);
     const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CombatHitCheck), false, Attacker);
     TArray<FHitResult> Hits;
     const bool bSpin = ActiveWeapon.WeaponType == EDDWeaponType::Spin
         || ActiveWeapon.WeaponType == EDDWeaponType::Unarmed;
     if (WeaponHitDetection) { WeaponHitDetection->CollectHits(Hits); }
+    if (Hits.IsEmpty()) { return; }
+    const float BaseArmorDamage = GetBaseArmorDamage();
     for (auto It = NextSpinHitTimes.CreateIterator(); bSpin && It; ++It)
     {
         if (!It.Key().IsValid() || It.Value() <= ServerTime()) { It.RemoveCurrent(); }
@@ -865,7 +927,11 @@ void UCombatComponent::EndAttack()
     GetOwner()->ForceNetUpdate();
 }
 
-void UCombatComponent::CancelAttack() { EndAttack(); }
+void UCombatComponent::CancelAttack()
+{
+    AttackData.bChargeReleased = false;
+    EndAttack();
+}
 
 void UCombatComponent::OnRep_AttackState() { NotifyAttackStateChanged(); }
 
@@ -901,9 +967,10 @@ void UCombatComponent::NotifyAttackStateChanged()
     AttackState = AttackData.Phase;
     AttackStartTime = AttackData.ServerStartTime;
     // Gameplay publishes state; animation/UI systems subscribe and choose presentation.
-    if (AttackState == EAttackState::Idle && EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer)
+    if (EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer)
     {
-        UpdateTerrainMontage(0.f);
+        if (AttackState == EAttackState::Idle) { UpdateTerrainMontage(0.f); }
+        UpdateTerrainFeedback();
     }
     UpdateAttackEffect();
     OnAttackStateChanged.Broadcast(AttackData);
@@ -956,8 +1023,7 @@ void UCombatComponent::UpdateAttackEffect()
     ResetChargeTrail();
     if (AttackData.Phase == EAttackState::Idle)
     {
-        MeshTrail.Reset();
-        if (SwingTrail) { SwingTrail->SetVisibility(false); }
+        ResetSwingTrails();
     }
 }
 
@@ -996,6 +1062,14 @@ void UCombatComponent::ResetChargeTrail()
     if (ChargeTrailMesh) { ChargeTrailMesh->SetVisibility(false); }
 }
 
+void UCombatComponent::ResetSwingTrails()
+{
+    MeshTrail.Reset();
+    OffhandTrail.Reset();
+    if (SwingTrail) { SwingTrail->SetVisibility(false); }
+    if (OffhandSwingTrail) { OffhandSwingTrail->SetVisibility(false); }
+}
+
 void UCombatComponent::UpdateSwingTrail()
 {
     if (!GetWorld() || GetNetMode() == NM_DedicatedServer) { return; }
@@ -1005,8 +1079,7 @@ void UCombatComponent::UpdateSwingTrail()
         || (Row.WeaponType != EDDWeaponType::Light && Row.WeaponType != EDDWeaponType::Heavy
             && Row.WeaponType != EDDWeaponType::Spin))
     {
-        MeshTrail.Reset();
-        if (SwingTrail) { SwingTrail->SetVisibility(false); }
+        ResetSwingTrails();
 
         // Simulated proxies have no local input. Drive their wake from replicated movement.
         ACharacter* Character = Cast<ACharacter>(GetOwner());
@@ -1028,6 +1101,15 @@ void UCombatComponent::UpdateSwingTrail()
     if (!SwingTrail) { return; }
     MeshTrail.Update(*SwingTrail, *EquippedWeaponMesh, Row, AttackData.AttackID,
         ServerTime(), AttackData.Phase == EAttackState::Active);
+    if (Row.WeaponType == EDDWeaponType::Spin && OffhandWeaponMesh && OffhandWeaponMesh->GetStaticMesh())
+    {
+        if (!OffhandSwingTrail) { OffhandSwingTrail = CreateTrailMesh(TEXT("OffhandSwingTrail")); }
+        if (OffhandSwingTrail)
+        {
+            OffhandTrail.Update(*OffhandSwingTrail, *OffhandWeaponMesh, Row, AttackData.AttackID,
+                ServerTime(), AttackData.Phase == EAttackState::Active);
+        }
+    }
 }
 
 void UCombatComponent::RecordLastHit(APlayerState* Attacker)
@@ -1150,7 +1232,7 @@ void UCombatComponent::UpdateSwingSound(double Elapsed)
     if (bSpin ? (!bHeldAttack || ServerTime() < NextSwingSoundTime) : bPlayedSwingSound) { return; }
     bPlayedSwingSound = true;
     const float Interval = bSpin && ActiveWeapon.AttackAnimation
-        ? (ActiveWeapon.WeaponType == EDDWeaponType::Spin ? ActiveWeapon.AttackAnimation->GetPlayLength() : ActiveWeapon.AttackInterval)
+        ? ActiveWeapon.AttackInterval
         : FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
         ? FMath::Max(0.1f, ActiveWeapon.SpinSwingSoundInterval) : 0.35f;
     // Do not catch up missed repeats with a burst of sounds after a slow server frame.
@@ -1213,17 +1295,80 @@ float UCombatComponent::GetTerrainChargeProgress() const
         / FMath::Max(0.1f, EquippedWeapon.FullChargeTime), 0.f, 1.f) : 0.f;
 }
 
+float UCombatComponent::TerrainCooldownSeconds() const
+{
+    const FDDWeaponCooldownRow* Tuning = WeaponCooldownTable
+        ? WeaponCooldownTable->FindRow<FDDWeaponCooldownRow>(WeaponID, TEXT("TerrainCooldown"), false) : nullptr;
+    return Tuning && FMath::IsFinite(Tuning->CooldownSeconds)
+        ? FMath::Max(0.f, Tuning->CooldownSeconds) : FDDWeaponCooldownRow().CooldownSeconds;
+}
+
+void UCombatComponent::ClearTerrainPreview()
+{
+    for (const TWeakObjectPtr<ADDArenaZone>& Zone : PreviewTerrainZones)
+    {
+        if (Zone.IsValid()) { Zone->SetHammerPreview(nullptr); }
+    }
+    PreviewTerrainZones.Reset();
+    NextTerrainPreviewUpdate = 0.;
+}
+
+void UCombatComponent::UpdateTerrainFeedback()
+{
+    if (GetNetMode() == NM_DedicatedServer) { return; }
+    const double Now = ServerTime();
+    const double Remaining = NextTerrainAttackTime - Now;
+    if (TerrainCooldownMaterial)
+    {
+        const float Alpha = Remaining <= 0. ? 1.f
+            : 1.f - FMath::Clamp(float(Remaining) / FMath::Max(KINDA_SMALL_NUMBER, TerrainCooldownSeconds()), 0.f, 1.f);
+        if (LastCooldownAlpha != Alpha)
+        {
+            // Keep the equipped hammer's metallic highlights. HSV avoids a brown midpoint.
+            const FLinearColor Tint = FLinearColor::LerpUsingHSV(
+                FLinearColor(1.f, .012f, .005f), FLinearColor(.025f, .95f, .09f), Alpha);
+            TerrainCooldownMaterial->SetVectorParameterValue(TEXT("DiffuseColor"), Tint);
+            LastCooldownAlpha = Alpha;
+        }
+    }
+
+    const APawn* Pawn = Cast<APawn>(GetOwner());
+    if (!Pawn || !Pawn->IsLocallyControlled() || !CanAttack() || !TerrainHammerMaterial)
+    {
+        ClearTerrainPreview();
+        return;
+    }
+    if (Now < NextTerrainPreviewUpdate) { return; }
+    NextTerrainPreviewUpdate = Now + .05;
+    if (!TerrainPreviewMaterial)
+    {
+        TerrainPreviewMaterial = UMaterialInstanceDynamic::Create(TerrainHammerMaterial, this);
+        TerrainPreviewMaterial->SetVectorParameterValue(TEXT("DiffuseColor"), FLinearColor(1.5f, .24f, .008f));
+    }
+    const TSet<ADDArenaZone*> Zones = FindForwardTerrainZones();
+    for (const TWeakObjectPtr<ADDArenaZone>& Zone : PreviewTerrainZones)
+    {
+        if (Zone.IsValid() && !Zones.Contains(Zone.Get())) { Zone->SetHammerPreview(nullptr); }
+    }
+    PreviewTerrainZones.Reset();
+    for (ADDArenaZone* Zone : Zones)
+    {
+        Zone->SetHammerPreview(TerrainPreviewMaterial);
+        PreviewTerrainZones.Add(Zone);
+    }
+}
+
 TSet<ADDArenaZone*> UCombatComponent::FindForwardTerrainZones() const
 {
     ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !GetWorld()) { return {}; }
     const FVector Foot = Character->GetActorLocation() - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-    const FVector Forward = FRotator(0.f, bTerrainHeld ? Character->GetActorRotation().Yaw : AttackData.SwingYaw, 0.f).Vector();
+    const FVector Forward = FRotator(0.f, Character->GetActorRotation().Yaw, 0.f).Vector();
     FCollisionQueryParams Params(SCENE_QUERY_STAT(TerrainHammer), false, Character);
     FHitResult Underfoot;
     GetWorld()->LineTraceSingleByChannel(Underfoot, Foot + FVector(0,0,30), Foot - FVector(0,0,120), ECC_Visibility, Params);
     ADDArenaZone* StandingZone = Cast<ADDArenaZone>(Underfoot.GetActor());
-    float Range = ActiveWeapon.Range;
+    float Range = bTerrainHeld ? ActiveWeapon.Range : EquippedWeapon.Range;
     FHitResult Wall;
     if (GetWorld()->LineTraceSingleByChannel(Wall, Foot + FVector(0,0,65), Foot + Forward * Range + FVector(0,0,65), ECC_Visibility, Params)
         && FMath::Abs(Wall.ImpactNormal.Z) < 0.5f)
