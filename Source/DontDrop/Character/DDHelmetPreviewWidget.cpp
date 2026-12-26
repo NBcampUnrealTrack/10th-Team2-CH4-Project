@@ -441,6 +441,12 @@ void UDDHelmetPreviewWidget::ApplySelection()
 	Character->ApplyAppearanceSelections(Choices);
 	Character->ApplyBodyColors(BodyColors);
 	if (PaintCanvas) Character->ApplyBodyPaint(PaintCanvas->GetStrokes());
+	GoBack();
+}
+
+void UDDHelmetPreviewWidget::GoBack()
+{
+	if (!OnBackRequested.ExecuteIfBound()) RemoveFromParent();
 }
 
 TSharedRef<SWidget> UDDHelmetPreviewWidget::MakeBodyColorSection(const FSlateFontInfo& HeadingFont, const FSlateFontInfo& DetailFont)
@@ -716,11 +722,7 @@ TSharedRef<SWidget> UDDHelmetPreviewWidget::RebuildWidget()
 		[
 			SNew(SButton).ButtonStyle(&AppearanceButtonStyle)
 			.ButtonColorAndOpacity(Style->PanelRaised).ContentPadding(FMargin(16.f, 8.f))
-			.OnClicked_Lambda([this]
-			{
-				if (!OnBackRequested.ExecuteIfBound()) RemoveFromParent();
-				return FReply::Handled();
-			})
+			.OnClicked_Lambda([this] { GoBack(); return FReply::Handled(); })
 			[
 				SNew(STextBlock).Text(NSLOCTEXT("DDHelmet", "Back", "뒤로"))
 				.Font(ChoiceFont).ColorAndOpacity(Style->TextMain)

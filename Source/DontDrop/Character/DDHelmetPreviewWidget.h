@@ -105,6 +105,7 @@ private:
 	bool CanSelectHelmet(int32 Index) const;
 	bool CanSelectFace(int32 Index) const;
 	bool CanApplySelection() const;
+	void GoBack();	// 장비 창 안이면 장비 화면으로 돌아가고, 따로 띄웠으면 닫습니다.
 	bool bStandalonePreview = false;
 	bool bPreviousCursor = false;
 	UFUNCTION(BlueprintCallable, Category="Appearance", meta=(AllowPrivateAccess="true"))
