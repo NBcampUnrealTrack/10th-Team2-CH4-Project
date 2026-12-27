@@ -164,6 +164,54 @@ bool FDDMeshContactTest::RunTest(const FString& Parameters)
     FDDMeshHitTestAccess::Sample(Spin);
     TestEqual(TEXT("Release disables mesh damage"), Durability(SpinTarget), 100.f);
 
+    ACharacter* Dual = Spawn(FVector(8000,0,0));
+    ACharacter* OffhandTarget = Spawn(FVector(7900,0,0));
+    UCombatComponent* DualCombat = CombatOf(Dual);
+    FDDWeaponRow Light;
+    Light.HorizontalKnockback = 1000.f;
+    DualCombat->WeaponTable->AddRow(TEXT("Bat"), Light);
+    DualCombat->OffhandWeaponMesh = Weapon(Dual, FVector(7900,0,0), FVector(.1));
+    UStaticMeshComponent* Primary = Weapon(Dual, FVector(8100,0,0), FVector(.1));
+    FDDMeshHitTestAccess::Activate(DualCombat, EDDWeaponType::Spin);
+    FDDMeshHitTestAccess::Sample(DualCombat);
+    TestEqual(TEXT("Offhand alone hits for 75 percent of the light hammer"), Durability(OffhandTarget), 225.f);
+    Primary->SetWorldLocation(FVector(7900,0,0));
+    FDDMeshHitTestAccess::Sample(DualCombat);
+    TestEqual(TEXT("Both hammers share the same repeat timer"), Durability(OffhandTarget), 225.f);
+
+    // A tiny shield off to one side cannot by itself cover these targets.
+    ACharacter* Charger = Spawn(FVector(9000,0,0));
+    UCombatComponent* Rush = CombatOf(Charger);
+    FDDWeaponRow Fist, Heavy;
+    Fist.HorizontalKnockback = 600.f;
+    Heavy.HorizontalKnockback = 2000.f;
+    Rush->WeaponTable->AddRow(TEXT("Unarmed"), Fist);
+    Rush->WeaponTable->AddRow(TEXT("WoodHammer"), Heavy);
+    Weapon(Charger, FVector(9050,-40,0), FVector(.05));
+    ACharacter* Behind = Spawn(FVector(8920,0,0));
+    ACharacter* Side = Spawn(FVector(9000,80,0));
+    ACharacter* Shoulder = Spawn(FVector(9080,55,0));
+    ACharacter* Low = Spawn(FVector(9080,-55,-90));
+    UCharacterMovementComponent* Move = Charger->GetCharacterMovement();
+    Move->MaxWalkSpeed = 1200.f;
+    Move->Velocity = FVector(0., 0., 1200.);
+    FDDMeshHitTestAccess::Activate(Rush, EDDWeaponType::ChargeShield);
+    FDDMeshHitTestAccess::Sample(Rush);
+    TestEqual(TEXT("Both sides of the rush hit at fist damage, ignoring vertical speed"), Durability(Shoulder), 240.f);
+    TestEqual(TEXT("Rush covers the lower front"), Durability(Low), 240.f);
+    TestEqual(TEXT("Rush excludes the rear"), Durability(Behind), 300.f);
+    TestEqual(TEXT("Rush excludes a purely lateral contact"), Durability(Side), 300.f);
+    ACharacter* Half = Spawn(FVector(9300,0,0));
+    Move->Velocity = FVector(600,0,0);
+    Charger->SetActorLocation(FVector(9400,0,0));
+    FDDMeshHitTestAccess::Sample(Rush);
+    TestEqual(TEXT("Half-speed rush sweeps a crossed target for midpoint damage"), Durability(Half), 170.f);
+    TestEqual(TEXT("Single rush never damages the same opponent twice"), Durability(Shoulder), 240.f);
+    ACharacter* Full = Spawn(FVector(9480,0,0));
+    Move->Velocity = FVector(1800,0,0);
+    FDDMeshHitTestAccess::Sample(Rush);
+    TestEqual(TEXT("Excess rush speed caps damage at the heavy hammer"), Durability(Full), 100.f);
+
     ACharacter* Bounded = Spawn(FVector(6000,0,0));
     UCombatComponent* BoundedCombat = CombatOf(Bounded);
     ACharacter* Within = Spawn(FVector(6070,0,0));
