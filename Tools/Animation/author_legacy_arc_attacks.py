@@ -273,15 +273,18 @@ def shape(pose,name,t,row,body,grip,shaft,head_axis=None):
     release=smooth((t-wind-active-rest*.12)/(rest*.88))
     reach=load*(1-release)
     if name=='WoodHammer':
-        # Turn the shoulders with the horizontal sweep, leaving room for the
-        # support hand above the right glove at both ends of the swing.
+        # Turn the shoulders with the horizontal sweep, but keep the twist small
+        # enough that the ribs and shoulders of the body mesh do not smear.
         angle=76*(1-2*sweep)
-        chest(angle*.86+11,33,0)
-        rotate('clavicle_l',rot((0,0,1),44))
+        chest(angle*.55+7,22,0)
+        rotate('clavicle_l',rot((0,0,1),25))
         rotate('clavicle_r',rot((0,0,1),-12))
-        arm('r',radial(angle-30+20*sweep,1,-.46),radial(angle,169,49-20*sweep))
+        # Tuck the right elbow forward on the wind-up so the support hand still
+        # reaches the shaft without the extra torso twist.
+        elbow_yaw=angle-30+20*sweep-42*(1-sweep)
+        arm('r',radial(elbow_yaw,1,-.46),radial(angle,169,49-20*sweep))
         return
-    chest(mix(6,-56,smooth((u+.46)/1.60))*reach,(21+4*math.sin(math.pi*sweep))*reach,(5-10*sweep)*reach)
+    chest(mix(5,-36,smooth((u+.46)/1.60))*reach,(15+4*math.sin(math.pi*sweep))*reach,(5-10*sweep)*reach)
     angle=63*(1-2*sweep)
     lift=49-21*sweep
     goal=radial(angle,123,lift)
