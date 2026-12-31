@@ -1,0 +1,32 @@
+{
+  "title": "캐릭터 밸런스",
+  "targets": [
+    {"title":"기본 이동","asset":"/Game/Characters/Data/PlayerDataTable"},
+    {"title":"무게·가드·출발 보정","asset":"/Game/Characters/Data/PlayerMovementTuningTable"}
+  ],
+  "fields": {
+    "MaxSpeed": {"label":"최대 이동속도","note":"cm/s","min":0,"group":"지상 이동"},
+    "MaxAcceleration": {"label":"가속도","note":"높을수록 빨리 최고 속도에 도달","min":0,"group":"지상 이동"},
+    "BrakingDeceleration": {"label":"지상 감속도","note":"높을수록 입력을 놓았을 때 빨리 멈춤","min":0,"group":"지상 이동"},
+    "GroundFriction": {"label":"지상 마찰력","note":"낮을수록 미끄러짐","min":0,"group":"지상 이동"},
+    "GravityScale": {"label":"중력 배율","note":"1이 기본 중력","min":0,"group":"점프와 공중"},
+    "JumpZVelocity": {"label":"점프 속도","note":"높을수록 높게 점프","min":0,"group":"점프와 공중"},
+    "AirControl": {"label":"공중 조작","note":"높을수록 공중에서 방향을 바꾸기 쉬움","min":0,"group":"점프와 공중"},
+    "BrakingDecelerationFalling": {"label":"공중 감속도","note":"높을수록 공중에서 수평 속도가 빨리 줄어듦","min":0,"group":"점프와 공중"},
+    "FallingLateralFriction": {"label":"공중 마찰력","note":"낮을수록 공중 속도가 오래 유지됨","min":0,"group":"점프와 공중"},
+    "RotationRateYaw": {"label":"회전 속도","note":"초당 회전 각도","min":0,"group":"지상 이동"},
+    "WeightSpeedReductionFactor": {"label":"이동속도 감소","note":"","min":0,"group":"방어구 무게 1마다"},
+    "WeightAccelerationReductionFactor": {"label":"가속도 감소","note":"","min":0,"group":"방어구 무게 1마다"},
+    "WeightGroundBrakingReductionFactor": {"label":"지상 감속도 증가","note":"","min":0,"group":"방어구 무게 1마다"},
+    "WeightFallingBrakingReductionFactor": {"label":"공중 감속도 증가","note":"","min":0,"group":"방어구 무게 1마다"},
+    "WeightGroundFrictionReductionFactor": {"label":"지상 마찰력 감소","note":"","min":0,"group":"방어구 무게 1마다"},
+    "WeightFallingFrictionReductionFactor": {"label":"공중 마찰력 감소","note":"","min":0,"group":"방어구 무게 1마다"},
+    "WeightGravityIncreaseFactor": {"label":"중력 배율 증가","note":"","min":0,"group":"방어구 무게 1마다"},
+    "BlockMoveSpeedMultiplier": {"label":"이동속도 비율","note":"평소의 몇 배, 0~1","min":0,"max":1,"group":"가드 중"},
+    "BlockAccelerationMultiplier": {"label":"가속도 비율","note":"평소의 몇 배, 0~1","min":0,"max":1,"group":"가드 중"},
+    "MinSpeed": {"label":"최소 이동속도","note":"무거워도 유지하는 속도, cm/s","min":0,"group":"방어구 무게 1마다"},
+    "StartMoveSpeed": {"label":"출발 속도","note":"멈춘 상태에서 움직일 때 바로 붙는 속도, cm/s","min":0,"group":"출발할 때"},
+    "AccelerationTime": {"label":"최대 입력까지 걸리는 시간","note":"초, 0이면 즉시","min":0,"group":"출발할 때"},
+    "MinAccelerationAlpha": {"label":"출발 입력 강도 최솟값","note":"0~1, 제곱해서 적용","min":0,"max":1,"group":"출발할 때"}
+  }
+}

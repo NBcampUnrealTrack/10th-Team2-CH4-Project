@@ -119,9 +119,9 @@ static FAutoConsoleCommandWithWorld GDDUnarmoredCommand(
 UArmorComponent::UArmorComponent()
 {
     SetIsReplicatedByDefault(true);
-    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Armor")))
+    if (FPackageName::DoesPackageExist(TEXT("/Game/CombatData/DT_Armors")))
     {
-        ConstructorHelpers::FObjectFinder<UDataTable> Asset(TEXT("/Game/CombatData/DT_Armor.DT_Armor"));
+        ConstructorHelpers::FObjectFinder<UDataTable> Asset(TEXT("/Game/CombatData/DT_Armors.DT_Armors"));
         if (Asset.Succeeded()) { ArmorTable = Asset.Object; }
     }
 }

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DontDropCharacter.h"
+#include "DDAppearanceSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/PlayerState.h"
 #include "System/DDPlayerSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/LocalPlayer.h"
@@ -24,6 +27,68 @@
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+	// 방어구 색을 바꿀 슬롯을 찾는 이름입니다.
+	const FName ArmorShellMaterialName(TEXT("M_DD_Shell"));
+	const FName ArmorTintParameterName(TEXT("ArmorTint"));
+
+	// EDDBodyRegion 순서와 같아야 합니다.
+	const FName BodyColorParameterNames[] =
+	{
+		TEXT("BodyColor_Head"), TEXT("BodyColor_Torso"), TEXT("BodyColor_Arms"), TEXT("BodyColor_Legs")
+	};
+	static_assert(UE_ARRAY_COUNT(BodyColorParameterNames) == DDBodyRegionCount);
+	const FName BodyPaintParameterName(TEXT("BodyPaintTexture"));
+
+	constexpr EDDArmorType DesignedArmorTypes[] = { EDDArmorType::Light, EDDArmorType::Medium, EDDArmorType::Heavy };
+}
+
+FName ADontDropCharacter::GetArmorDesignRowName(EDDArmorType Type)
+{
+	static const FName LightRow(TEXT("Armor_Light")), MediumRow(TEXT("Armor_Medium")), HeavyRow(TEXT("Armor_Heavy"));
+	switch (Type)
+	{
+	case EDDArmorType::Light: return LightRow;
+	case EDDArmorType::Medium: return MediumRow;
+	case EDDArmorType::Heavy: return HeavyRow;
+	default: return NAME_None;
+	}
+}
+
+TConstArrayView<FDDArmorDesign> ADontDropCharacter::GetArmorDesigns(EDDArmorType Type) const
+{
+	const UDataTable* Table = GetAppearanceTable();
+	const FCharacterAppearanceRow* Row = Table
+		? Table->FindRow<FCharacterAppearanceRow>(GetArmorDesignRowName(Type), TEXT("GetArmorDesigns"), false) : nullptr;
+	return Row ? TConstArrayView<FDDArmorDesign>(Row->ArmorDesigns) : TConstArrayView<FDDArmorDesign>();
+}
+
+const FDDArmorDesign* ADontDropCharacter::FindArmorDesign(EDDArmorType Type, int32 Index) const
+{
+	const TConstArrayView<FDDArmorDesign> Designs = GetArmorDesigns(Type);
+	return Designs.IsValidIndex(Index) ? &Designs[Index] : nullptr;
+}
+
+EDDArmorType ADontDropCharacter::GetWornArmorType() const
+{
+	return ArmorComponent ? ArmorComponent->GetArmorData().ArmorType : EDDArmorType::Unarmored;
+}
+
+const FCharacterMeshPart* ADontDropCharacter::FindAppearancePart(FName RowName, int32 PartIndex, const FDDArmorDesign* ArmorDesign) const
+{
+	const UDataTable* Table = GetAppearanceTable();
+	const FCharacterAppearanceRow* Row = Table
+		? Table->FindRow<FCharacterAppearanceRow>(RowName, TEXT("FindAppearancePart"), false) : nullptr;
+	if (!Row || !Row->MeshParts.IsValidIndex(PartIndex)) return nullptr;
+
+	const FCharacterMeshPart* DesignPart = PartIndex == 0 && ArmorDesign ? ArmorDesign->Parts.Find(RowName) : nullptr;
+	return DesignPart ? DesignPart : &Row->MeshParts[PartIndex];
+}
 
 void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 {
@@ -38,10 +103,6 @@ void ADontDropCharacter::FellOutOfWorld(const UDamageType& DamageType)
 ADontDropCharacter::ADontDropCharacter()
 {
 	bReplicates = true;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Silver(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Silver"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Dark(TEXT("/Game/Characters/Materials/Equipment/M_DD_Equipment_Dark"));
-	LightArmorShell = Silver.Object;
-	HeavyArmorShell = Dark.Object;
     static ConstructorHelpers::FObjectFinder<UDataTable> AppearanceTable(
         TEXT("/Game/Characters/Data/DT_DD_CharacterAppearance.DT_DD_CharacterAppearance"));
     if (AppearanceTable.Succeeded()) DefaultAppearanceRow.DataTable = AppearanceTable.Object;
@@ -91,9 +152,13 @@ void ADontDropCharacter::BeginPlay()
 	// 화면 밖 본 갱신과 이동 후 그림자 갱신
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	GetMesh()->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
+	// 이미 등록된 컴포넌트는 렌더 프록시를 다시 만들어야 그림자 설정이 적용됩니다(움직일 때 그림자 잔상 방지).
+	GetMesh()->MarkRenderStateDirty();
 
 	ApplyCharacterData();
     RefreshAppearance();
+	if (!BodyPaint) OnRep_BodyPaint();	// 서버에서 BeginPlay 전에 복원한 칠을 그립니다.
+	OnRep_BodyColors();
     if (CombatComponent)
     {
         CombatComponent->OnBlockStateChanged.AddUniqueDynamic(this, &ADontDropCharacter::HandleBlockMovementChanged);
@@ -120,7 +185,8 @@ void ADontDropCharacter::HandleArmorStateChanged(const FArmorSnapshot& State)
 
 	if (GetNetMode() != NM_DedicatedServer && !State.ArmorID.IsNone())
 	{
-		RefreshArmorColor();
+		// 갑옷을 갈아입었으면 그 종류로 골라 둔 디자인으로 바꿉니다.
+		if (AppliedArmorColorID != State.ArmorID) RefreshAppearance();
 		UpdateArmorAppearance(State.RemainingParts);
 	}
 }
@@ -129,6 +195,8 @@ void ADontDropCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ADontDropCharacter, AppearanceSelections);
+	DOREPLIFETIME(ADontDropCharacter, BodyColors);
+	DOREPLIFETIME(ADontDropCharacter, BodyPaintData);
 }
 
 void ADontDropCharacter::RefreshAppearance()
@@ -188,6 +256,7 @@ void ADontDropCharacter::ApplyAppearanceSelections(const TArray<FCharacterAppear
     if (UpdateAppearanceMeshes(Selections, true, Applied))
     {
         AppearanceSelections = MoveTemp(Applied);
+        SaveAppearance();
         ForceNetUpdate();
     }
 }
@@ -196,6 +265,147 @@ void ADontDropCharacter::ServerApplyAppearanceSelections_Implementation(const TA
 {
     ApplyAppearanceSelections(Selections);
 }
+
+void ADontDropCharacter::ApplyBodyColors(const TArray<FColor>& Colors)
+{
+	if (Colors.Num() != DDBodyRegionCount) return;
+	if (!HasAuthority())
+	{
+		if (IsLocallyControlled()) ServerApplyBodyColors(Colors);
+		return;
+	}
+
+	BodyColors = Colors;
+	for (FColor& Color : BodyColors)
+	{
+		// 알파는 색을 골랐는지만 나타냅니다. 반투명한 값이 섞이지 않게 정리합니다.
+		Color = Color.A > 0 ? FColor(Color.R, Color.G, Color.B, 255) : FColor(0, 0, 0, 0);
+	}
+	OnRep_BodyColors();
+	SaveAppearance();
+	ForceNetUpdate();
+}
+
+void ADontDropCharacter::ServerApplyBodyColors_Implementation(const TArray<FColor>& Colors)
+{
+	ApplyBodyColors(Colors);
+}
+
+void ADontDropCharacter::OnRep_BodyColors()
+{
+	if (GetNetMode() != NM_DedicatedServer && GetMesh())
+	{
+		SetBodyMeshColors(*GetMesh(), BodyColors, BodyPaint ? BodyPaint->GetTexture() : nullptr);
+	}
+}
+
+void ADontDropCharacter::ApplyBodyPaint(const TArray<FDDPaintStroke>& Strokes)
+{
+	FDDBodyPaintData Paint;
+	Paint.Strokes = UDDBodyPaintCanvas::LimitStrokes(Strokes);
+	if (!HasAuthority())
+	{
+		if (IsLocallyControlled()) ServerApplyBodyPaint(Paint);
+		return;
+	}
+	if (Paint == BodyPaintData) return;
+
+	BodyPaintData = MoveTemp(Paint);
+	OnRep_BodyPaint();
+	SaveAppearance();
+	ForceNetUpdate();
+}
+
+void ADontDropCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	RestoreAppearance();
+}
+
+void ADontDropCharacter::SaveAppearance() const
+{
+	UDDAppearanceSubsystem* Store = UGameInstance::GetSubsystem<UDDAppearanceSubsystem>(GetGameInstance());
+	if (Store) Store->Save(GetPlayerState(), { AppearanceSelections, BodyColors, BodyPaintData });
+}
+
+void ADontDropCharacter::RestoreAppearance()
+{
+	// 같은 플레이어가 같은 캐릭터를 다시 맡을 때는 이미 입고 있으므로 건드리지 않습니다.
+	if (!GetPlayerState() || AppearanceOwner == GetPlayerState()) return;
+	AppearanceOwner = GetPlayerState();
+
+	const UDDAppearanceSubsystem* Store = UGameInstance::GetSubsystem<UDDAppearanceSubsystem>(GetGameInstance());
+	const FDDSavedAppearance* Saved = Store ? Store->Find(GetPlayerState()) : nullptr;
+	if (!Saved) return;
+
+	// 처음 고를 때 이미 검사한 값입니다. BeginPlay 전이면 BeginPlay가 입힙니다.
+	AppearanceSelections = Saved->Selections;
+	BodyColors = Saved->BodyColors;
+	BodyPaintData = Saved->BodyPaint;
+	if (HasActorBegunPlay())
+	{
+		RefreshAppearance();
+		OnRep_BodyPaint();
+		OnRep_BodyColors();
+	}
+	ForceNetUpdate();
+}
+
+void ADontDropCharacter::ServerApplyBodyPaint_Implementation(const FDDBodyPaintData& Paint)
+{
+	ApplyBodyPaint(Paint.Strokes);
+}
+
+void ADontDropCharacter::OnRep_BodyPaint()
+{
+	if (GetNetMode() == NM_DedicatedServer || (!BodyPaint && BodyPaintData.Strokes.IsEmpty())) return;
+	if (!BodyPaint) BodyPaint = NewObject<UDDBodyPaintCanvas>(this);
+	BodyPaint->SetStrokes(BodyPaintData.Strokes, true);
+	OnRep_BodyColors();
+}
+
+void ADontDropCharacter::SetBodyMeshColors(USkeletalMeshComponent& Body, const TArray<FColor>& Colors, UTexture* Paint)
+{
+	const bool bPainted = Paint || Colors.ContainsByPredicate([](const FColor& Color) { return Color.A > 0; });
+	for (int32 Index = 0; Index < Body.GetNumMaterials(); ++Index)
+	{
+		UMaterialInterface* Material = Body.GetMaterial(Index);
+		FLinearColor Unused;
+		if (!Material || !Material->GetVectorParameterValue(FHashedMaterialParameterInfo(BodyColorParameterNames[0]), Unused))
+			continue;
+
+		UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material);
+		// 다른 캐릭터의 인스턴스를 물려받았다면 함께 바뀌지 않도록 새로 만듭니다.
+		if (!Dynamic || Dynamic->GetOuter() != &Body)
+		{
+			if (!Dynamic && !bPainted) continue;
+			Dynamic = UMaterialInstanceDynamic::Create(Dynamic ? Dynamic->Parent.Get() : Material, &Body);
+			Body.SetMaterial(Index, Dynamic);
+		}
+		for (int32 Region = 0; Region < DDBodyRegionCount; ++Region)
+		{
+			const FColor Color = Colors.IsValidIndex(Region) ? Colors[Region] : FColor(0, 0, 0, 0);
+			Dynamic->SetVectorParameterValue(BodyColorParameterNames[Region], FLinearColor(Color));
+		}
+		UTexture* PaintTexture = Paint;
+		if (!PaintTexture) Dynamic->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(BodyPaintParameterName), PaintTexture);
+		Dynamic->SetTextureParameterValue(BodyPaintParameterName, PaintTexture);
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs GBodyColorCommand(TEXT("DD.BodyColor"),
+	TEXT("Set the local character's body colors: DD.BodyColor <head> <torso> <arms> <legs> (RRGGBB or 'none')."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		ADontDropCharacter* Character = PC ? Cast<ADontDropCharacter>(PC->GetPawn()) : nullptr;
+		if (!Character || Args.Num() != DDBodyRegionCount) return;
+		TArray<FColor> Colors;
+		for (const FString& Arg : Args) Colors.Add(Arg == TEXT("none") ? FColor(0, 0, 0, 0) : FColor::FromHex(Arg));
+		Character->ApplyBodyColors(Colors);
+	}));
+#endif
 
 void ADontDropCharacter::HandleBlockMovementChanged(bool bBlocking)
 {
@@ -236,10 +446,31 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		RequestedIndices.Add(Selection.RowName, Selection.PartIndex);
 	}
 
+	// 디자인은 갑옷 종류마다 따로 기억하고, 지금 입은 종류의 것만 메시에 씁니다.
+	const EDDArmorType WornType = GetWornArmorType();
+	const FDDArmorDesign* ArmorDesign = nullptr;
+	for (const EDDArmorType Type : DesignedArmorTypes)
+	{
+		const FName DesignRow = GetArmorDesignRowName(Type);
+		const int32* Requested = RequestedIndices.Find(DesignRow);
+		int32 Index = Requested ? *Requested : 0;
+		if (!FindArmorDesign(Type, Index))
+		{
+			if (bValidateRequestedSelections && Requested) return false;
+			Index = 0;
+		}
+		if (Type == WornType) ArmorDesign = FindArmorDesign(Type, Index);
+		if (!AppearanceTable->GetRowMap().Contains(DesignRow)) continue;
+		FCharacterAppearanceSelection& Applied = AppliedSelections.AddDefaulted_GetRef();
+		Applied.RowName = DesignRow;
+		Applied.PartIndex = Index;
+	}
+
 	// 모든 요청을 확인한 뒤 메시를 교체합니다.
 	TMap<FName, TArray<USkeletalMesh*>> ResolvedMeshes;
 	for (const FName RowName : RowNames)
 	{
+		if (AppliedSelections.ContainsByPredicate([RowName](const auto& Entry) { return Entry.RowName == RowName; })) continue;
 		const FCharacterAppearanceRow* Row = AppearanceTable->FindRow<FCharacterAppearanceRow>(
 			RowName, TEXT("ApplyAppearanceSelections"));
 		const int32* RequestedIndex = RequestedIndices.Find(RowName);
@@ -259,9 +490,9 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 		}
 
 		TArray<USkeletalMesh*> PartMeshes;
-		if (Row && Row->MeshParts.IsValidIndex(PartIndex))
+		if (const FCharacterMeshPart* FoundPart = FindAppearancePart(RowName, PartIndex, ArmorDesign))
 		{
-			const FCharacterMeshPart& Part = Row->MeshParts[PartIndex];
+			const FCharacterMeshPart& Part = *FoundPart;
 			USkeletalMesh* MainMesh = Part.SkeletalMesh.LoadSynchronous();
 			if (MainMesh && MainMesh->GetSkeleton() == BodyMesh->GetSkeleton())
 			{
@@ -352,6 +583,8 @@ bool ADontDropCharacter::UpdateAppearanceMeshes(
 			USkeletalMesh* PartMesh = Meshes[MeshIndex];
 			if (PartComponent->GetSkeletalMeshAsset() != PartMesh)
 			{
+				// 이전 메시에 적용한 방어구 색 머티리얼이 새 메시에 남지 않게 지웁니다.
+				PartComponent->EmptyOverrideMaterials();
 				PartComponent->SetSkeletalMesh(PartMesh);
 				PartComponent->SetLeaderPoseComponent(BodyComponent, true);
 			}
@@ -371,9 +604,6 @@ void ADontDropCharacter::RefreshArmorColor()
 {
 	if (!ArmorComponent || AppliedArmorColorID == ArmorComponent->ArmorID) return;
 	AppliedArmorColorID = ArmorComponent->ArmorID;
-	UMaterialInterface* Tint = nullptr;
-	if (AppliedArmorColorID == TEXT("Light")) Tint = LightArmorShell;
-	if (AppliedArmorColorID == TEXT("Heavy")) Tint = HeavyArmorShell;
 
 	for (const auto& Entry : ArmorAppearanceParts)
 	{
@@ -381,15 +611,52 @@ void ADontDropCharacter::RefreshArmorColor()
 		if (!Parts) continue;
 		for (USkeletalMeshComponent* Part : Parts->Meshes)
 		{
-			if (!IsValid(Part) || !Part->GetSkeletalMeshAsset()) continue;
-			const auto& Slots = Part->GetSkeletalMeshAsset()->GetMaterials();
-			for (int32 Index = 0; Index < Slots.Num(); ++Index)
-			{
-				const auto* Original = Slots[Index].MaterialInterface.Get();
-				if (Original && Original->GetFName() == TEXT("M_DD_Shell"))
-					Part->SetMaterial(Index, Tint);
-			}
+			if (IsValid(Part)) ApplyArmorColor(*Part, GetWornArmorType());
 		}
+	}
+}
+
+void ADontDropCharacter::ApplyArmorColor(USkeletalMeshComponent& Part, EDDArmorType Type) const
+{
+	if (!ArmorComponent || !Part.GetSkeletalMeshAsset()) return;
+	FDDArmorRow ArmorData = ArmorComponent->GetArmorData();
+	if (ArmorData.ArmorType != Type && ArmorComponent->ArmorTable)
+	{
+		// 미리보기에서 입지 않은 종류를 볼 때는 그 종류의 색을 씁니다.
+		ArmorComponent->ArmorTable->ForeachRow<FDDArmorRow>(TEXT("ApplyArmorColor"),
+			[&ArmorData, Type](const FName&, const FDDArmorRow& Row) { if (Row.ArmorType == Type) ArmorData = Row; });
+	}
+	const auto& Slots = Part.GetSkeletalMeshAsset()->GetMaterials();
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		UMaterialInterface* Original = Slots[Index].MaterialInterface.Get();
+		if (!Original) continue;
+
+		// 기존 방어구: M_DD_Shell 슬롯을 통째로 교체합니다. 비어 있으면 원래 머티리얼로 되돌립니다.
+		if (Original->GetFName() == ArmorShellMaterialName)
+		{
+			Part.SetMaterial(Index, ArmorData.ShellMaterial);
+			continue;
+		}
+
+		// 텍스처가 있는 방어구: ArmorTint 파라미터로 색만 적용합니다.
+		FLinearColor DefaultTint;
+		if (!Original->GetVectorParameterValue(FHashedMaterialParameterInfo(ArmorTintParameterName), DefaultTint))
+			continue;
+
+		if (!ArmorData.bApplyShellTint)
+		{
+			Part.SetMaterial(Index, nullptr);
+			continue;
+		}
+
+		UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Index));
+		if (!Dynamic || Dynamic->Parent != Original)
+		{
+			Dynamic = UMaterialInstanceDynamic::Create(Original, &Part);
+			Part.SetMaterial(Index, Dynamic);
+		}
+		Dynamic->SetVectorParameterValue(ArmorTintParameterName, ArmorData.ShellTint);
 	}
 }
 
@@ -433,7 +700,6 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
     GetCharacterMovement()->MaxWalkSpeed = NewMaxWalkSpeed * (bBlocking ? BlockMoveSpeedMultiplier : 1.f);
     const float WeightedAcceleration = FMath::Max(BaseMaxAcceleration - ArmorWeight * WeightAccelerationReductionFactor, 0.f);
     GetCharacterMovement()->MaxAcceleration = WeightedAcceleration * (bBlocking ? BlockAccelerationMultiplier : 1.f);
-    ChargeMovementComponent->ApplyMovementModifiers();
 	// 무게에 따른 지상 감속도 적용
 	float NewBrakingDecelerationWalking = BaseBrakingDecelerationWalking + (ArmorWeight * WeightGroundBrakingReductionFactor);
 	NewBrakingDecelerationWalking = FMath::Max(NewBrakingDecelerationWalking, 0.f);
@@ -457,6 +723,7 @@ void ADontDropCharacter::ApplyArmorWeightToMovement(float ArmorWeight)
 	// 무게에 따른 중력 배율 적용
 	float NewGravityScale = BaseGravityScale + (ArmorWeight * WeightGravityIncreaseFactor);
 	GetCharacterMovement()->GravityScale = FMath::Max(NewGravityScale, 0.f);
+    ChargeMovementComponent->ApplyMovementModifiers();
 
 	UE_LOG(LogDontDrop, Log, TEXT("Applied armor weight: %f. New MaxWalkSpeed: %f"), ArmorWeight, NewMaxWalkSpeed);
 }
@@ -625,7 +892,6 @@ void ADontDropCharacter::Move(const FInputActionInstance& Instance)
 
 void ADontDropCharacter::Look(const FInputActionValue& Value)
 {
-    if (ChargeMovementComponent && ChargeMovementComponent->IsCharging()) { return; }
 	// input is a Vector2D
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 	// Keep 5 at normal speed and 10 at double speed, with usable aim at 0.
@@ -637,8 +903,11 @@ void ADontDropCharacter::Look(const FInputActionValue& Value)
 
 	if (GetController() != nullptr)
 	{
-		// 카메라의 수평 및 수직 회전 처리
-		AddControllerYawInput(LookAxisVector.X);
+		// Steering controls yaw during a rush. Pitch always uses the normal camera limits.
+		if (!ChargeMovementComponent || !ChargeMovementComponent->IsCharging())
+		{
+			AddControllerYawInput(LookAxisVector.X);
+		}
 		AddControllerPitchInput(LookAxisVector.Y);
 	}
 }

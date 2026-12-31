@@ -20,6 +20,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UProceduralMeshComponent;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatBlockStateChanged, bool, bIsBlocking);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCombatAttackStateChanged, const FDDAttackState&, State);
@@ -55,6 +56,7 @@ public:
     float HammerGripTwistDegrees = -45.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UMaterialInterface> TerrainHammerMaterial;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> OffhandWeaponMesh;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="0", Units="cm")) float MeshHitPadding = 2.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="1", Units="cm")) float UnarmedHitRadius = 12.f;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit") TArray<FName> UnarmedHitBones = {TEXT("hand_r"), TEXT("hand_l")};
@@ -181,6 +183,14 @@ private:
     void UpdateSwingSound(double Elapsed);
     double NextAllowedAttackTime = 0;
     UPROPERTY(Replicated) double NextTerrainAttackTime = 0.0;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> TerrainCooldownMaterial;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> TerrainPreviewMaterial;
+    float LastCooldownAlpha = -1.f;
+    float TerrainCooldownSeconds() const;
+    void UpdateTerrainFeedback();
+    void ClearTerrainPreview();
+    TSet<TWeakObjectPtr<ADDArenaZone>> PreviewTerrainZones;
+    double NextTerrainPreviewUpdate = 0.0;
     double ParryWindowEnd = -1.0;
     double NextParryTime = 0.0;
     UPROPERTY(Replicated) double ParryAttackLockedUntil = 0.0;
@@ -202,6 +212,9 @@ private:
     TMap<TWeakObjectPtr<AActor>, double> NextSpinHitTimes;
     FDDMeshSwingTrail MeshTrail;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> SwingTrail;
+    FDDMeshSwingTrail OffhandTrail;
+    UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> OffhandSwingTrail;
+    void ResetSwingTrails();
     FDDChargeTrail ChargeTrail;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ChargeTrailMesh;
     UProceduralMeshComponent* CreateTrailMesh(FName Name);
@@ -215,6 +228,7 @@ private:
     bool IsBlockingAttackFrom(const AActor* Attacker) const;
     void UpdateAttackPhase();
     void PerformHitCheck();
+    float GetBaseArmorDamage() const;
     void PlayConfirmedHitSound(const FVector& Location, float AppliedDamage, bool bGuarded);
     void NotifyAttackStateChanged();
     void UpdateAttackEffect();

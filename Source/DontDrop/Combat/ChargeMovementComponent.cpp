@@ -7,6 +7,10 @@
 namespace
 {
     constexpr float ChargeViewBlendDuration = 0.25f;
+    // Input scales both the speed cap and acceleration, so the body continues
+    // accelerating after the input reaches full strength.
+    constexpr float ChargeRampDuration = .7f;
+    constexpr float ReleaseCoastDuration = 0.4f;
 }
 
 UChargeMovementComponent::UChargeMovementComponent()
@@ -54,8 +58,19 @@ void UChargeMovementComponent::StopSteering() { Steering = 0.f; }
 
 void UChargeMovementComponent::ApplyMovementModifiers() const
 {
-    if (!Character || !IsCharging()) { return; }
+    if (!Character) { return; }
     UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+    if (!IsCharging())
+    {
+        // Restore the normal speed cap immediately but let excess speed bleed
+        // off through CharacterMovement braking, even with forward held.
+        if (CoastTimeRemaining > 0.f && !Combat->IsBlocking())
+        {
+            Movement->GroundFriction *= .2f;
+            Movement->BrakingDecelerationWalking *= .35f;
+        }
+        return;
+    }
     const FDDWeaponRow Weapon = Combat->GetWeaponData();
     Movement->MaxWalkSpeed *= FMath::Clamp(Weapon.ChargeSpeedMultiplier, 1.f, 3.f);
     Movement->MaxAcceleration *= FMath::Clamp(Weapon.ChargeAccelerationMultiplier, 1.f, 3.f);
@@ -79,35 +94,61 @@ void UChargeMovementComponent::UpdateChargeMovement(float DeltaTime)
 {
     if (!Character || !Combat) { return; }
     const bool bCharging = IsCharging();
-    const int32 CurrentID = Combat->GetAttackState().AttackID;
+    const FDDAttackState State = Combat->GetAttackState();
+    UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
     AController* Controller = Character->GetController();
-    if (bCharging != bMovementApplied || (bCharging && CurrentID != MovementAttackID))
+    if (bCharging != bMovementApplied || (bCharging && State.AttackID != MovementAttackID))
     {
         bMovementApplied = bCharging;
-        MovementAttackID = CurrentID;
+        MovementAttackID = State.AttackID;
         Steering = 0.f;
-        if (bCharging && Controller)
+        DriveTime = 0.f;
+        CoastTimeRemaining = !bCharging && State.bChargeReleased && Movement->IsMovingOnGround()
+            && Movement->Velocity.SizeSquared2D() > 1. ? ReleaseCoastDuration : 0.f;
+        OnMovementStateChanged.Broadcast();
+        // Do not mix a stale regular movement input with the rush, or vice versa.
+        if (Character->IsLocallyControlled()) { Character->ConsumeMovementInputVector(); }
+        if (bCharging)
         {
-            const double PreviousViewYaw = Character->GetViewRotation().Yaw;
-            CameraRotation = Controller->GetControlRotation();
-            CameraRotation.Yaw = Combat->GetAttackState().SwingYaw;
-            CameraRotation.Roll = 0.f;
-            if (Character->IsLocallyControlled())
+            ChargeYaw = State.SwingYaw;
+            // Apply the entry slowdown only once, even when phase or armor changes.
+            if (Character->HasAuthority() || Character->IsLocallyControlled())
             {
-                // Apply control yaw immediately while blending the local view.
-                ViewYawStartOffset = FMath::FindDeltaAngleDegrees(CameraRotation.Yaw, PreviousViewYaw);
+                Movement->Velocity.X *= .5;
+                Movement->Velocity.Y *= .5;
+                InitialDrive = FMath::Clamp(float(Movement->Velocity.Size2D()) / FMath::Max(1.f, Movement->MaxWalkSpeed), 0.f, 1.f);
+            }
+            if (Controller && Character->IsLocallyControlled())
+            {
+                ViewYawStartOffset = FMath::FindDeltaAngleDegrees(double(ChargeYaw), Character->GetViewRotation().Yaw);
                 ViewBlendTimeRemaining = ChargeViewBlendDuration;
             }
         }
-        OnMovementStateChanged.Broadcast();
+    }
+    if (CoastTimeRemaining > 0.f)
+    {
+        CoastTimeRemaining -= DeltaTime;
+        if (CoastTimeRemaining <= 0.f || !State.bChargeReleased || Combat->IsBlocking()
+            || Combat->GetWeaponData().WeaponType != EDDWeaponType::ChargeShield
+            || !Movement->IsMovingOnGround() || Movement->Velocity.SizeSquared2D() <= 1.)
+        {
+            CoastTimeRemaining = 0.f;
+            OnMovementStateChanged.Broadcast();
+        }
     }
     if (!bCharging || !Controller || !Character->IsLocallyControlled()) { return; }
-    CameraRotation.Yaw = FRotator::NormalizeAxis(CameraRotation.Yaw
+    ChargeYaw = FRotator::NormalizeAxis(ChargeYaw
         + Steering * FMath::Clamp(Combat->GetWeaponData().ChargeTurnRate, 0.f, 180.f) * DeltaTime);
-    Controller->SetControlRotation(CameraRotation);
-    // Preserve CharacterMovement collision handling and network movement prediction.
-    if (!Character->IsMoveInputIgnored() && Combat->GetAttackState().Phase == EAttackState::Active)
+    Controller->SetControlRotation(FRotator(Controller->GetControlRotation().Pitch, ChargeYaw, 0.));
+    // Analog input carries the ramp through CharacterMovement's saved moves.
+    // State notifications (zero delta) must not inject a second input.
+    if (DeltaTime > 0.f && !Character->IsMoveInputIgnored())
     {
-        Character->AddMovementInput(FRotator(0.f, CameraRotation.Yaw, 0.f).Vector(), 1.f);
+        if (State.Phase == EAttackState::Active)
+        {
+            DriveTime = FMath::Min(DriveTime + DeltaTime, ChargeRampDuration);
+        }
+        const float Drive = FMath::Lerp(InitialDrive, 1.f, FMath::SmoothStep(0.f, ChargeRampDuration, DriveTime));
+        Character->AddMovementInput(FRotator(0.f, ChargeYaw, 0.f).Vector(), Drive);
     }
 }
