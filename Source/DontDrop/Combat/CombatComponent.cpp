@@ -382,7 +382,7 @@ void UCombatComponent::CreateDefaultTablesIfMissing()
         Spin.TrailWidth = 36.f; Spin.TrailLineCount = 6; Spin.TrailLineWidth = 2.5f;
         WeaponTable->AddRow(TEXT("ToyHammer"), Spin);
         FDDWeaponRow Fist;
-        Fist.WeaponType = EDDWeaponType::Unarmed; Fist.Range = 90.f;
+        Fist.WeaponType = EDDWeaponType::Unarmed; Fist.Range = 140.f;
         Fist.HorizontalKnockback = 600.f; Fist.VerticalKnockback = 100.f;
         WeaponTable->AddRow(TEXT("Unarmed"), Fist);
         FDDWeaponRow Shield;
@@ -414,7 +414,8 @@ void UCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
 {
     const float Values[] = { R.WeaponMeshScale, R.GripTiltDegrees, R.GripRollDegrees, R.HammerHeadFraction, R.Windup, R.ActiveTime, R.Recovery, R.AttackInterval, R.Range,
-        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.AttackArcDegrees, R.TrailWidth, R.TrailLineWidth, R.TrailLifetime, R.ChargeSpeedMultiplier, R.ChargeAccelerationMultiplier, R.ChargeTurnRate, R.FullChargeTime, R.ChargeDamagePerSpeed };
+        R.Radius, R.TraceHeight, R.HorizontalKnockback, R.VerticalKnockback, R.AttackArcDegrees, R.TrailWidth, R.TrailLineWidth, R.TrailLifetime, R.ChargeSpeedMultiplier, R.ChargeAccelerationMultiplier, R.ChargeTurnRate, R.FullChargeTime, R.ChargeDamagePerSpeed,
+        R.HoldMaxSpeedMultiplier, R.HoldAccelerationTime };
     for (float V : Values) { if (!FMath::IsFinite(V)) { return false; } }
     const bool bSupportedType = R.WeaponType == EDDWeaponType::Light
         || R.WeaponType == EDDWeaponType::Heavy || R.WeaponType == EDDWeaponType::Spin
@@ -422,6 +423,7 @@ bool UCombatComponent::ValidateWeapon(const FDDWeaponRow& R)
     return bSupportedType && R.WeaponMeshScale > 0.f && R.HammerHeadFraction >= 0.f && R.HammerHeadFraction <= 1.f && R.ChargeDamagePerSpeed >= 0.f && R.ChargeSpeedMultiplier >= 1.f && R.ChargeSpeedMultiplier <= 3.f
         && R.ChargeAccelerationMultiplier >= 1.f && R.ChargeAccelerationMultiplier <= 3.f
         && R.ChargeTurnRate >= 0.f && R.ChargeTurnRate <= 180.f && R.FullChargeTime >= 0.1f
+        && R.HoldMaxSpeedMultiplier >= 1.f && R.HoldMaxSpeedMultiplier <= 4.f && R.HoldAccelerationTime >= 0.1f
         && R.Windup >= 0 && R.ActiveTime > 0
         && R.Recovery >= 0 && R.AttackInterval > 0 && R.Range > 0 && R.Radius > 0
         && R.HorizontalKnockback >= 0 && R.VerticalKnockback >= 0
@@ -607,6 +609,7 @@ void UCombatComponent::StartAttack(float ViewYaw)
     AttackData.bChargeReleased = false;
     bPlayedSwingSound = false;
     NextSwingSoundTime = 0.0;
+    LastSwingBeat = INDEX_NONE;
     const bool bChargeShield = ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield;
     AttackData.SwingYaw = bChargeShield && FMath::IsFinite(ViewYaw)
         ? FRotator::NormalizeAxis(ViewYaw) : GetOwner()->GetActorRotation().Yaw;
@@ -639,6 +642,7 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         SetBlocking(false);
     }
     UpdateAttackPhase();
+    if (EquippedWeapon.SpeedsUpWhileHeld() && AttackData.Phase != EAttackState::Idle) { UpdateHeldMontage(DeltaTime); }
     if (EquippedWeapon.WeaponType == EDDWeaponType::TerrainHammer)
     {
         if (AttackData.Phase != EAttackState::Idle) { UpdateTerrainMontage(DeltaTime); }
@@ -664,6 +668,36 @@ bool UCombatComponent::IsBlockingAttackFrom(const AActor* Attacker) const
         Attacker->GetActorLocation() - Defender->GetActorLocation(), Armor->GetArmorData().GuardAngleDegrees);
 }
 
+double UCombatComponent::GetNextRepeatHitTime() const
+{
+    const double Clip = ActiveWeapon.GetHeldClipTime(ServerTime() - AttackData.ServerStartTime);
+    double NextClip = Clip + ActiveWeapon.AttackInterval;
+    if (ActiveWeapon.WeaponType == EDDWeaponType::Unarmed && ActiveWeapon.bAlternatingPunches)
+    {
+        // One hit per punch. Waiting a full interval from a late frame would drift past the next short strike window.
+        NextClip = ActiveWeapon.Windup + (FMath::FloorToDouble((Clip - ActiveWeapon.Windup) / ActiveWeapon.AttackInterval) + 1.)
+            * ActiveWeapon.AttackInterval;
+    }
+    return AttackData.ServerStartTime + ActiveWeapon.GetHeldElapsed(NextClip);
+}
+
+float UCombatComponent::GetChargePower() const
+{
+    // 1 at a standstill, rising to the fist-to-heavy-hammer ratio at full rush speed.
+    if (ActiveWeapon.WeaponType != EDDWeaponType::ChargeShield) { return 1.f; }
+    const ACharacter* Character = CastChecked<ACharacter>(GetOwner());
+    const float Speed = Character->GetVelocity().Size2D();
+    const FDDWeaponRow* Fist = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("Unarmed"), TEXT("ChargePower"), false) : nullptr;
+    const FDDWeaponRow* Heavy = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("WoodHammer"), TEXT("ChargePower"), false) : nullptr;
+    if (!Fist || !Heavy || Fist->HorizontalKnockback <= 0.f)
+    {
+        return 1.f + Speed * ActiveWeapon.ChargeDamagePerSpeed * KnockbackSpeedPerArmorDamage
+            / FMath::Max(1.f, ActiveWeapon.HorizontalKnockback);
+    }
+    const float MaxSpeed = FMath::Max(1.f, Character->GetCharacterMovement()->MaxWalkSpeed);
+    return FMath::Lerp(1.f, Heavy->HorizontalKnockback / Fist->HorizontalKnockback, FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f));
+}
+
 float UCombatComponent::GetBaseArmorDamage() const
 {
     // Balance damage independently of launch velocity. Read the same reference
@@ -676,14 +710,8 @@ float UCombatComponent::GetBaseArmorDamage() const
     }
     if (ActiveWeapon.WeaponType == EDDWeaponType::ChargeShield)
     {
-        const ACharacter* Character = CastChecked<ACharacter>(GetOwner());
-        const float Speed = Character->GetVelocity().Size2D();
         const FDDWeaponRow* Fist = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("Unarmed"), TEXT("ChargeDamage"), false) : nullptr;
-        const FDDWeaponRow* Heavy = WeaponTable ? WeaponTable->FindRow<FDDWeaponRow>(TEXT("WoodHammer"), TEXT("ChargeDamage"), false) : nullptr;
-        if (!Fist || !Heavy) { return Damage + Speed * ActiveWeapon.ChargeDamagePerSpeed; }
-        const float MaxSpeed = FMath::Max(1.f, Character->GetCharacterMovement()->MaxWalkSpeed);
-        return FMath::Lerp(Fist->HorizontalKnockback, Heavy->HorizontalKnockback,
-            FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f)) / KnockbackSpeedPerArmorDamage;
+        return (Fist && Fist->HorizontalKnockback > 0.f ? Fist->HorizontalKnockback / KnockbackSpeedPerArmorDamage : Damage) * GetChargePower();
     }
     return Damage;
 }
@@ -701,6 +729,7 @@ void UCombatComponent::PerformHitCheck()
     if (WeaponHitDetection) { WeaponHitDetection->CollectHits(Hits); }
     if (Hits.IsEmpty()) { return; }
     const float BaseArmorDamage = GetBaseArmorDamage();
+    const float ChargePower = GetChargePower();
     for (auto It = NextSpinHitTimes.CreateIterator(); bSpin && It; ++It)
     {
         if (!It.Key().IsValid() || It.Value() <= ServerTime()) { It.RemoveCurrent(); }
@@ -746,7 +775,7 @@ void UCombatComponent::PerformHitCheck()
             continue;
         }
 
-        if (bSpin) { NextSpinHitTimes.Add(TargetKey, ServerTime() + ActiveWeapon.AttackInterval); }
+        if (bSpin) { NextSpinHitTimes.Add(TargetKey, GetNextRepeatHitTime()); }
         else { HitActors.Add(TargetKey); }
         UArmorComponent* TargetArmor = Target->FindComponentByClass<UArmorComponent>();
         const FArmorSnapshot PreHitArmor = TargetArmor ? TargetArmor->GetPreHitSnapshot() : FArmorSnapshot{};
@@ -779,7 +808,7 @@ void UCombatComponent::PerformHitCheck()
                 * (bHasStoredParryBuff ? ParryDamageMultiplier : 1.f);
             const float IncomingArmorDamage = BaseArmorDamage * IncomingDamageMultiplier;
             const float IncomingKnockbackMultiplier = (bIncomingCounter ? CounterKnockbackMultiplier : 1.f)
-                * (bHasStoredParryBuff ? ParryKnockbackMultiplier : 1.f);
+                * (bHasStoredParryBuff ? ParryKnockbackMultiplier : 1.f) * ChargePower;
             if (bReflect) { bHasStoredParryBuff = false; }
             Target->ForceNetUpdate();
             ParryAttackLockedUntil = ServerTime() + TargetCombat->ParryAttackLockDuration;
@@ -827,7 +856,7 @@ void UCombatComponent::PerformHitCheck()
             const FVector Direction = Knockback->CalculateKnockbackDirection(Attacker->GetActorLocation());
             const float Weight = FMath::Max(0.f, PreHitArmor.CurrentWeight);
             const float WeightMultiplier = 1.f / (1.f + Weight / KnockbackWeightReference);
-            const float KnockbackMultiplier = WeightMultiplier * (bBlocked ? BlockKnockbackMultiplier : 1.f)
+            const float KnockbackMultiplier = WeightMultiplier * ChargePower * (bBlocked ? BlockKnockbackMultiplier : 1.f)
                 * (bCounter ? CounterKnockbackMultiplier : 1.f)
                 * (bEnhanced ? ParryKnockbackMultiplier : 1.f)
                 * (bFinisher ? TargetCombat->FinisherKnockbackMultiplier : 1.f);
@@ -951,7 +980,7 @@ void UCombatComponent::GetAttackPlayback(FName& Slot, float& BlendIn, float& Ble
     // The first animation update starts after the server clock has already advanced.
     if (Length > KINDA_SMALL_NUMBER)
     {
-        StartPosition = bLoop ? FMath::Fmod(Elapsed, Length) : FMath::Min(Elapsed, Length - KINDA_SMALL_NUMBER);
+        StartPosition = bLoop ? FMath::Fmod(float(Row->GetHeldClipTime(Elapsed)), Length) : FMath::Min(Elapsed, Length - KINDA_SMALL_NUMBER);
     }
     if (Row->WeaponType == EDDWeaponType::TerrainHammer && AttackData.Duration == 0.f)
     {
@@ -1230,13 +1259,20 @@ void UCombatComponent::UpdateSwingSound(double Elapsed)
     const bool bSpin = ActiveWeapon.WeaponType == EDDWeaponType::Spin
         || ActiveWeapon.WeaponType == EDDWeaponType::Unarmed;
     if (bSpin ? (!bHeldAttack || ServerTime() < NextSwingSoundTime) : bPlayedSwingSound) { return; }
+    // Neither path catches up missed repeats with a burst of sounds after a slow server frame.
+    if (bSpin && ActiveWeapon.AttackAnimation)
+    {
+        // Sound each punch or half turn of the animation, including while it speeds up.
+        const int32 Beat = FMath::FloorToInt32((ActiveWeapon.GetHeldClipTime(Elapsed) - ActiveWeapon.Windup) / ActiveWeapon.AttackInterval);
+        if (Beat <= LastSwingBeat) { return; }
+        LastSwingBeat = Beat;
+    }
+    else
+    {
+        NextSwingSoundTime = ServerTime() + (FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
+            ? FMath::Max(0.1f, ActiveWeapon.SpinSwingSoundInterval) : 0.35f);
+    }
     bPlayedSwingSound = true;
-    const float Interval = bSpin && ActiveWeapon.AttackAnimation
-        ? ActiveWeapon.AttackInterval
-        : FMath::IsFinite(ActiveWeapon.SpinSwingSoundInterval)
-        ? FMath::Max(0.1f, ActiveWeapon.SpinSwingSoundInterval) : 0.35f;
-    // Do not catch up missed repeats with a burst of sounds after a slow server frame.
-    NextSwingSoundTime = ServerTime() + Interval;
     if (!FMath::IsFinite(ActiveWeapon.SwingSoundVolume) || !FMath::IsFinite(ActiveWeapon.SwingSoundPitch)
         || ActiveWeapon.SwingSoundVolume <= 0.f) { return; }
     const FVector Location = GetOwner()->GetActorLocation() + FVector(0.f, 0.f, ActiveWeapon.TraceHeight);
@@ -1251,13 +1287,31 @@ bool UCombatComponent::IsShieldCharging() const
     return EquippedWeapon.WeaponType == EDDWeaponType::ChargeShield && AttackData.Phase != EAttackState::Idle;
 }
 
-void UCombatComponent::UpdateTerrainMontage(float DeltaTime)
+UAnimMontage* UCombatComponent::FindAttackMontage(UAnimInstance*& OutAnim) const
 {
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
-    UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
-    UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
-    if (!Montage || !EquippedWeapon.AttackAnimation
-        || Montage->GetFirstAnimReference() != EquippedWeapon.AttackAnimation.Get()) { return; }
+    OutAnim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+    UAnimMontage* Montage = OutAnim ? OutAnim->GetCurrentActiveMontage() : nullptr;
+    return Montage && EquippedWeapon.AttackAnimation
+        && Montage->GetFirstAnimReference() == EquippedWeapon.AttackAnimation.Get() ? Montage : nullptr;
+}
+
+void UCombatComponent::UpdateHeldMontage(float DeltaTime)
+{
+    UAnimInstance* Anim = nullptr;
+    UAnimMontage* Montage = FindAttackMontage(Anim);
+    const double Now = ServerTime() - AttackData.ServerStartTime;
+    const double Last = FMath::Max(0., Now - DeltaTime);
+    if (!Montage || Now <= Last) { return; }
+    // The average speed over this frame keeps the clip on the curve at any frame rate.
+    Anim->Montage_SetPlayRate(Montage, float((EquippedWeapon.GetHeldClipTime(Now) - EquippedWeapon.GetHeldClipTime(Last)) / (Now - Last)));
+}
+
+void UCombatComponent::UpdateTerrainMontage(float DeltaTime)
+{
+    UAnimInstance* Anim = nullptr;
+    UAnimMontage* Montage = FindAttackMontage(Anim);
+    if (!Montage) { return; }
 
     // Pause only this attack, leaving locomotion and the rest of the AnimBP live.
     if (AttackData.Phase == EAttackState::Idle)
@@ -1418,6 +1472,28 @@ void UCombatComponent::UpdateTerrainWarnings()
     }
 }
 
+// Uses the same last-hit record as melee hits, so KillCreditWindowSeconds covers both.
+static void CreditPlayersOnZone(const ACharacter& Attacker, const ADDArenaZone& Zone)
+{
+    constexpr float HalfHeight = 150.f; // Also reaches players jumping above the tile.
+    const FBox Tile = Zone.GetRootComponent()->Bounds.GetBox();
+    const FVector Center(Tile.GetCenter().X, Tile.GetCenter().Y, Tile.Max.Z + HalfHeight);
+    const FVector Extent(Tile.GetExtent().X, Tile.GetExtent().Y, HalfHeight);
+    TArray<FOverlapResult> Overlaps;
+    Attacker.GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity,
+        FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(Extent));
+    for (const FOverlapResult& Overlap : Overlaps)
+    {
+        const AActor* Victim = Overlap.GetActor();
+        // Players only leaning over from an intact neighboring tile keep their footing.
+        if (!Victim || !Tile.IsInsideXY(Victim->GetActorLocation())) { continue; }
+        if (UCombatComponent* Combat = Victim->FindComponentByClass<UCombatComponent>())
+        {
+            Combat->RecordLastHit(Attacker.GetPlayerState());
+        }
+    }
+}
+
 void UCombatComponent::DestroyForwardTerrain()
 {
     ACharacter* Character = Cast<ACharacter>(GetOwner());
@@ -1427,6 +1503,7 @@ void UCombatComponent::DestroyForwardTerrain()
     {
         ADDArenaZone* Zone = Target.Get();
         if (!Zone || Zone->GetZoneData().State == EZoneState::Collapsed) { continue; }
+        CreditPlayersOnZone(*Character, *Zone);
         Zone->CollapseZone();
         bCollapsed = true;
     }

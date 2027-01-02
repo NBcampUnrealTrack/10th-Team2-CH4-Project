@@ -111,6 +111,9 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0", ClampMax="2")) float SwingSoundVolume = 0.5f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.25", ClampMax="4")) float SwingSoundPitch = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Audio", meta=(ClampMin="0.1", Units="s")) float SpinSwingSoundInterval = 0.35f;
+    // Held spins and punches speed up from 1x to this multiple. Hits and swing sounds follow the animation.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Hold", meta=(ClampMin="1", ClampMax="4")) float HoldMaxSpeedMultiplier = 2.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Hold", meta=(ClampMin="0.1", Units="s")) float HoldAccelerationTime = 2.f;
     // Legacy fallback for custom tables missing the Unarmed or WoodHammer reference row.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="0")) float ChargeDamagePerSpeed = 0.05f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Charge", meta=(ClampMin="1", ClampMax="3")) float ChargeSpeedMultiplier = 2.f;
@@ -122,6 +125,29 @@ struct DONTDROP_API FDDWeaponRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat") TObjectPtr<UAnimMontage> AttackMontage = nullptr;
     // ABP에서 사용할 공격 시퀀스
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation") TObjectPtr<UAnimSequence> AttackAnimation = nullptr;
+
+    // These depend only on time since the replicated attack start, so server hits
+    // and the animation on every machine follow the same curve.
+    bool SpeedsUpWhileHeld() const { return WeaponType == EDDWeaponType::Spin || WeaponType == EDDWeaponType::Unarmed; }
+    double GetHeldSpeed(double Elapsed) const
+    {
+        return SpeedsUpWhileHeld() ? 1. + (HoldMaxSpeedMultiplier - 1.) * FMath::Clamp(Elapsed / HoldAccelerationTime, 0., 1.) : 1.;
+    }
+    // Clip seconds played after holding for Elapsed: the integral of GetHeldSpeed.
+    double GetHeldClipTime(double Elapsed) const
+    {
+        const double Ramp = FMath::Min(Elapsed, double(HoldAccelerationTime));
+        return Ramp * (1. + GetHeldSpeed(Ramp)) * .5 + (Elapsed - Ramp) * GetHeldSpeed(Elapsed);
+    }
+    // Inverse of GetHeldClipTime.
+    double GetHeldElapsed(double ClipTime) const
+    {
+        const double Gain = SpeedsUpWhileHeld() ? HoldMaxSpeedMultiplier - 1. : 0.;
+        if (Gain <= KINDA_SMALL_NUMBER) { return ClipTime; }
+        const double RampClip = GetHeldClipTime(HoldAccelerationTime);
+        return ClipTime >= RampClip ? HoldAccelerationTime + (ClipTime - RampClip) / HoldMaxSpeedMultiplier
+            : (FMath::Sqrt(1. + 2. * Gain * ClipTime / HoldAccelerationTime) - 1.) * HoldAccelerationTime / Gain;
+    }
 };
 
 // Armor durability thresholds and weight contribution of each equipped part.

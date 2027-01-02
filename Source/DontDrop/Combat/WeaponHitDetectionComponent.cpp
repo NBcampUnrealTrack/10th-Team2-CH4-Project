@@ -128,9 +128,11 @@ void UWeaponHitDetectionComponent::CollectHits(TArray<FHitResult>& OutHits) cons
     FCollisionObjectQueryParams Objects;
     Objects.AddObjectTypesToQuery(ECC_Pawn);
     const FDDWeaponRow& Row = Combat->ActiveWeapon;
-    const double Now = Combat->ServerTime() - Combat->AttackData.ServerStartTime;
-    const bool bContinuous = PreviousAttackID == Combat->AttackData.AttackID && Now >= PreviousTime;
-    const double LastTime = bContinuous ? PreviousTime : Now;
+    // Strike windows are authored in clip time, which runs faster as a held attack speeds up.
+    const double Now = Row.GetHeldClipTime(Combat->ServerTime() - Combat->AttackData.ServerStartTime);
+    const double PreviousClip = Row.GetHeldClipTime(PreviousTime);
+    const bool bContinuous = PreviousAttackID == Combat->AttackData.AttackID && Now >= PreviousClip;
+    const double LastTime = bContinuous ? PreviousClip : Now;
     const double Dt = Now - LastTime;
     double Begin = 0., End = Now;
     int32 StrikingHand = INDEX_NONE;

@@ -23,6 +23,7 @@
 
 struct FDDSpinTestAccess
 {
+    static int32 SwingBeat(const UCombatComponent* Combat) { return Combat->LastSwingBeat; }
     static UProceduralMeshComponent* ChargeTrail(UCombatComponent* Combat) { return Combat->ChargeTrailMesh; }
     static bool BothTrailsVisible(UCombatComponent* Combat)
     {
@@ -103,14 +104,15 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
 
         // A synchronous test executes many steps inside one engine frame. TickAnimation avoids
         // ShouldTickPose's once-per-frame guard while still evaluating the full ABP and slots.
-        auto Step = [&]()
+        auto StepBy = [&](float Delta)
         {
-            World->Tick(LEVELTICK_TimeOnly, Dt);
-            Combat->TickComponent(Dt, LEVELTICK_All, nullptr);
-            Mesh->TickAnimation(Dt, false);
+            World->Tick(LEVELTICK_TimeOnly, Delta);
+            Combat->TickComponent(Delta, LEVELTICK_All, nullptr);
+            Mesh->TickAnimation(Delta, false);
             Mesh->RefreshBoneTransforms();
-            Detector->TickComponent(Dt, LEVELTICK_All, nullptr);
+            Detector->TickComponent(Delta, LEVELTICK_All, nullptr);
         };
+        auto Step = [&]() { StepBy(Dt); };
         for (int32 I = 0; I < Fps / 4; ++I) { Step(); }
 
         // The Guardian gloves follow the forearm bones, not the mannequin's hands.
@@ -130,6 +132,10 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             const FDDWeaponRow Row = Combat->GetWeaponData();
             if (!TestNotNull(Label + TEXT(" attack clip"), Row.AttackAnimation.Get())) { return false; }
             const bool bSpin = Row.WeaponType == EDDWeaponType::Spin;
+            if (Row.WeaponType == EDDWeaponType::Unarmed) { TestEqual(TEXT("Fist reach"), Row.Range, 140.f); }
+            const bool bHeld = bSpin || Row.WeaponType == EDDWeaponType::Unarmed;
+            // Independent copy of the curve: linear from 1x to 2x over two seconds while held.
+            auto HeldClip = [&](double T) { return bHeld ? (T < 2. ? T + T * T / 4. : 3. + (T - 2.) * 2.) : T; };
             UStaticMeshComponent* OtherHand = Combat->OffhandWeaponMesh;
             if (bSpin)
             {
@@ -138,7 +144,6 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                     && OtherHand->GetAttachSocketName() == TEXT("lowerarm_l"))) { return false; }
             }
             else { TestFalse(TEXT("Switching weapons removes the second hammer"), OtherHand && OtherHand->GetStaticMesh()); }
-            const bool bHeld = bSpin || Row.WeaponType == EDDWeaponType::Unarmed;
             const float Distance = FMath::Max(72.f, Row.Range * .75f);
             Front->GetOwner()->SetActorLocation(FVector(Distance, 0, 0));
             Rear->GetOwner()->SetActorLocation(FVector(-Distance, 0, 0));
@@ -231,7 +236,9 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 }
                 else
                 {
-                    TestTrue(Label + TEXT(" respects repeat interval"), Time - LastHit + KINDA_SMALL_NUMBER >= Row.AttackInterval);
+                    // Punches land once per strike window, so consecutive hits may be up to a frame closer together.
+                    TestTrue(Label + TEXT(" respects repeat interval"), HeldClip(Time) - HeldClip(LastHit) + .001
+                        + (bSpin ? 0. : 2. * Dt) >= Row.AttackInterval);
                 }
                 LastHit = Time;
             }
@@ -245,7 +252,7 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             TestTrue(Label + TEXT(" covers left edge"), Left->CurrentDurability < Left->MaxDurability);
             TestTrue(Label + TEXT(" covers right edge"), Right->CurrentDurability < Right->MaxDurability);
             TestEqual(Label + TEXT(" stops at maximum reach"), Beyond->CurrentDurability, Beyond->MaxDurability);
-            TestTrue(Label + TEXT(" montage stays on the server clock"), FMath::Abs(FirstPoseTime - FirstHit) <= Dt + KINDA_SMALL_NUMBER);
+            TestTrue(Label + TEXT(" montage stays on the server clock"), FMath::Abs(FirstPoseTime - HeldClip(FirstHit)) <= Dt + KINDA_SMALL_NUMBER);
             if (bSpin)
             {
                 AddInfo(FString::Printf(TEXT("%s: both hands peak head and handle tilt %.2f / %.2f deg"), *Label,
@@ -256,7 +263,9 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Both hammer trails visible during the spin"), FDDSpinTestAccess::BothTrailsVisible(Combat));
                 AddInfo(FString::Printf(TEXT("%s: feet turned %.1f degrees in 0.4s, minimum hip alignment %.2f"),
                     *Label, SpinDegrees, MinFootAlignment));
-                TestTrue(Label + TEXT(" feet turn once in 0.4s"), FMath::IsNearlyEqual(FMath::Abs(SpinDegrees), 360., 20.));
+                const double SpinFrom = double(SpinBlendFrames) / Fps, SpinTo = SpinFrom + double(SpinCycleFrames) / Fps;
+                TestTrue(Label + TEXT(" feet turn once per clip length"), FMath::IsNearlyEqual(FMath::Abs(SpinDegrees),
+                    360. * (HeldClip(SpinTo) - HeldClip(SpinFrom)) / Row.AttackAnimation->GetPlayLength(), 25.));
                 TestTrue(Label + TEXT(" feet stay aligned with the pelvis throughout the spin"), MinFootAlignment > .5);
             }
             if (!bHeld)
@@ -274,18 +283,70 @@ bool FDDMeleePlaybackTest::RunTest(const FString& Parameters)
             else
             {
                 UAnimMontage* Held = Anim->GetCurrentActiveMontage();
+                auto HeldTime = [&]() { return World->GetTimeSeconds() - Start.ServerStartTime; };
+                while (HeldTime() < 2.) { Step(); }
+                if (!bSpin)
+                {
+                    // 47 fps never lines up with the punches, so a drifting hit timer would skip some of them.
+                    const int32 FirstBeat = FDDSpinTestAccess::SwingBeat(Combat);
+                    int32 Punches = 0;
+                    for (int32 I = 0; I < 4 * 47; ++I)
+                    {
+                        Front->InitializeArmor(TEXT("Medium"));
+                        StepBy(1.f / 47.f);
+                        if (Front->CurrentDurability < Front->MaxDurability) { ++Punches; }
+                    }
+                    const int32 Sounds = FDDSpinTestAccess::SwingBeat(Combat) - FirstBeat;
+                    const float FullRate = Held ? Anim->Montage_GetEffectivePlayRate(Held) : 0.f;
+                    AddInfo(FString::Printf(TEXT("%s: full speed rate %.2f, %d front hits and %d swing sounds in four seconds"),
+                        *Label, FullRate, Punches, Sounds));
+                    TestTrue(TEXT("Held punches top out at twice the speed"), FMath::IsNearlyEqual(FullRate, 2.f, .01f));
+                    TestTrue(TEXT("Every fast punch lands once"), Punches >= 19 && Punches <= 21 && Sounds >= 19 && Sounds <= 21);
+                }
+                if (bSpin)
+                {
+                    // Keep holding: one second at full speed.
+                    double LastYaw = (Mesh->GetSocketLocation(TEXT("foot_r")) - Mesh->GetSocketLocation(TEXT("foot_l"))).Rotation().Yaw;
+                    double Turned = 0.;
+                    int32 FullSpeedHits = 0;
+                    for (int32 I = 0; I < Fps; ++I)
+                    {
+                        Front->InitializeArmor(TEXT("Medium"));
+                        Step();
+                        if (Front->CurrentDurability < Front->MaxDurability) { ++FullSpeedHits; }
+                        const double Yaw = (Mesh->GetSocketLocation(TEXT("foot_r")) - Mesh->GetSocketLocation(TEXT("foot_l"))).Rotation().Yaw;
+                        Turned += FMath::FindDeltaAngleDegrees(LastYaw, Yaw);
+                        LastYaw = Yaw;
+                    }
+                    const float FullRate = Held ? Anim->Montage_GetEffectivePlayRate(Held) : 0.f;
+                    AddInfo(FString::Printf(TEXT("%s: full speed rate %.2f, %.0f degrees and %d front hits in one second"),
+                        *Label, FullRate, FMath::Abs(Turned), FullSpeedHits));
+                    TestTrue(TEXT("Held spin tops out at twice the speed"), FMath::IsNearlyEqual(FullRate, 2.f, .01f)
+                        && FMath::IsNearlyEqual(FMath::Abs(Turned), 1800., 40.));
+                    TestTrue(TEXT("Faster rotation hits more often, at most twice as often"), FullSpeedHits >= 8 && FullSpeedHits <= 10);
+                    const double Drift = FMath::Abs(Anim->Montage_GetPosition(Held) - FMath::Fmod(HeldClip(HeldTime()), double(Row.AttackAnimation->GetPlayLength())));
+                    TestTrue(TEXT("Accelerated clip stays on the server clock"), FMath::Min(Drift, Row.AttackAnimation->GetPlayLength() - Drift) <= 2. * Dt + KINDA_SMALL_NUMBER);
+                }
                 if (Row.WeaponType == EDDWeaponType::Unarmed)
                 {
                     // A single unarmed clip already includes two hits. Check the third loop.
                     TestTrue(Label + TEXT(" continues punching beyond two loops"),
                         Held && Held->GetFirstAnimReference() == Row.AttackAnimation.Get()
-                        && Anim->Montage_IsPlaying(Held) && LastHit > 2.f * Row.AttackAnimation->GetPlayLength());
+                        && Anim->Montage_IsPlaying(Held) && HeldClip(LastHit) > 2. * Row.AttackAnimation->GetPlayLength());
                     TestTrue(Label + TEXT(" keeps free movement throughout the hold"), bFreeMovement);
                 }
                 Combat->RequestStopAttack();
                 const float BeforeRelease = Front->CurrentDurability + Rear->CurrentDurability;
                 for (int32 I = 0; I < FMath::CeilToInt((Row.AttackInterval + .1f) * Fps); ++I) { Step(); }
                 TestEqual(Label + TEXT(" no damage after release"), Front->CurrentDurability + Rear->CurrentDurability, BeforeRelease);
+                {
+                    Combat->RequestAttack();
+                    for (int32 I = 0; I < 3; ++I) { Step(); }
+                    UAnimMontage* Again = Anim->GetCurrentActiveMontage();
+                    TestTrue(Label + TEXT(" starts slow again after release"), Again && Anim->Montage_GetEffectivePlayRate(Again) < 1.1f);
+                    Combat->RequestStopAttack();
+                    for (int32 I = 0; I < Fps / 2; ++I) { Step(); }
+                }
                 TestFalse(Label + TEXT(" stops the held montage on release"), Held && Anim->Montage_IsActive(Held));
             }
             TestTrue(Label + TEXT(" returns to idle"), Combat->GetAttackState().Phase == EAttackState::Idle);

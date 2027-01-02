@@ -3,6 +3,7 @@
 #include "Combat/CombatComponent.h"
 #include "Combat/WeaponHitDetectionComponent.h"
 #include "Combat/ArmorComponent.h"
+#include "Combat/KnockbackComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/BoxComponent.h"
@@ -192,6 +193,9 @@ bool FDDMeshContactTest::RunTest(const FString& Parameters)
     ACharacter* Side = Spawn(FVector(9000,80,0));
     ACharacter* Shoulder = Spawn(FVector(9080,55,0));
     ACharacter* Low = Spawn(FVector(9080,-55,-90));
+    auto Launch = [](ACharacter* C) { return C->GetCharacterMovement()->PendingLaunchVelocity; };
+    auto AddKnockback = [](ACharacter* C) { NewObject<UKnockbackComponent>(C)->RegisterComponent(); };
+    AddKnockback(Shoulder);
     UCharacterMovementComponent* Move = Charger->GetCharacterMovement();
     Move->MaxWalkSpeed = 1200.f;
     Move->Velocity = FVector(0., 0., 1200.);
@@ -202,15 +206,25 @@ bool FDDMeshContactTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Rush excludes the rear"), Durability(Behind), 300.f);
     TestEqual(TEXT("Rush excludes a purely lateral contact"), Durability(Side), 300.f);
     ACharacter* Half = Spawn(FVector(9300,0,0));
+    AddKnockback(Half);
     Move->Velocity = FVector(600,0,0);
     Charger->SetActorLocation(FVector(9400,0,0));
     FDDMeshHitTestAccess::Sample(Rush);
     TestEqual(TEXT("Half-speed rush sweeps a crossed target for midpoint damage"), Durability(Half), 170.f);
     TestEqual(TEXT("Single rush never damages the same opponent twice"), Durability(Shoulder), 240.f);
     ACharacter* Full = Spawn(FVector(9480,0,0));
+    AddKnockback(Full);
     Move->Velocity = FVector(1800,0,0);
     FDDMeshHitTestAccess::Sample(Rush);
     TestEqual(TEXT("Excess rush speed caps damage at the heavy hammer"), Durability(Full), 100.f);
+    // The same fist-to-heavy ratio (600 to 2000) scales the launch in both axes.
+    const FVector Still = Launch(Shoulder);
+    TestTrue(TEXT("A standstill shield hit still launches"), Still.Size2D() > 1. && Still.Z > 1.);
+    for (const TPair<ACharacter*, double>& Rushed : { TPair<ACharacter*, double>(Half, 1300. / 600.), TPair<ACharacter*, double>(Full, 2000. / 600.) })
+    {
+        TestTrue(TEXT("Rush speed scales knockback like damage"), FMath::IsNearlyEqual(Launch(Rushed.Key).Size2D(), Still.Size2D() * Rushed.Value, 1.)
+            && FMath::IsNearlyEqual(Launch(Rushed.Key).Z, Still.Z * Rushed.Value, 1.));
+    }
 
     ACharacter* Bounded = Spawn(FVector(6000,0,0));
     UCombatComponent* BoundedCombat = CombatOf(Bounded);

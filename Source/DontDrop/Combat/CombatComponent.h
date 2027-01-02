@@ -9,6 +9,8 @@
 #include "CombatComponent.generated.h"
 
 class ACharacter;
+class UAnimInstance;
+class UAnimMontage;
 class UWeaponHitDetectionComponent;
 class ADDArenaZone;
 class APlayerState;
@@ -58,7 +60,7 @@ public:
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> EquippedWeaponMesh;
     UPROPERTY(Transient, BlueprintReadOnly, Category="Combat|Weapon Visual") TObjectPtr<UStaticMeshComponent> OffhandWeaponMesh;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="0", Units="cm")) float MeshHitPadding = 2.f;
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="1", Units="cm")) float UnarmedHitRadius = 12.f;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit", meta=(ClampMin="1", Units="cm")) float UnarmedHitRadius = 62.f; // 12 cm glove plus 50 cm of extra reach.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit") TArray<FName> UnarmedHitBones = {TEXT("hand_r"), TEXT("hand_l")};
     // SK_DD_Body gloves are weighted to lowerarm_r/l, about 40 cm off the mannequin hand.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Hit") FVector RightGloveCenter = FVector(-37.f, 26.f, -28.f);
@@ -180,6 +182,7 @@ private:
     FDDWeaponRow ActiveWeapon;
     bool bPlayedSwingSound = false;
     double NextSwingSoundTime = 0.0;
+    int32 LastSwingBeat = INDEX_NONE;
     void UpdateSwingSound(double Elapsed);
     double NextAllowedAttackTime = 0;
     UPROPERTY(Replicated) double NextTerrainAttackTime = 0.0;
@@ -201,6 +204,8 @@ private:
     bool bHeldAttack = false; // Held spin, unarmed punches or shield rush.
     bool bTerrainHeld = false;
     bool bTerrainStruck = false;
+    UAnimMontage* FindAttackMontage(UAnimInstance*& OutAnim) const;
+    void UpdateHeldMontage(float DeltaTime);
     void UpdateTerrainMontage(float DeltaTime);
     void DestroyForwardTerrain();
     TSet<ADDArenaZone*> FindForwardTerrainZones() const;
@@ -228,6 +233,8 @@ private:
     bool IsBlockingAttackFrom(const AActor* Attacker) const;
     void UpdateAttackPhase();
     void PerformHitCheck();
+    double GetNextRepeatHitTime() const;
+    float GetChargePower() const;
     float GetBaseArmorDamage() const;
     void PlayConfirmedHitSound(const FVector& Location, float AppliedDamage, bool bGuarded);
     void NotifyAttackStateChanged();
